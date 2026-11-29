@@ -11,7 +11,9 @@ import {
   saveCollectionEntries,
   saveCollectionEntry,
   setCollectionFavorite,
+  updateCollectionEntry,
 } from '@/features/collection/database/collection-repository';
+import { filterBasketEntries } from '@/utils/basket-search';
 
 /**
  * Selection Basket store.
@@ -117,6 +119,31 @@ export const useBasketStore = create((set, get) => {
         await reload();
       } catch (error) {
         console.error('Failed to add selection basket entries:', error);
+      }
+    },
+
+    /** Edit one entry in place without changing its stable ID or metadata. */
+    edit: async (id, candidate) => {
+      if (typeof id !== 'string' || id.length === 0) return { status: 'invalid' };
+      try {
+        const result = await updateCollectionEntry(id, candidate);
+        if (result?.status !== 'updated' || !result.entry) return result ?? { status: 'error' };
+
+        const state = get();
+        if (!state.entries.some((entry) => entry.id === id)) return result;
+
+        const matchesFilter = state.filter !== 'favorites' || result.entry.isFavorite;
+        const matchesQuery = filterBasketEntries([result.entry], state.query).length > 0;
+        const staysVisible = matchesFilter && matchesQuery;
+        set({
+          entries: state.entries
+            .filter((entry) => entry.id !== id || staysVisible)
+            .map((entry) => (entry.id === id ? result.entry : entry)),
+        });
+        return result;
+      } catch (error) {
+        console.error('Failed to edit selection basket entry:', error);
+        return { status: 'error', error };
       }
     },
 

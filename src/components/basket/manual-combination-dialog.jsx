@@ -2,33 +2,44 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 
 import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import { Input } from '@/components/ui/input';
+import { getPathReference } from '@/utils/cell-reference';
 import { validateManualCombination } from '@/utils/manual-combination';
 
 /**
- * Compact dialog for adding one combination by hand.
+ * Shared form for adding or editing one combination.
  *
  * The dialog owns only the form text. Saving, duplicate messages, toast and
  * store access stay in the Collection screen.
  */
-export function ManualCombinationDialog({
+export function CombinationFormDialog({
   visible,
   grid,
+  initialEntry = null,
+  title = 'Add Combination',
+  description = 'Enter a three-digit pick. Coordinates are optional.',
   submitting = false,
   error = null,
   onCancel,
   onClearError,
   onSubmit,
 }) {
-  const [digits, setDigits] = useState('');
-  const [coordinates, setCoordinates] = useState('');
+  const initialDigits = initialEntry?.digits ?? '';
+  const initialCoordinates = useMemo(
+    () => (Array.isArray(initialEntry?.path) && initialEntry.path.length > 0
+      ? getPathReference(initialEntry.path)
+      : ''),
+    [initialEntry]
+  );
+  const [digits, setDigits] = useState(initialDigits);
+  const [coordinates, setCoordinates] = useState(initialCoordinates);
   const [touched, setTouched] = useState(false);
 
   useEffect(() => {
     if (!visible) return;
-    setDigits('');
-    setCoordinates('');
+    setDigits(initialDigits);
+    setCoordinates(initialCoordinates);
     setTouched(false);
-  }, [visible]);
+  }, [visible, initialDigits, initialCoordinates]);
 
   const validation = useMemo(
     () => validateManualCombination({ digits, coordinates, grid }),
@@ -62,8 +73,8 @@ export function ManualCombinationDialog({
   return (
     <ConfirmDialog
       visible={visible}
-      title="Add Combination"
-      message={error ?? 'Enter a three-digit pick. Coordinates are optional.'}
+      title={title}
+      message={error ?? description}
       confirmLabel={submitting ? 'Saving…' : 'Save'}
       confirmDisabled={submitting || !validation.valid}
       onConfirm={handleConfirm}
@@ -96,4 +107,9 @@ export function ManualCombinationDialog({
       />
     </ConfirmDialog>
   );
+}
+
+/** Compact dialog for adding one combination by hand. */
+export function ManualCombinationDialog(props) {
+  return <CombinationFormDialog {...props} />;
 }

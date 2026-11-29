@@ -15,6 +15,7 @@ import {
   saveCollectionEntries,
   saveCollectionEntry,
   setCollectionFavorite,
+  updateCollectionEntry,
 } from '@/features/collection/database/collection-repository';
 import { __database, __dbState, __resetSqliteMock } from '../../../../../test/expo-sqlite-mock';
 import { groupBasketEntries } from '@/utils/basket-grouping';
@@ -325,5 +326,144 @@ describe('collection repository', () => {
       isFavorite: false,
     });
     expect(entries[0]).not.toHaveProperty('source');
+  });
+
+  it('edits one entry by stable ID and preserves leading zeros and metadata', async () => {
+    const source = {
+      type: 'results',
+      drawDate: '2026-11-28',
+      slot: '9PM',
+      gameCode: '3d_lotto_9pm',
+    };
+    await saveCollectionEntry({
+      id: 'entry-1',
+      digits: '047',
+      path: [{ row: 0, column: 0 }],
+      addedAt: '2026-01-02T00:00:00.000Z',
+      isFavorite: true,
+      source,
+    });
+
+    const result = await updateCollectionEntry('entry-1', {
+      digits: '007',
+      path: [{ row: 1, column: 2 }],
+    });
+    expect(result).toMatchObject({
+      status: 'updated',
+      entry: {
+        id: 'entry-1',
+        digits: '007',
+        path: [{ row: 1, column: 2 }],
+        addedAt: '2026-01-02T00:00:00.000Z',
+        isFavorite: true,
+        source,
+      },
+    });
+
+    const { entries } = await getCollectionSnapshot();
+    expect(entries).toHaveLength(1);
+    expect(entries[0]).toEqual(result.entry);
+    expect((await getCollectionSnapshot({ query: '007' })).entries).toHaveLength(1);
+    expect((await getCollectionSnapshot({ favoritesOnly: true })).entries).toHaveLength(1);
+  });
+
+  it('clears optional coordinates without changing the digits', async () => {
+    await saveCollectionEntry({
+      id: 'entry-1',
+      digits: '042',
+      path,
+      addedAt: '2026-01-02T00:00:00.000Z',
+    });
+
+    const result = await updateCollectionEntry('entry-1', { digits: '042', path: [] });
+    expect(result.status).toBe('updated');
+    expect(result.entry.path).toEqual([]);
+
+    const { entries } = await getCollectionSnapshot();
+    expect(entries[0]).toMatchObject({ id: 'entry-1', digits: '042', path: [] });
+  });
+
+  it('rejects an edit into an existing combination without changing either entry', async () => {
+    const originalSource = {
+      type: 'results',
+      drawDate: '2026-11-28',
+      slot: '9PM',
+      gameCode: '3d_lotto_9pm',
+    };
+    await saveCollectionEntry({
+      id: 'entry-1',
+      digits: '047',
+      path: [{ row: 0, column: 0 }],
+      addedAt: '2026-01-01T00:00:00.000Z',
+      isFavorite: true,
+      source: originalSource,
+    });
+    await saveCollectionEntry({
+      id: 'entry-2',
+      digits: '089',
+      path: [{ row: 1, column: 1 }],
+      addedAt: '2026-01-02T00:00:00.000Z',
+    });
+
+    const result = await updateCollectionEntry('entry-1', {
+      digits: '089',
+      path: [{ row: 2, column: 2 }],
+    });
+    expect(result).toMatchObject({ status: 'duplicate', entry: { id: 'entry-2' } });
+
+    const { entries } = await getCollectionSnapshot();
+    expect(entries).toHaveLength(2);
+    expect(entries.find((entry) => entry.id === 'entry-1')).toEqual({
+      id: 'entry-1',
+      digits: '047',
+      path: [{ row: 0, column: 0 }],
+      addedAt: '2026-01-01T00:00:00.000Z',
+      isFavorite: true,
+      source: originalSource,
+    });
+    expect(entries.find((entry) => entry.id === 'entry-2')).toEqual({
+      id: 'entry-2',
+      digits: '089',
+      path: [{ row: 1, column: 1 }],
+      addedAt: '2026-01-02T00:00:00.000Z',
+      isFavorite: false,
+    });
+  });
+
+  it('reports missing and invalid edit targets without writing', async () => {
+    await expect(updateCollectionEntry('missing', { digits: '123', path: [] })).resolves.toEqual({
+      status: 'missing',
+    });
+    await expect(updateCollectionEntry('entry-1', { digits: '12', path: [] })).resolves.toEqual({
+      status: 'invalid',
+    });
+    expect((await getCollectionSnapshot()).entries).toEqual([]);
+  });
+
+  it('keeps edited entries across a database restart', async () => {
+    await saveCollectionEntry({
+      id: 'entry-1',
+      digits: '047',
+      path: [],
+      addedAt: '2026-01-02T00:00:00.000Z',
+    });
+    await updateCollectionEntry('entry-1', {
+      digits: '007',
+      path: [{ row: 4, column: 3 }],
+    });
+
+    const callsBeforeRestart = loadBasket.mock.calls.length;
+    resetResultsDatabaseForTests();
+    resetCollectionMigrationForTests();
+
+    const { entries } = await getCollectionSnapshot();
+    expect(loadBasket).toHaveBeenCalledTimes(callsBeforeRestart);
+    expect(entries).toHaveLength(1);
+    expect(entries[0]).toMatchObject({
+      id: 'entry-1',
+      digits: '007',
+      path: [{ row: 4, column: 3 }],
+      addedAt: '2026-01-02T00:00:00.000Z',
+    });
   });
 });

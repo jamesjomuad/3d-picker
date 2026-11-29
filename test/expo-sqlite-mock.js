@@ -149,6 +149,10 @@ function applyImplementations() {
       }
       return { total: state.collectionRows.size, favorites };
     }
+    if (/FROM collection_items WHERE id = \?/i.test(sql)) {
+      const row = state.collectionRows.get(params[0]);
+      return row ? { ...row } : null;
+    }
     if (/FROM collection_items WHERE combination = \?/i.test(sql)) {
       const row = [...state.collectionRows.values()].find(
         (item) => item.combination === params[0]
@@ -295,6 +299,25 @@ function applyImplementations() {
     }
 
     if (/UPDATE collection_items/i.test(sql)) {
+      const isEdit = /SET combination = \?, coordinates = \?, search_text = \?, updated_at = \?/i.test(sql);
+      if (isEdit) {
+        const id = params[4];
+        const existing = state.collectionRows.get(id);
+        if (!existing) return { rowsAffected: 0 };
+        const duplicate = [...state.collectionRows.values()].find(
+          (item) => item.id !== id && item.combination === params[0]
+        );
+        if (duplicate) return { rowsAffected: 0 };
+        state.collectionRows.set(id, {
+          ...existing,
+          combination: params[0],
+          coordinates: params[1],
+          search_text: params[2],
+          updated_at: params[3],
+        });
+        return { rowsAffected: 1 };
+      }
+
       const id = params[params.length - 1];
       const existing = state.collectionRows.get(id);
       if (!existing) return { rowsAffected: 0 };

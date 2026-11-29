@@ -51,6 +51,7 @@ const FAVORITE_HIT_SLOP = Math.max(0, (TouchTarget - FAVORITE_ICON_SIZE) / 2);
  * @param {boolean} [props.showDivider=false]
  * @param {number} [props.width]
  * @param {(id: string) => void} [props.onSelect]
+ * @param {(id: string) => void} [props.onRequestEdit]
  * @param {(id: string) => void} [props.onRequestRemove]
  * @param {(id: string, isFavorite: boolean) => void} [props.onToggleFavorite]
  */
@@ -60,6 +61,7 @@ export const CollectionRow = memo(function CollectionRow({
   showDivider = false,
   width,
   onSelect,
+  onRequestEdit,
   onRequestRemove,
   onToggleFavorite,
 }) {
@@ -95,8 +97,16 @@ export const CollectionRow = memo(function CollectionRow({
     [entryId, isFavorite, onToggleFavorite]
   );
 
-  const removeActions = useMemo(
+  const rowActions = useMemo(
     () => [
+      {
+        key: 'edit',
+        label: 'Edit',
+        icon: 'square.and.pencil',
+        tone: 'default',
+        accessibilityLabel: `Edit ${digits}`,
+        onPress: () => onRequestEdit?.(entryId),
+      },
       {
         key: 'remove',
         label: 'Remove',
@@ -106,7 +116,7 @@ export const CollectionRow = memo(function CollectionRow({
         onPress: () => onRequestRemove?.(entryId),
       },
     ],
-    [digits, entryId, onRequestRemove]
+    [digits, entryId, onRequestEdit, onRequestRemove]
   );
 
   const highlighted = selected || checked;
@@ -237,7 +247,7 @@ export const CollectionRow = memo(function CollectionRow({
   );
 
   return (
-    <SwipeActionRow rowId={entryId} actions={removeActions} contentStyle={surfaceStyle}>
+    <SwipeActionRow rowId={entryId} actions={rowActions} contentStyle={surfaceStyle}>
       {content}
     </SwipeActionRow>
   );

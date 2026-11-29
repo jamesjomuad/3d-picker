@@ -17,10 +17,11 @@ import { AppIcon } from '@/components/ui/app-icon';
  * chosen row even when the active filter changes. The active board is embedded
  * as a read-only preview with
  * the saved cells marked. Tapping that embedded board plots the pick, and the
- * explicit Plot action does the same. Remove is delegated upward so the
- * Collection screen owns its confirmation dialog. It follows
- * the existing Modal/backdrop pattern used by the board actions sheet, with a
- * bubble-phase guard so backdrop taps and Android back both dismiss safely.
+ * explicit Plot action does the same. Edit and Remove are delegated upward so
+ * the Collection screen owns the shared editor and its confirmation dialog.
+ * It follows the existing Modal/backdrop pattern used by the board actions
+ * sheet, with a bubble-phase guard so backdrop taps and Android back both
+ * dismiss safely.
  *
  * @param {Object} props
  * @param {boolean} props.visible
@@ -31,6 +32,7 @@ import { AppIcon } from '@/components/ui/app-icon';
  * @param {string|null} [props.plotError] - why this pick cannot be plotted
  * @param {() => void} props.onClose
  * @param {() => void} props.onPlot - called by the embedded board and Plot action
+ * @param {(id: string) => void} [props.onEdit] - asks the screen to edit this pick
  * @param {(id: string) => void} props.onRemove - asks the screen to confirm removal
  */
 export function BasketEntrySheet({
@@ -40,6 +42,7 @@ export function BasketEntrySheet({
   plotError,
   onClose,
   onPlot,
+  onEdit,
   onRemove,
 }) {
   const theme = useTheme();
@@ -114,15 +117,25 @@ export function BasketEntrySheet({
             ) : null}
 
             <View style={[styles.divider, { backgroundColor: theme.border }]} />
-            <SheetAction label="Plot on Active Board" icon="swap" onPress={onPlot} theme={theme} />
-            <SheetAction label="Close" icon="xmark" onPress={onClose} theme={theme} />
-            <SheetAction
-              label="Remove from Collection"
-              icon="trash"
-              destructive
-              onPress={() => onRemove(entry.id ?? entry.digits)}
-              theme={theme}
-            />
+            <View style={styles.actionRow}>
+              <SheetAction label="Plot on Active Board" icon="swap" onPress={onPlot} theme={theme} />
+              <SheetAction
+                label="Edit"
+                icon="square.and.pencil"
+                onPress={() => onEdit?.(entry.id ?? entry.digits)}
+                theme={theme}
+              />
+            </View>
+            <View style={styles.actionRow}>
+              <SheetAction
+                label="Remove from Collection"
+                icon="trash"
+                destructive
+                onPress={() => onRemove(entry.id ?? entry.digits)}
+                theme={theme}
+              />
+              <SheetAction label="Close" icon="xmark" onPress={onClose} theme={theme} />
+            </View>
           </ScrollView>
         </View>
       </Pressable>
@@ -130,7 +143,7 @@ export function BasketEntrySheet({
   );
 }
 
-/** One full-width sheet action, sized to the platform touch-target token. */
+/** One half-width sheet action, sized to the platform touch-target token. */
 function SheetAction({ label, onPress, theme, icon, destructive = false }) {
   return (
     <Pressable
@@ -209,21 +222,29 @@ const styles = StyleSheet.create({
     fontSize: Typography.size.body,
     lineHeight: Typography.lineHeight.body,
   },
+  actionRow: {
+    flexDirection: 'row',
+    gap: Spacing.one,
+  },
   action: {
+    flex: 1,
     minHeight: TouchTarget,
     justifyContent: 'center',
     alignItems: 'center',
-    paddingHorizontal: Spacing.three,
+    paddingHorizontal: Spacing.two,
     borderRadius: BorderRadius.md,
     borderWidth: StyleSheet.hairlineWidth,
   },
   actionContent: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: Spacing.one,
+    justifyContent: 'center',
+    gap: Spacing.half,
   },
   actionText: {
-    fontSize: Typography.size.bodyLarge,
+    flexShrink: 1,
+    textAlign: 'center',
+    fontSize: Typography.size.body,
     fontWeight: Typography.weight.semibold,
   },
   divider: {

@@ -16,6 +16,7 @@ import {
   saveCollectionEntries,
   saveCollectionEntry,
   setCollectionFavorite,
+  updateCollectionEntry,
 } from '@/features/collection/database/collection-repository';
 import { useBasketStore } from '@/store/basketStore';
 
@@ -38,6 +39,7 @@ jest.mock('@/features/collection/database/collection-repository', () => ({
   saveCollectionEntries: jest.fn(async () => mockStored),
   saveCollectionEntry: jest.fn(async () => mockStored[0]),
   setCollectionFavorite: jest.fn(async () => 1),
+  updateCollectionEntry: jest.fn(async () => ({ status: 'missing' })),
 }));
 
 const combination = (digits) => ({
@@ -282,5 +284,121 @@ describe('basketStore', () => {
   it('replaces collection rows on backup restore', async () => {
     await useBasketStore.getState().replaceAll(mockStored);
     expect(replaceCollectionEntries).toHaveBeenCalledWith(mockStored);
+  });
+
+  it('edits one visible entry in place without reloading', async () => {
+    const original = {
+      id: 'entry-1',
+      ...combination('047'),
+      addedAt: '2026-11-23T12:00:00.000Z',
+      isFavorite: true,
+    };
+    const untouched = {
+      id: 'entry-2',
+      ...combination('123'),
+      addedAt: '2026-11-23T12:01:00.000Z',
+      isFavorite: true,
+    };
+    const updated = {
+      ...original,
+      digits: '007',
+      path: [{ row: 0, column: 0 }],
+    };
+    const candidate = { digits: '007', path: [{ row: 0, column: 0 }] };
+    useBasketStore.setState({
+      entries: [original, untouched],
+      filter: 'favorites',
+      query: '007',
+      totalCount: 2,
+      favoriteCount: 2,
+    });
+    updateCollectionEntry.mockResolvedValueOnce({ status: 'updated', entry: updated });
+
+    const result = await useBasketStore.getState().edit('entry-1', candidate);
+
+    expect(result).toEqual({ status: 'updated', entry: updated });
+    expect(updateCollectionEntry).toHaveBeenCalledWith('entry-1', candidate);
+    expect(getCollectionSnapshot).not.toHaveBeenCalled();
+    expect(useBasketStore.getState()).toMatchObject({
+      entries: [updated, untouched],
+      filter: 'favorites',
+      query: '007',
+      totalCount: 2,
+      favoriteCount: 2,
+    });
+  });
+
+  it('removes an edited entry from the visible view when it no longer matches the query', async () => {
+    const original = {
+      id: 'entry-1',
+      ...combination('007'),
+      addedAt: '2026-11-23T12:00:00.000Z',
+      isFavorite: false,
+    };
+    const untouched = {
+      id: 'entry-2',
+      ...combination('007'),
+      addedAt: '2026-11-23T12:01:00.000Z',
+      isFavorite: false,
+    };
+    const updated = { ...original, digits: '123', path: [] };
+    useBasketStore.setState({
+      entries: [original, untouched],
+      filter: 'all',
+      query: '007',
+      totalCount: 2,
+      favoriteCount: 0,
+    });
+    updateCollectionEntry.mockResolvedValueOnce({ status: 'updated', entry: updated });
+
+    await useBasketStore.getState().edit('entry-1', { digits: '123', path: [] });
+
+    expect(useBasketStore.getState()).toMatchObject({
+      entries: [untouched],
+      query: '007',
+      totalCount: 2,
+      favoriteCount: 0,
+    });
+  });
+
+  it('keeps the current view when an edit is rejected or fails', async () => {
+    const entry = {
+      id: 'entry-1',
+      ...combination('047'),
+      addedAt: '2026-11-23T12:00:00.000Z',
+      isFavorite: false,
+    };
+    useBasketStore.setState({
+      entries: [entry],
+      filter: 'all',
+      query: '',
+      totalCount: 1,
+      favoriteCount: 0,
+    });
+    const duplicate = { status: 'duplicate', entry: { id: 'entry-2' } };
+    updateCollectionEntry.mockResolvedValueOnce(duplicate);
+
+    await expect(
+      useBasketStore.getState().edit('entry-1', { digits: '123', path: [] })
+    ).resolves.toEqual(duplicate);
+    expect(useBasketStore.getState().entries).toEqual([entry]);
+
+    const consoleError = jest.spyOn(console, 'error').mockImplementation(() => {});
+    const error = new Error('SQLite failed');
+    updateCollectionEntry.mockRejectedValueOnce(error);
+
+    await expect(
+      useBasketStore.getState().edit('entry-1', { digits: '123', path: [] })
+    ).resolves.toEqual({ status: 'error', error });
+    expect(consoleError).toHaveBeenCalledWith('Failed to edit selection basket entry:', error);
+    expect(useBasketStore.getState().entries).toEqual([entry]);
+    consoleError.mockRestore();
+  });
+
+  it('rejects an edit with no stable ID before touching SQLite', async () => {
+    const result = await useBasketStore.getState().edit('', { digits: '123', path: [] });
+
+    expect(result).toEqual({ status: 'invalid' });
+    expect(updateCollectionEntry).not.toHaveBeenCalled();
   });
 });

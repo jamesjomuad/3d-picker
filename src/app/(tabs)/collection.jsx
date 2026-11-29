@@ -5,7 +5,10 @@ import { Alert, FlatList, Pressable, Share, StyleSheet, View } from 'react-nativ
 import { BasketEntrySheet } from '@/components/basket/basket-entry-sheet';
 import { CollectionGroupCard } from '@/components/basket/collection-group-card';
 import { CollectionSearchField } from '@/components/basket/collection-search-field';
-import { ManualCombinationDialog } from '@/components/basket/manual-combination-dialog';
+import {
+  CombinationFormDialog,
+  ManualCombinationDialog,
+} from '@/components/basket/manual-combination-dialog';
 import { ThemedText } from '@/components/themed-text';
 import { Button } from '@/components/ui/button';
 import { ConfirmDialog } from '@/components/ui/confirm-dialog';
@@ -56,9 +59,9 @@ import {
  * The preview uses the same search-style colour layer as the plotted board,
  * so every matching path is visible before the tap.
  *
- * Browse mode also offers a deliberate left swipe on a row to reveal Remove.
- * Select mode replaces that gesture with a checkbox and keeps its temporary
- * entry IDs outside the persisted basket. The first checked pick opens a
+ * Browse mode also offers a deliberate left swipe on a row to reveal Edit and
+ * Remove. Select mode replaces that gesture with a checkbox and keeps its
+ * temporary entry IDs outside the persisted basket. The first checked pick opens a
  * contextual action sheet whose count stays live. Select All / Deselect All
  * limits itself to the currently displayed results; hidden picks are never
  * changed.
@@ -83,6 +86,7 @@ export default function CollectionScreen() {
   const toggleFavorite = useBasketStore((state) => state.toggleFavorite);
   const clear = useBasketStore((state) => state.clear);
   const add = useBasketStore((state) => state.add);
+  const edit = useBasketStore((state) => state.edit);
 
   const boards = useLibraryStore((state) => state.boards);
   const activeBoardId = useLibraryStore((state) => state.activeBoardId);
@@ -99,8 +103,12 @@ export default function CollectionScreen() {
   const [showAddDialog, setShowAddDialog] = useState(false);
   const [isSavingManual, setIsSavingManual] = useState(false);
   const [manualError, setManualError] = useState(null);
+  const [editingId, setEditingId] = useState(null);
+  const [isSavingEdit, setIsSavingEdit] = useState(false);
+  const [editError, setEditError] = useState(null);
   const [toast, setToast] = useState(null);
   const submittingManualRef = useRef(false);
+  const submittingEditRef = useRef(false);
 
   const sections = useMemo(() => groupBasketEntries(entries), [entries]);
   const visibleIds = useMemo(() => entries.map((entry) => entry.id), [entries]);
@@ -118,6 +126,7 @@ export default function CollectionScreen() {
   );
 
   const selectedEntry = entries.find((entry) => entry.id === selectedId) ?? null;
+  const editingEntry = entries.find((entry) => entry.id === editingId) ?? null;
   const pendingRemoveEntry =
     entries.find((entry) => entry.id === pendingRemoveId) ?? null;
   const plotPreview = selectedEntry
@@ -188,6 +197,55 @@ export default function CollectionScreen() {
       }
     },
     [add, showToast]
+  );
+
+  const handleRequestEdit = useCallback(
+    (id) => {
+      closeOpenSwipes();
+      // The shared editor replaces the detail sheet; two modals never stack.
+      setSelectedId(null);
+      setEditError(null);
+      setEditingId(id);
+    },
+    [closeOpenSwipes]
+  );
+
+  const handleCancelEdit = useCallback(() => {
+    if (submittingEditRef.current) return;
+    setEditingId(null);
+    setEditError(null);
+  }, []);
+
+  const handleClearEditError = useCallback(() => setEditError(null), []);
+
+  const handleSubmitEdit = useCallback(
+    async (candidate) => {
+      if (submittingEditRef.current || editingId === null) return;
+      submittingEditRef.current = true;
+      setIsSavingEdit(true);
+      setEditError(null);
+      try {
+        const result = await edit(editingId, candidate);
+        if (result?.status === 'duplicate') {
+          setEditError(`${candidate.digits} is already saved. The existing pick was left unchanged.`);
+          return;
+        }
+        if (
+          result?.status === 'error' ||
+          result?.status === 'invalid' ||
+          result?.status === 'missing'
+        ) {
+          setEditError('Could not update the pick. Your changes are still here.');
+          return;
+        }
+        setEditingId(null);
+        showToast(`Updated ${candidate.digits}`);
+      } finally {
+        submittingEditRef.current = false;
+        setIsSavingEdit(false);
+      }
+    },
+    [edit, editingId, showToast]
   );
 
   const handleShare = async () => {
@@ -385,11 +443,19 @@ export default function CollectionScreen() {
         isFirst={item.index === 0}
         selectedId={selectedId}
         onSelect={handleSelect}
+        onRequestEdit={handleRequestEdit}
         onRequestRemove={handleRequestRemove}
         onToggleFavorite={handleToggleFavorite}
       />
     ),
-    [contentWidth, selectedId, handleSelect, handleRequestRemove, handleToggleFavorite]
+    [
+      contentWidth,
+      selectedId,
+      handleSelect,
+      handleRequestEdit,
+      handleRequestRemove,
+      handleToggleFavorite,
+    ]
   );
 
   const headerPadding = {
@@ -589,6 +655,7 @@ export default function CollectionScreen() {
         plotError={plotPreview && !plotPreview.valid ? plotPreview.error : null}
         onClose={() => setSelectedId(null)}
         onPlot={handlePlot}
+        onEdit={handleRequestEdit}
         onRemove={handleRequestRemove}
       />
 
@@ -633,6 +700,19 @@ export default function CollectionScreen() {
         onCancel={handleCancelManual}
         onClearError={handleClearManualError}
         onSubmit={handleSubmitManual}
+      />
+
+      <CombinationFormDialog
+        visible={editingEntry !== null}
+        grid={activeBoard?.grid}
+        initialEntry={editingEntry}
+        title="Edit Combination"
+        description="Update the pick. Coordinates are optional."
+        submitting={isSavingEdit}
+        error={editError}
+        onCancel={handleCancelEdit}
+        onClearError={handleClearEditError}
+        onSubmit={handleSubmitEdit}
       />
 
       {toast && <Toast key={toast.id} message={toast.message} onHide={hideToast} />}

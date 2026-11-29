@@ -168,6 +168,15 @@ function rowToEntry(row) {
   };
 }
 
+async function getCollectionEntryById(db, id) {
+  if (typeof id !== 'string' || id.length === 0) return null;
+  const row = await db.getFirstAsync(
+    `SELECT ${SELECT_COLUMNS} FROM ${COLLECTION_TABLE_NAME} WHERE id = ?`,
+    [id]
+  );
+  return row ? rowToEntry(row) : null;
+}
+
 async function getMetadata(db, key) {
   const row = await db.getFirstAsync(
     `SELECT value FROM collection_metadata WHERE key = ?`,
@@ -383,6 +392,56 @@ export async function saveCollectionEntries(entries) {
     }
     return saved;
   });
+}
+
+/**
+ * Edit one saved entry in place. Only editable columns change; identity,
+ * timestamp, favorite state and Results metadata remain owned by the row.
+ */
+export async function updateCollectionEntry(id, candidate) {
+  if (typeof id !== 'string' || id.length === 0) return { status: 'invalid' };
+  if (
+    !candidate ||
+    typeof candidate.digits !== 'string' ||
+    !/^\d{3}$/.test(candidate.digits)
+  ) {
+    return { status: 'invalid' };
+  }
+  const path = normalizePath(candidate.path);
+  if (!path) return { status: 'invalid' };
+
+  const db = await readyDatabase();
+  const result = await db.runAsync(
+    `UPDATE ${COLLECTION_TABLE_NAME}
+       SET combination = ?, coordinates = ?, search_text = ?, updated_at = ?
+       WHERE id = ?
+         AND NOT EXISTS (
+           SELECT 1 FROM ${COLLECTION_TABLE_NAME}
+           WHERE combination = ? AND id <> ?
+         )`,
+    [
+      candidate.digits,
+      JSON.stringify(path),
+      buildSearchText(candidate.digits, path),
+      new Date().toISOString(),
+      id,
+      candidate.digits,
+      id,
+    ]
+  );
+
+  if (Number(result?.rowsAffected ?? 0) > 0) {
+    return { status: 'updated', entry: await getCollectionEntryById(db, id) };
+  }
+
+  const duplicate = await getCollectionEntryByDigits(candidate.digits);
+  if (duplicate && duplicate.id !== id) {
+    return { status: 'duplicate', entry: duplicate };
+  }
+
+  const current = await getCollectionEntryById(db, id);
+  if (!current) return { status: 'missing' };
+  return { status: 'updated', entry: current };
 }
 
 /** Update only the favorite flag for one stable entry ID. */

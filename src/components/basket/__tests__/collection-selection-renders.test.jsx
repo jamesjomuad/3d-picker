@@ -19,8 +19,13 @@ jest.mock('@/components/ui/app-icon', () => ({
   AppIcon: () => null,
 }));
 
+let mockSwipeActions = [];
+
 jest.mock('@/components/ui/swipe-action-row', () => ({
-  SwipeActionRow: ({ children }) => children,
+  SwipeActionRow: ({ children, actions }) => {
+    mockSwipeActions = actions;
+    return children;
+  },
   closeAllSwipeActions: jest.fn(),
 }));
 
@@ -64,6 +69,7 @@ const second = {
 
 beforeEach(() => {
   useCollectionSelectionStore.setState({ selectionMode: false, selectedIds: new Set() });
+  mockSwipeActions = [];
 });
 
 describe('Collection selection render isolation', () => {
@@ -164,6 +170,38 @@ describe('Collection selection render isolation', () => {
 
     expect(onToggleFavorite).toHaveBeenCalledWith('item-first', true);
     expect(onSelect).not.toHaveBeenCalled();
+
+    act(() => tree.unmount());
+  });
+
+  it('offers Edit and Remove swipe actions by stable ID', () => {
+    const onRequestEdit = jest.fn();
+    const onRequestRemove = jest.fn();
+    let tree;
+
+    act(() => {
+      tree = TestRenderer.create(
+        <CollectionRow
+          entry={first}
+          width={320}
+          onSelect={jest.fn()}
+          onRequestEdit={onRequestEdit}
+          onRequestRemove={onRequestRemove}
+        />
+      );
+    });
+
+    expect(mockSwipeActions.map((action) => action.label)).toEqual(['Edit', 'Remove']);
+    expect(mockSwipeActions.map((action) => action.icon)).toEqual([
+      'square.and.pencil',
+      'trash',
+    ]);
+
+    act(() => mockSwipeActions[0].onPress());
+    expect(onRequestEdit).toHaveBeenCalledWith('item-first');
+
+    act(() => mockSwipeActions[1].onPress());
+    expect(onRequestRemove).toHaveBeenCalledWith('item-first');
 
     act(() => tree.unmount());
   });

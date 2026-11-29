@@ -1,0 +1,124 @@
+/**
+ * Focused check for the detail sheet Edit action.
+ *
+ * RN primitives are kept real except Modal and window sizing, so the test
+ * targets the same action wiring the Collection screen renders.
+ */
+
+import { act, create } from 'react-test-renderer';
+
+import { BasketEntrySheet } from '@/components/basket/basket-entry-sheet';
+
+jest.mock('react-native', () => {
+  const React = require('react');
+  const component = (name) => {
+    const Component = React.forwardRef((props, ref) =>
+      React.createElement(name, { ...props, ref }, props.children)
+    );
+    Component.displayName = name;
+    return Component;
+  };
+
+  return {
+    Modal: ({ visible, children }) => (visible ? children : null),
+    Platform: { OS: 'android', select: (values) => values.android ?? values.default },
+    Pressable: component('Pressable'),
+    ScrollView: component('ScrollView'),
+    StyleSheet: { create: (styles) => styles },
+    Text: component('Text'),
+    View: component('View'),
+    useWindowDimensions: () => ({ width: 360, height: 800 }),
+  };
+});
+
+jest.mock('@/components/angle-board', () => ({
+  AngleBoard: () => null,
+}));
+
+jest.mock('@/components/themed-text', () => ({
+  ThemedText: ({ children }) => children,
+}));
+
+jest.mock('@/components/ui/app-icon', () => ({
+  AppIcon: () => null,
+}));
+
+jest.mock('@/hooks/use-theme', () => ({
+  useTheme: () => ({
+    background: '#ffffff',
+    backgroundElement: '#f0f0f3',
+    border: '#d8d8db',
+    destructive: '#ff453a',
+    primaryText: '#ffffff',
+    text: '#000000',
+    textSecondary: '#60646c',
+  }),
+}));
+
+global.IS_REACT_ACT_ENVIRONMENT = true;
+
+describe('BasketEntrySheet edit action', () => {
+  it('opens the shared editor with the selected stable ID', () => {
+    const onEdit = jest.fn();
+    const onClose = jest.fn();
+    const onPlot = jest.fn();
+    const onRemove = jest.fn();
+    const entry = {
+      id: 'entry-1',
+      digits: '007',
+      path: [
+        { row: 0, column: 0 },
+        { row: 1, column: 1 },
+        { row: 2, column: 2 },
+      ],
+      addedAt: '2026-11-23T12:00:00.000Z',
+    };
+    let tree;
+
+    act(() => {
+      tree = create(
+        <BasketEntrySheet
+          visible
+          entry={entry}
+          preview={null}
+          plotError={null}
+          onClose={onClose}
+          onPlot={onPlot}
+          onEdit={onEdit}
+          onRemove={onRemove}
+        />
+      );
+    });
+
+    const labels = tree.root
+      .findAll((node) => typeof node.props.accessibilityLabel === 'string')
+      .map((node) => node.props.accessibilityLabel);
+    expect(labels).toEqual(
+      expect.arrayContaining([
+        'Close pick details',
+        'Plot on Active Board',
+        'Edit',
+        'Close',
+        'Remove from Collection',
+      ])
+    );
+    expect(
+      labels
+        .filter((label, index) => label !== labels[index - 1])
+        .filter((label) =>
+          [
+            'Plot on Active Board',
+            'Edit',
+            'Close',
+            'Remove from Collection',
+          ].includes(label)
+        )
+    ).toEqual(['Plot on Active Board', 'Edit', 'Remove from Collection', 'Close']);
+
+    act(() => tree.root.findByProps({ accessibilityLabel: 'Edit' }).props.onPress());
+
+    expect(onEdit).toHaveBeenCalledWith('entry-1');
+
+    act(() => tree.unmount());
+  });
+});

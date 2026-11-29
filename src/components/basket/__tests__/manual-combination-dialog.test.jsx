@@ -8,7 +8,10 @@
 import { act, create } from 'react-test-renderer';
 import { Text } from 'react-native';
 
-import { ManualCombinationDialog } from '@/components/basket/manual-combination-dialog';
+import {
+  CombinationFormDialog,
+  ManualCombinationDialog,
+} from '@/components/basket/manual-combination-dialog';
 
 jest.mock('@/components/ui/confirm-dialog', () => {
   const React = require('react');
@@ -58,10 +61,10 @@ jest.mock('@/components/ui/input', () => {
 
 global.IS_REACT_ACT_ENVIRONMENT = true;
 
-function renderDialog(props = {}) {
+function renderDialog(props = {}, Dialog = ManualCombinationDialog) {
   let tree;
   act(() => {
-    tree = create(<ManualCombinationDialog visible onSubmit={jest.fn()} {...props} />);
+    tree = create(<Dialog visible onSubmit={jest.fn()} {...props} />);
   });
   return tree;
 }
@@ -172,5 +175,57 @@ describe('ManualCombinationDialog', () => {
       tree.update(<ManualCombinationDialog visible onSubmit={jest.fn()} />);
     });
     expect(findInput(tree, 'Combination digits').props.value).toBe('');
+  });
+});
+
+describe('CombinationFormDialog edit form', () => {
+  const entry = {
+    id: 'entry-1',
+    digits: '007',
+    path: [
+      { row: 0, column: 0 },
+      { row: 1, column: 1 },
+      { row: 2, column: 2 },
+    ],
+    addedAt: '2026-11-23T12:00:00.000Z',
+    isFavorite: true,
+  };
+
+  it('prefills the existing combination and coordinates from an entry', () => {
+    const tree = renderDialog(
+      { initialEntry: entry, title: 'Edit Combination' },
+      CombinationFormDialog
+    );
+
+    expect(textContent(tree)).toContain('Edit Combination');
+    expect(findInput(tree, 'Combination digits').props.value).toBe('007');
+    expect(findInput(tree, 'Coordinates').props.value).toBe('A1 → B2 → C3');
+    expect(findSave(tree).props.disabled).toBe(false);
+  });
+
+  it('submits prefilled values without requiring a new edit', () => {
+    const onSubmit = jest.fn();
+    const tree = renderDialog({ initialEntry: entry, onSubmit }, CombinationFormDialog);
+
+    act(() => findSave(tree).props.onPress());
+
+    expect(onSubmit).toHaveBeenCalledWith({
+      digits: '007',
+      path: [
+        { row: 0, column: 0 },
+        { row: 1, column: 1 },
+        { row: 2, column: 2 },
+      ],
+    });
+  });
+
+  it('clears coordinates while preserving leading-zero digits', () => {
+    const onSubmit = jest.fn();
+    const tree = renderDialog({ initialEntry: entry, onSubmit }, CombinationFormDialog);
+
+    act(() => findInput(tree, 'Coordinates').props.onChangeText(''));
+    act(() => findSave(tree).props.onPress());
+
+    expect(onSubmit).toHaveBeenCalledWith({ digits: '007', path: [] });
   });
 });
