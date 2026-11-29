@@ -91,7 +91,10 @@ export function ConfirmDialog({
                 pressed && styles.pressed,
                 confirmDisabled && styles.disabled,
               ]}>
-              <>{icon ? <AppIcon name={icon} size="small" tone={theme.primaryText} /> : null}<Text style={[styles.buttonText, { color: theme.primaryText }]}>{confirmLabel}</Text></>
+              <View style={styles.buttonContent}>
+                {icon ? <AppIcon name={icon} size="small" tone={theme.primaryText} /> : null}
+                <Text style={[styles.buttonText, { color: theme.primaryText }]}>{confirmLabel}</Text>
+              </View>
             </Pressable>
           </View>
         </View>
@@ -136,6 +139,11 @@ const styles = StyleSheet.create({
     borderRadius: BorderRadius.md,
     minWidth: 80,
     alignItems: 'center',
+  },
+  buttonContent: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.half,
   },
   buttonText: {
     fontSize: Typography.size.bodyLarge,

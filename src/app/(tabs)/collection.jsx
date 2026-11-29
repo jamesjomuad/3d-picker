@@ -576,7 +576,6 @@ export default function CollectionScreen() {
       <BasketEntrySheet
         visible={selectedEntry !== null}
         entry={selectedEntry}
-        activeBoardName={activeBoard?.name ?? null}
         preview={
           plotPreview?.valid
             ? {

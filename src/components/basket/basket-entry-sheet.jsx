@@ -25,7 +25,6 @@ import { AppIcon } from '@/components/ui/app-icon';
  * @param {Object} props
  * @param {boolean} props.visible
  * @param {{ id?: string, digits: string, path: Array, addedAt?: string }|null} props.entry
- * @param {string|null} [props.activeBoardName] - board the pick will be plotted on
  * @param {{ grid: number[][], cells: Set<string>, highlights?: Object|null, matchCount?: number }|null} [props.preview] -
  *   active board grid, validated saved cells, and the search-style colour
  *   layer for every path matching the saved digits
@@ -37,7 +36,6 @@ import { AppIcon } from '@/components/ui/app-icon';
 export function BasketEntrySheet({
   visible,
   entry,
-  activeBoardName,
   preview,
   plotError,
   onClose,
@@ -87,9 +85,6 @@ export function BasketEntrySheet({
 
             {preview ? (
               <>
-                <ThemedText type="smallBold" style={styles.previewLabel}>
-                  Plot preview{activeBoardName ? ` · ${activeBoardName}` : ''}
-                </ThemedText>
                 <Pressable
                   onPress={onPlot}
                   accessibilityRole="button"
@@ -200,10 +195,6 @@ const styles = StyleSheet.create({
     textAlign: 'right',
     fontSize: Typography.size.caption,
     lineHeight: Typography.lineHeight.caption,
-  },
-  previewLabel: {
-    paddingHorizontal: Spacing.three,
-    fontSize: Typography.size.body,
   },
   previewHint: {
     paddingHorizontal: Spacing.three,
