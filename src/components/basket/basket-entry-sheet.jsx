@@ -5,8 +5,7 @@ import { ThemedText } from '@/components/themed-text';
 import { BorderRadius, Spacing, TouchTarget, Typography } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 import { formatAddedAt } from '@/utils/basket-format';
-import { MIN_CELL_SIZE, getBoardSize } from '@/utils/board-layout';
-import { getPathReference } from '@/utils/cell-reference';
+import { HEADER_WIDTH, calculateCellSize, getBoardSize } from '@/utils/board-layout';
 import { MAX_RESULTS } from '@/utils/combination-search';
 import { AppIcon } from '@/components/ui/app-icon';
 
@@ -53,11 +52,11 @@ export function BasketEntrySheet({
   const addedAt = formatAddedAt(entry.addedAt);
   const matchCount = preview?.matchCount ?? 0;
   const matchLabel = matchCount >= MAX_RESULTS ? `${MAX_RESULTS}+` : String(matchCount);
+  const availableBoardWidth = width - Spacing.two * 2;
+  const totalCols = preview?.grid[0]?.length ?? 0;
+  const fittedCellSize = calculateCellSize(availableBoardWidth - HEADER_WIDTH, totalCols);
   const boardWidth = preview
-    ? Math.min(
-        getBoardSize(preview.grid.length, preview.grid[0]?.length ?? 0, MIN_CELL_SIZE).width,
-        width - Spacing.four * 2
-      )
+    ? Math.min(getBoardSize(preview.grid.length, totalCols, fittedCellSize).width, availableBoardWidth)
     : 0;
   // A 10x10 preview fits, but keep the sheet scrollable on short screens.
   const maxContentHeight = Math.max(320, Math.round(height * 0.76));
@@ -76,22 +75,18 @@ export function BasketEntrySheet({
           onStartShouldSetResponder={() => true}>
           <ScrollView style={{ maxHeight: maxContentHeight }} contentContainerStyle={styles.content}>
             <View style={styles.header}>
-              <ThemedText type="smallBold" style={styles.eyebrow}>
-                Saved pick
-              </ThemedText>
-              <ThemedText style={styles.digits}>{entry.digits}</ThemedText>
-              <ThemedText themeColor="textSecondary" style={styles.detail}>
-                Cells  {getPathReference(entry.path)}
-              </ThemedText>
-              {addedAt ? (
-                <ThemedText themeColor="textSecondary" style={styles.detail}>
-                  Added  {addedAt}
-                </ThemedText>
-              ) : null}
+              <View style={styles.titleRow}>
+                <ThemedText style={styles.digits}>{entry.digits}</ThemedText>
+                {addedAt ? (
+                  <ThemedText themeColor="textSecondary" style={styles.addedAt}>
+                    Added  {addedAt}
+                  </ThemedText>
+                ) : null}
+              </View>
             </View>
 
             {preview ? (
-              <View style={[styles.preview, { backgroundColor: theme.background, borderColor: theme.border }]}>
+              <>
                 <ThemedText type="smallBold" style={styles.previewLabel}>
                   Plot preview{activeBoardName ? ` · ${activeBoardName}` : ''}
                 </ThemedText>
@@ -99,11 +94,7 @@ export function BasketEntrySheet({
                   onPress={onPlot}
                   accessibilityRole="button"
                   accessibilityLabel={`Plot ${entry.digits} on active board`}
-                  style={({ pressed }) => [
-                    styles.boardFrame,
-                    { backgroundColor: theme.background },
-                    pressed && styles.pressed,
-                  ]}>
+                  style={({ pressed }) => [styles.boardFrame, pressed && styles.pressed]}>
                   <View pointerEvents="none">
                     <AngleBoard
                       grid={preview.grid}
@@ -118,7 +109,7 @@ export function BasketEntrySheet({
                     ? 'No matching paths on this board · Tap to plot saved cells'
                     : `${matchLabel} matching path${matchCount === 1 ? '' : 's'} · Tap the board to plot`}
                 </ThemedText>
-              </View>
+              </>
             ) : null}
 
             {plotError ? (
@@ -129,14 +120,14 @@ export function BasketEntrySheet({
 
             <View style={[styles.divider, { backgroundColor: theme.border }]} />
             <SheetAction label="Plot on Active Board" icon="swap" onPress={onPlot} theme={theme} />
+            <SheetAction label="Close" icon="xmark" onPress={onClose} theme={theme} />
             <SheetAction
-              label="Remove from Basket"
+              label="Remove from Collection"
               icon="trash"
               destructive
               onPress={() => onRemove(entry.id ?? entry.digits)}
               theme={theme}
             />
-            <SheetAction label="Close" icon="xmark" onPress={onClose} theme={theme} />
           </ScrollView>
         </View>
       </Pressable>
@@ -193,39 +184,34 @@ const styles = StyleSheet.create({
     paddingBottom: Spacing.two,
     gap: Spacing.half,
   },
-  eyebrow: {
-    fontSize: Typography.size.caption,
-    letterSpacing: 0.4,
-    textTransform: 'uppercase',
-    opacity: 0.7,
+  titleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: Spacing.two,
   },
   digits: {
     fontSize: Typography.size.section,
     fontWeight: Typography.weight.bold,
     fontVariant: ['tabular-nums'],
   },
-  detail: {
-    fontSize: Typography.size.body,
-    lineHeight: Typography.lineHeight.body,
-  },
-  preview: {
-    marginHorizontal: Spacing.three,
-    marginBottom: Spacing.one,
-    padding: Spacing.two,
-    gap: Spacing.one,
-    borderRadius: BorderRadius.md,
-    borderWidth: StyleSheet.hairlineWidth,
+  addedAt: {
+    flexShrink: 1,
+    textAlign: 'right',
+    fontSize: Typography.size.caption,
+    lineHeight: Typography.lineHeight.caption,
   },
   previewLabel: {
+    paddingHorizontal: Spacing.three,
     fontSize: Typography.size.body,
   },
   previewHint: {
+    paddingHorizontal: Spacing.three,
     fontSize: Typography.size.caption,
     lineHeight: Typography.lineHeight.caption,
   },
   boardFrame: {
     alignItems: 'center',
-    borderRadius: BorderRadius.sm,
   },
   errorText: {
     paddingHorizontal: Spacing.three,
