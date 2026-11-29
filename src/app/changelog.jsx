@@ -2,6 +2,26 @@ import { InfoLink, InfoScreen } from '@/components/info/info-screen';
 
 const SECTIONS = [
   {
+    title: 'Version 2.1.0 — November 29, 2026',
+    items: [
+      'Edit saved Collection picks from swipe actions or the pick details sheet',
+      'Add manual combinations and save picks from cached Results',
+      'Full SQLite backup restore and merge with post-import refresh',
+      {
+        text: 'Changed',
+        detail:
+          'Results search is debounced, Boards are virtualized, and library writes are serialized.',
+        icon: 'arrow.clockwise',
+      },
+      {
+        text: 'Fixed',
+        detail:
+          'Clear App Data wipes cached SQLite data. Invalid month filters reset without extra queries.',
+        icon: 'checkmark.circle',
+      },
+    ],
+  },
+  {
     title: 'Version 2.0.0 — November 28, 2026',
     items: [
       'Cached Results with local SQLite history, pending/upcoming states, pull-to-refresh and paging',
@@ -111,8 +131,8 @@ export default function ChangelogScreen() {
       sections={SECTIONS}
       footer={
         <>
-          <InfoLink href="https://github.com/jamesjomuad/3d-picker/releases/tag/v2.0.0">
-            View v2.0.0 release notes
+          <InfoLink href="https://github.com/jamesjomuad/3d-picker/releases/tag/v2.1.0">
+            View v2.1.0 release notes
           </InfoLink>
           <InfoLink href="https://github.com/jamesjomuad/3d-picker/releases">
             View all releases

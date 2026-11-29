@@ -3,6 +3,27 @@
 All notable changes to 3D Picker are documented in this file.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project adheres to [semantic versioning](https://semver.org/).
 
+## [2.1.0] - 2026-11-29
+
+### Added
+- **Collection editing** — edit saved combinations from swipe actions or the pick detail sheet. One shared editor preserves dates, favorite state, result metadata and coordinates.
+- **Manual combination entry** — add a saved combination by typing exactly three digits, with optional coordinates.
+- **Results picks** — save combinations from cached Results into Collection.
+- **Full backup merge** — restore or merge boards, collection and SQLite Results from versioned backup files.
+
+### Changed
+- Results search is debounced and draw months come from one compact SQLite query.
+- Boards use a virtualized list; board previews reuse cell styles.
+- Library writes are serialized, flushable and report storage errors.
+- README now documents setup, architecture, conventions and scope.
+
+### Fixed
+- Clear App Data wipes cached SQLite Results and Collection data, then resets all stores.
+- Backup import refreshes the UI from saved state after restore or merge.
+- Invalid month chips reset filters without running an extra query.
+- Gesture drags skip unchanged updates; collection derivations avoid redundant recomputation.
+- Backup restore uses prepared statements and keeps parameter binding intact.
+
 ## [2.0.0] - 2026-11-28
 
 ### Added
@@ -112,6 +133,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - **Board library** — editable grids, board creation, persistence on-device, boards screen.
 - Reusable UI primitives (button, input, text, confirm dialog) with light/dark theming.
 
+[2.1.0]: https://github.com/jamesjomuad/3d-picker/releases/tag/v2.1.0
 [2.0.0]: https://github.com/jamesjomuad/3d-picker/releases/tag/v2.0.0
 [1.4.0]: https://github.com/jamesjomuad/3d-picker/releases/tag/v1.4.0
 [1.3.0]: https://github.com/jamesjomuad/3d-picker/releases/tag/v1.3.0
