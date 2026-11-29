@@ -10,6 +10,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - **Manual combination entry** — add a saved combination by typing exactly three digits, with optional coordinates.
 - **Results picks** — save combinations from cached Results into Collection.
 - **Full backup merge** — restore or merge boards, collection and SQLite Results from versioned backup files.
+- **Android build** — [v2.1.0 APK](https://expo.dev/artifacts/eas/UmB3XoxMHS_08ikYdh8-J56nji_o0QfHLCQM-Ujo76E.apk).
 
 ### Changed
 - Results search is debounced and draw months come from one compact SQLite query.
