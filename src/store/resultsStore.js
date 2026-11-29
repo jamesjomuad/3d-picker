@@ -12,6 +12,7 @@ import {
 import {
   syncLoadOlder,
   syncRefresh,
+  syncYesterdayCorrections,
 } from '@/features/results/database/results-sync';
 import { getMonthBounds } from '@/utils/results-history';
 
@@ -361,13 +362,33 @@ export const useResultsStore = create((set, get) => ({
 
     rememberCursors(result.historyCursors);
 
+    let correctionResult = null;
+    if (!controller.signal.aborted) {
+      try {
+        correctionResult = await syncYesterdayCorrections({
+          signal: controller.signal,
+        });
+      } catch (error) {
+        if (!isCurrent()) return { success: false };
+        console.warn('Unexpected yesterday results correction failure:', error);
+        correctionResult = { success: false, reason: 'network' };
+      }
+    }
+
+    if (!isCurrent() || correctionResult?.reason === 'aborted') {
+      if (isCurrent()) set({ isRefreshing: false });
+      return { success: false };
+    }
+
+    let reloadError = result.reason === 'partial'
+      ? 'Some results could not be refreshed. Showing saved results.'
+      : null;
+    if (!reloadError && correctionResult && !correctionResult.success) {
+      reloadError = 'Yesterday\'s results could not be corrected. Showing saved results.';
+    }
+
     try {
-      await get()._reload({
-        isRefreshing: false,
-        error: result.reason === 'partial'
-          ? 'Some results could not be refreshed. Showing saved results.'
-          : null,
-      });
+      await get()._reload({ isRefreshing: false, error: reloadError });
     } catch (error) {
       if (!isCurrent()) return { success: false };
       console.warn('Failed to reload draw results from SQLite:', error);

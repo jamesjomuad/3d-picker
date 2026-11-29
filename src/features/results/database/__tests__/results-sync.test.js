@@ -1,6 +1,7 @@
 import { __database, __resetSqliteMock } from '../../../../../test/expo-sqlite-mock';
 
 import {
+  fetchDrawDatePage,
   fetchGameCodes,
   fetchHistoryBundle,
   fetchLatestResults,
@@ -11,10 +12,12 @@ import {
   getResultsPage,
   getSyncMetadata,
   persistSyncResult,
+  upsertRecords,
 } from '../results-repository';
 import {
   syncLoadOlder,
   syncRefresh,
+  syncYesterdayCorrections,
 } from '../results-sync';
 import {
   RESULTS_METADATA_KEYS,
@@ -22,6 +25,7 @@ import {
 import { resetResultsDatabaseForTests } from '../results-database';
 
 jest.mock('@/services/lottery-api', () => ({
+  fetchDrawDatePage: jest.fn(),
   fetchGameCodes: jest.fn(),
   fetchLatestResults: jest.fn(),
   fetchHistoryBundle: jest.fn(),
@@ -50,6 +54,7 @@ function makeRecord(overrides = {}) {
 beforeEach(() => {
   __resetSqliteMock();
   resetResultsDatabaseForTests();
+  fetchDrawDatePage.mockReset();
   fetchGameCodes.mockReset();
   fetchLatestResults.mockReset();
   fetchHistoryBundle.mockReset();
@@ -67,6 +72,7 @@ beforeEach(() => {
     hasMore: true,
     failedCodes: [],
   });
+  fetchDrawDatePage.mockResolvedValue({ records: [], pageInfo: {} });
 });
 
 describe('syncRefresh', () => {
@@ -352,6 +358,176 @@ describe('syncLoadOlder', () => {
     expect(fetchHistoryBundle).not.toHaveBeenCalled();
   });
 });
+
+describe('syncYesterdayCorrections', () => {
+  const yesterday = '2026-11-28';
+  const now = '2026-11-28T16:30:00.000Z';
+
+  it('requests only yesterday by date and corrects only yesterday rows', async () => {
+    await upsertRecords([
+      makeRecord({
+        sourceId: 'older',
+        id: 'v2-source-older',
+        drawDate: '2026-11-27',
+        result: ['1', '1', '1'],
+      }),
+      makeRecord({
+        sourceId: 'unchanged',
+        id: 'v2-source-unchanged',
+        drawDate: yesterday,
+        result: ['0', '0', '5'],
+        winnersStatus: 'pending',
+        provisional: true,
+        fetchedAt: '2026-11-28T12:00:00.000Z',
+      }),
+      makeRecord({
+        sourceId: 'changed',
+        id: 'v2-source-changed',
+        drawDate: yesterday,
+        result: ['1', '2', '3'],
+        winnersStatus: 'pending',
+        jackpot: '100',
+      }),
+    ]);
+
+    __database.runAsync.mockClear();
+    fetchDrawDatePage.mockResolvedValueOnce({
+      records: [
+        makeRecord({
+          sourceId: 'new',
+          id: 'v2-source-new',
+          drawDate: yesterday,
+          result: ['7', '8', '9'],
+        }),
+        makeRecord({
+          sourceId: 'unchanged',
+          id: 'v2-source-unchanged',
+          drawDate: yesterday,
+          result: ['0', '0', '5'],
+          winnersStatus: 'pending',
+          provisional: true,
+          fetchedAt: '2026-11-28T15:00:00.000Z',
+        }),
+        makeRecord({
+          sourceId: 'changed',
+          id: 'v2-source-changed',
+          drawDate: yesterday,
+          result: ['4', '5', '6'],
+          winnersStatus: 'final',
+          jackpot: '200',
+        }),
+        makeRecord({
+          sourceId: 'outside',
+          id: 'v2-source-outside',
+          drawDate: '2026-11-01',
+          result: ['9', '9', '9'],
+        }),
+      ],
+      pageInfo: {},
+    });
+
+    const result = await syncYesterdayCorrections({ now });
+
+    expect(fetchDrawDatePage).toHaveBeenCalledTimes(1);
+    expect(fetchDrawDatePage).toHaveBeenCalledWith({ date: yesterday, signal: undefined });
+    expect(result).toMatchObject({
+      success: true,
+      drawDate: yesterday,
+      fetchedCount: 4,
+      persistedCount: 3,
+      inserted: 1,
+      updated: 1,
+      unchanged: 1,
+      skipped: 0,
+    });
+    expect(resultWrites()).toEqual([
+      { operation: 'insert', drawDate: yesterday },
+      { operation: 'update', drawDate: yesterday },
+    ]);
+
+    const records = await getResultsPage();
+    expect(records.find((record) => record.sourceId === 'new').result)
+      .toEqual(['7', '8', '9']);
+    expect(records.find((record) => record.sourceId === 'unchanged').result)
+      .toEqual(['0', '0', '5']);
+    expect(records.find((record) => record.sourceId === 'changed').result)
+      .toEqual(['1', '2', '3']);
+    expect(records.find((record) => record.sourceId === 'changed').jackpot)
+      .toBe('200');
+    expect(records.find((record) => record.sourceId === 'older').result)
+      .toEqual(['1', '1', '1']);
+    expect(records.some((record) => record.sourceId === 'outside')).toBe(false);
+
+    const metadata = await getSyncMetadata();
+    expect(metadata[RESULTS_METADATA_KEYS.CORRECTION_DRAW_DATE]).toBe(yesterday);
+    expect(metadata[RESULTS_METADATA_KEYS.CORRECTION_SYNC_AT]).toBeTruthy();
+  });
+
+  it('calculates yesterday at the Asia/Manila midnight boundary', async () => {
+    const result = await syncYesterdayCorrections({
+      now: '2026-11-28T16:00:00.000Z',
+    });
+
+    expect(fetchDrawDatePage).toHaveBeenCalledWith({
+      date: '2026-11-28',
+      signal: undefined,
+    });
+    expect(result).toMatchObject({ success: true, drawDate: '2026-11-28' });
+  });
+
+  it('leaves SQLite intact when the API request fails', async () => {
+    await upsertRecords([
+      makeRecord({ sourceId: 'cached', id: 'v2-source-cached', drawDate: yesterday }),
+    ]);
+    __database.runAsync.mockClear();
+    fetchDrawDatePage.mockRejectedValueOnce(new Error('HTTP 503'));
+
+    const result = await syncYesterdayCorrections({ now });
+
+    expect(result).toMatchObject({ success: false, reason: 'network', drawDate: yesterday });
+    expect(resultWrites()).toEqual([]);
+    expect(await getResultsPage()).toHaveLength(1);
+    expect((await getSyncMetadata())[RESULTS_METADATA_KEYS.CORRECTION_SYNC_AT])
+      .toBeUndefined();
+  });
+
+  it('refuses a duplicate concurrent correction request', async () => {
+    let resolveFetch;
+    fetchDrawDatePage.mockImplementationOnce(() => new Promise((resolve) => {
+      resolveFetch = resolve;
+    }));
+
+    const firstRequest = syncYesterdayCorrections({ now });
+    const duplicate = await syncYesterdayCorrections({ now });
+
+    expect(duplicate).toEqual({ success: false, reason: 'in-progress' });
+    expect(fetchDrawDatePage).toHaveBeenCalledTimes(1);
+
+    resolveFetch({ records: [], pageInfo: {} });
+    await expect(firstRequest).resolves.toMatchObject({ success: true });
+  });
+
+  it('does not fetch or write when the signal is already aborted', async () => {
+    const result = await syncYesterdayCorrections({
+      now,
+      signal: AbortSignal.abort(),
+    });
+
+    expect(result).toEqual({ success: false, reason: 'aborted' });
+    expect(fetchDrawDatePage).not.toHaveBeenCalled();
+    expect(resultWrites()).toEqual([]);
+  });
+});
+
+function resultWrites() {
+  return __database.runAsync.mock.calls
+    .filter(([sql]) =>
+      sql.includes('INSERT INTO lotto_results') || sql.includes('UPDATE lotto_results'))
+    .map(([sql, params]) => ({
+      operation: sql.includes('INSERT INTO lotto_results') ? 'insert' : 'update',
+      drawDate: params[sql.includes('INSERT INTO lotto_results') ? 4 : 3],
+    }));
+}
 
 async function getRecordCountIfAvailable() {
   const records = await getResultsPage();

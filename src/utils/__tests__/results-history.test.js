@@ -9,6 +9,7 @@ import {
   getMonthBounds,
   getMonthKey,
   getMonthOptions,
+  getYesterdayInManila,
   groupRecordsByDrawDate,
 } from '@/utils/results-history';
 
@@ -44,6 +45,14 @@ describe('results history helpers', () => {
     expect(formatDrawDate('2026-11-27', { compact: true })).toBe('Nov 27, 2026');
     expect(formatDrawDate('not-a-date')).toBe('not-a-date');
     expect(formatDrawDate(null)).toBe('');
+  });
+
+  it('calculates yesterday in Asia/Manila across the UTC midnight boundary', () => {
+    expect(getYesterdayInManila('2026-11-28T16:00:00.000Z')).toBe('2026-11-28');
+    expect(getYesterdayInManila('2026-11-28T15:59:59.000Z')).toBe('2026-11-27');
+    expect(getYesterdayInManila(Date.parse('2026-11-28T16:30:00.000Z'))).toBe('2026-11-28');
+    expect(getYesterdayInManila(new Date('2026-11-28T15:30:00.000Z'))).toBe('2026-11-27');
+    expect(getYesterdayInManila('not-a-date')).toBeNull();
   });
 
   it('groups dates newest first and preserves leading zeros', () => {

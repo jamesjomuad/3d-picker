@@ -18,6 +18,8 @@ export const RESULTS_METADATA_KEYS = Object.freeze({
   LAST_SYNC_AT: 'last_sync_at',
   LATEST_SYNCED_AT: 'latest_synced_at',
   HISTORY_SYNCED_AT: 'history_synced_at',
+  CORRECTION_SYNC_AT: 'correction_sync_at',
+  CORRECTION_DRAW_DATE: 'correction_draw_date',
   LEGACY_IMPORTED: 'legacy_imported',
   DISPLAY_LIMIT: 'display_limit',
   LAST_ERROR: 'last_error',

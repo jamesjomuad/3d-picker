@@ -125,7 +125,10 @@ function makeState(overrides = {}) {
       makeRecord('9pm-2', '2026-11-26', '3d_lotto_9pm', ['7', '8', '9']),
     ],
     drawDates: ['2026-11-27', '2026-11-26'],
+    drawMonths: ['2026-11'],
     dateFilter: 'all',
+    monthFilter: 'all',
+    searchQuery: '',
     isLoaded: true,
     isRefreshing: false,
     isLoadingMore: false,
@@ -141,6 +144,7 @@ function makeState(overrides = {}) {
     emptyOlderPage: false,
     load: jest.fn(),
     setDateFilter: jest.fn(),
+    clearFilters: jest.fn(),
     refresh: jest.fn(),
     loadOlder: jest.fn(),
     showMoreLocal: jest.fn(),
@@ -289,14 +293,15 @@ describe('Results screen SQLite integration', () => {
     mockState = makeState({
       dateFilter: '2026-11-27',
       setDateFilter: mockState.setDateFilter,
+      clearFilters: mockState.clearFilters,
     });
     act(() => {
       root.update(React.createElement(ResultsScreen));
     });
 
-    const clearChip = findPressableByLabel(root, 'Clear filter');
+    const clearChip = findPressableByLabel(root, 'Clear all filters');
     act(() => clearChip.props.onPress());
-    expect(mockState.setDateFilter).toHaveBeenLastCalledWith('all');
+    expect(mockState.clearFilters).toHaveBeenCalledTimes(1);
   });
 
   it('loads older pages only for the unfiltered history view', () => {

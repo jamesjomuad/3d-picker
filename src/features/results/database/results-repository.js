@@ -187,6 +187,48 @@ const OVERLAY_FIELDS = Object.freeze([
   'collectedAt',
 ]);
 
+// Capture timestamps change on every request. Correction checks compare only
+// API-owned result fields, so an unchanged draw is not rewritten.
+const API_FINGERPRINT_FIELDS = Object.freeze([
+  'lottery',
+  'drawNumber',
+  'drawTime',
+  'gameCode',
+  'gameName',
+  'slot',
+  'sourceId',
+  'drawId',
+  'serverTime',
+  'timezone',
+  'jackpot',
+  'currency',
+  'totalWinners',
+  'winnersStatus',
+  'provisional',
+  'result',
+  'sources',
+  'conflict',
+  'conflictSnapshots',
+]);
+
+function fingerprintValue(value) {
+  if (Array.isArray(value)) {
+    return value.map(fingerprintValue).sort((left, right) =>
+      JSON.stringify(left).localeCompare(JSON.stringify(right))
+    );
+  }
+  if (value && typeof value === 'object') {
+    return Object.keys(value).sort().map((key) => [key, fingerprintValue(value[key])]);
+  }
+  return value ?? null;
+}
+
+function apiFingerprint(record) {
+  return JSON.stringify(
+    API_FINGERPRINT_FIELDS.map((field) => fingerprintValue(record[field]))
+  );
+}
+
 function hasPublishedDigits(result) {
   return Array.isArray(result)
     && result.length === 3
@@ -258,8 +300,15 @@ function mergeForStorage(existing, incoming) {
   };
 }
 
-async function upsertRecordsInTransaction(db, records, stats) {
+async function upsertRecordsInTransaction(db, records, stats, options = {}) {
+  const { allowedDrawDate = null, skipUnchanged = false } = options;
+
   for (const record of Array.isArray(records) ? records : []) {
+    if (allowedDrawDate && record.drawDate !== allowedDrawDate) {
+      stats.skipped += 1;
+      continue;
+    }
+
     const identity = getStorageIdentity(record);
     if (!identity) {
       stats.skipped += 1;
@@ -272,8 +321,13 @@ async function upsertRecordsInTransaction(db, records, stats) {
     );
     const existing = previousRow ? parseStoredRecord(previousRow) : null;
     const nextRecord = mergeForStorage(existing, { ...record, id: identity });
-    const values = rowValues(nextRecord, identity);
 
+    if (skipUnchanged && existing && apiFingerprint(existing) === apiFingerprint(nextRecord)) {
+      stats.unchanged += 1;
+      continue;
+    }
+
+    const values = rowValues(nextRecord, identity);
     if (existing) {
       await db.runAsync(UPDATE_RESULT_SQL, [...values.slice(1), identity]);
       stats.updated += 1;
@@ -303,11 +357,15 @@ async function writeMetadataInTransaction(db, metadata) {
   }
 }
 
+function emptyUpsertStats() {
+  return { inserted: 0, updated: 0, skipped: 0, unchanged: 0 };
+}
+
 /** Inserts or updates records atomically. Conflicting digits are never replaced. */
-export async function upsertRecords(records) {
+export async function upsertRecords(records, options = {}) {
   const db = await getResultsDatabase();
   return db.withExclusiveTransactionAsync(async (txn) =>
-    upsertRecordsInTransaction(txn, records, { inserted: 0, updated: 0, skipped: 0 })
+    upsertRecordsInTransaction(txn, records, emptyUpsertStats(), options)
   );
 }
 
@@ -316,11 +374,7 @@ export async function persistSyncResult({ records, metadata } = {}) {
   const db = await getResultsDatabase();
   try {
     return await db.withExclusiveTransactionAsync(async (txn) => {
-      const stats = await upsertRecordsInTransaction(txn, records, {
-        inserted: 0,
-        updated: 0,
-        skipped: 0,
-      });
+      const stats = await upsertRecordsInTransaction(txn, records, emptyUpsertStats());
       await writeMetadataInTransaction(txn, metadata);
       return stats;
     });

@@ -85,6 +85,29 @@ export async function fetchHistoryPage({
   return normalizeV2HistoryPayload(payload, 'history');
 }
 
+/** Fetch one date-filtered draw page without a game code or cursor. */
+export async function fetchDrawDatePage({
+  date,
+  limit = HISTORY_PAGE_SIZE,
+  signal,
+} = {}) {
+  if (typeof date !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(date)) {
+    throw new LotteryApiError('Invalid draw date', 0);
+  }
+
+  const pageSize = Math.min(
+    Number.isFinite(limit) && limit > 0 ? Math.floor(limit) : HISTORY_PAGE_SIZE,
+    HISTORY_PAGE_SIZE
+  );
+  const params = new URLSearchParams({
+    date,
+    limit: String(pageSize),
+  });
+
+  const payload = await fetchJson(`${HISTORY_RESULTS_URL}?${params.toString()}`, { signal });
+  return normalizeV2HistoryPayload(payload, 'history');
+}
+
 /**
  * Fetch one page per game code.
  * A failed code keeps cached records and drops only its own cursor.

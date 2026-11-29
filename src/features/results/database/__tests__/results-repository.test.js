@@ -61,6 +61,16 @@ function makeRecord(overrides = {}) {
   };
 }
 
+function resultWrites() {
+  return __database.runAsync.mock.calls
+    .filter(([sql]) =>
+      sql.includes('INSERT INTO lotto_results') || sql.includes('UPDATE lotto_results'))
+    .map(([sql, params]) => ({
+      operation: sql.includes('INSERT INTO lotto_results') ? 'insert' : 'update',
+      drawDate: params[sql.includes('INSERT INTO lotto_results') ? 4 : 3],
+    }));
+}
+
 beforeEach(() => {
   __resetSqliteMock();
   resetResultsDatabaseForTests();
@@ -365,5 +375,133 @@ describe('results repository', () => {
     expect(snapshot.gameCodes).toEqual(['3d_lotto_2pm']);
     expect(snapshot.historyCursors).toEqual({ '3d_lotto_2pm': 'legacy-cursor' });
     expect(loadDrawResults).toHaveBeenCalledTimes(1);
+  });
+
+  it('guards permitted dates and skips unchanged cached rows', async () => {
+    const yesterday = '2026-11-28';
+    const capture = '2026-11-28T13:00:00.000Z';
+    const older = makeRecord({
+      sourceId: 'older',
+      id: 'v2-source-older',
+      drawDate: '2026-11-20',
+      sources: ['history'],
+    });
+    const unchanged = makeRecord({
+      sourceId: '1002',
+      id: 'v2-source-1002',
+      drawDate: yesterday,
+      gameCode: '3d_lotto_9pm',
+      gameName: '3D Lotto 9PM',
+      drawTime: '21:00:00',
+      slot: '9PM',
+      drawNumber: '9PM',
+      result: ['0', '0', '5'],
+      sources: ['history'],
+      collectedAt: capture,
+      fetchedAt: capture,
+      lastSuccessfulCaptureAt: capture,
+      lastVerifiedAt: capture,
+      serverTime: capture,
+    });
+    const changed = {
+      ...unchanged,
+      sourceId: '1003',
+      id: 'v2-source-1003',
+      result: ['1', '2', '3'],
+    };
+
+    await upsertRecords([older, unchanged, changed]);
+    __database.runAsync.mockClear();
+
+    const freshCapture = '2026-11-29T00:30:00.000Z';
+    const stats = await upsertRecords([
+      {
+        ...unchanged,
+        collectedAt: freshCapture,
+        fetchedAt: freshCapture,
+        lastSuccessfulCaptureAt: freshCapture,
+      },
+      {
+        ...changed,
+        result: ['4', '5', '6'],
+        jackpot: '200000',
+        winnersStatus: 'pending',
+        collectedAt: freshCapture,
+        fetchedAt: freshCapture,
+        lastSuccessfulCaptureAt: freshCapture,
+      },
+      makeRecord({
+        sourceId: 'outside',
+        id: 'v2-source-outside',
+        drawDate: '2026-11-01',
+        sources: ['history'],
+      }),
+      makeRecord({
+        sourceId: '1005',
+        id: 'v2-source-1005',
+        drawDate: yesterday,
+        gameCode: '3d_lotto_9pm',
+        gameName: '3D Lotto 9PM',
+        drawTime: '21:00:00',
+        slot: '9PM',
+        drawNumber: '9PM',
+        result: ['7', '8', '9'],
+        sources: ['history'],
+      }),
+    ], { allowedDrawDate: yesterday, skipUnchanged: true });
+
+    expect(stats).toEqual({ inserted: 1, updated: 1, skipped: 1, unchanged: 1 });
+    expect(resultWrites()).toEqual([
+      { operation: 'update', drawDate: yesterday },
+      { operation: 'insert', drawDate: yesterday },
+    ]);
+
+    const page = await getResultsPage();
+    expect(page).toHaveLength(4);
+    expect(page.find((item) => item.sourceId === '1002')).toMatchObject({
+      result: ['0', '0', '5'],
+      jackpot: '150000',
+    });
+    expect(page.find((item) => item.sourceId === '1003')).toMatchObject({
+      result: ['1', '2', '3'],
+      jackpot: '200000',
+      conflict: true,
+    });
+    expect(page.find((item) => item.sourceId === '1005').result).toEqual(['7', '8', '9']);
+    expect(page.find((item) => item.sourceId === 'older').jackpot).toBe('150000');
+    expect(page.some((item) => item.sourceId === 'outside')).toBe(false);
+  });
+
+  it('preserves duplicate rows and leading zeros for the permitted date', async () => {
+    const yesterday = '2026-11-28';
+    const duplicate = (sourceId, result) => makeRecord({
+      sourceId,
+      id: `v2-source-${sourceId}`,
+      drawDate: yesterday,
+      gameCode: '3d_lotto_9pm',
+      gameName: '3D Lotto 9PM',
+      drawTime: '21:00:00',
+      slot: '9PM',
+      drawNumber: '9PM',
+      result,
+      sources: ['history'],
+    });
+
+    await upsertRecords([
+      duplicate('d1', ['0', '0', '5']),
+      duplicate('d2', ['1', '0', '5']),
+    ]);
+    __database.runAsync.mockClear();
+
+    const stats = await upsertRecords([
+      duplicate('d1', ['0', '0', '5']),
+      duplicate('d2', ['1', '0', '5']),
+    ], { allowedDrawDate: yesterday, skipUnchanged: true });
+
+    expect(stats).toEqual({ inserted: 0, updated: 0, skipped: 0, unchanged: 2 });
+    expect(resultWrites()).toEqual([]);
+
+    const rows = await getResultsPage({ date: yesterday });
+    expect(rows.map((item) => item.result)).toEqual([['1', '0', '5'], ['0', '0', '5']]);
   });
 });

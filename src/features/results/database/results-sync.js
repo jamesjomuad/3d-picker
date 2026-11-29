@@ -1,14 +1,17 @@
 import {
+  fetchDrawDatePage,
   fetchGameCodes,
   fetchHistoryBundle,
   fetchLatestResults,
   isAbortError,
 } from '@/services/lottery-api';
+import { getYesterdayInManila } from '@/utils/results-history';
 
 import {
   getStorageIdentity,
   persistSyncResult,
   saveSyncState,
+  upsertRecords,
 } from './results-repository';
 import {
   RESULTS_DISPLAY_LIMIT_STEP,
@@ -125,6 +128,79 @@ async function markFailure(phase, error) {
     });
   } catch {
     // Ignore diagnostic write failures.
+  }
+}
+
+let correctionInFlight = null;
+
+/**
+ * Correct only yesterday's cached rows from a single date-filtered API page.
+ * A failed API request makes no SQLite writes; only yesterday's draw date is
+ * eligible for insert or update.
+ */
+export async function syncYesterdayCorrections({ now = Date.now(), signal } = {}) {
+  if (signal?.aborted) {
+    return { success: false, reason: 'aborted' };
+  }
+  if (correctionInFlight) {
+    return { success: false, reason: 'in-progress' };
+  }
+
+  const drawDate = getYesterdayInManila(now);
+  if (!drawDate) {
+    return { success: false, reason: 'invalid-date' };
+  }
+
+  const run = (async () => {
+    let page;
+    try {
+      page = await fetchDrawDatePage({ date: drawDate, signal });
+    } catch (error) {
+      if (isAbortError(error) || signal?.aborted) {
+        return { success: false, reason: 'aborted', drawDate };
+      }
+      return { success: false, reason: 'network', drawDate };
+    }
+
+    if (signal?.aborted) {
+      return { success: false, reason: 'aborted', drawDate };
+    }
+
+    const fetchedRecords = Array.isArray(page?.records) ? page.records : [];
+    const records = dedupeRecords(
+      fetchedRecords.filter((record) => record?.drawDate === drawDate)
+    );
+
+    try {
+      const stats = await upsertRecords(records, {
+        allowedDrawDate: drawDate,
+        skipUnchanged: true,
+      });
+      const syncedAt = new Date().toISOString();
+      await saveSyncState({
+        [RESULTS_METADATA_KEYS.CORRECTION_SYNC_AT]: syncedAt,
+        [RESULTS_METADATA_KEYS.CORRECTION_DRAW_DATE]: drawDate,
+        [RESULTS_METADATA_KEYS.LAST_ERROR]: null,
+      });
+      return {
+        success: true,
+        drawDate,
+        syncedAt,
+        ...stats,
+        fetchedCount: fetchedRecords.length,
+        persistedCount: records.length,
+      };
+    } catch (error) {
+      await markFailure('correction', error);
+      return { success: false, reason: 'database', drawDate };
+    }
+  })();
+
+  correctionInFlight = run;
+  try {
+    return await run;
+  } finally {
+    if (correctionInFlight === run) correctionInFlight = null;
   }
 }
 

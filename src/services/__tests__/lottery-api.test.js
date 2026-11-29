@@ -4,6 +4,7 @@ import {
   LATEST_RESULTS_URL,
 } from '@/constants/lottery';
 import {
+  fetchDrawDatePage,
   fetchGameCodes,
   fetchHistoryBundle,
   fetchHistoryPage,
@@ -182,6 +183,63 @@ describe('fetchHistoryPage', () => {
 
     expect(global.fetch).toHaveBeenCalledWith(
       `${HISTORY_RESULTS_URL}?gameCode=3d_lotto_9pm&limit=200&cursor=3484`,
+      { headers: { Accept: 'application/json' }, signal: controller.signal }
+    );
+  });
+});
+
+describe('fetchDrawDatePage', () => {
+  it('requests one date-filtered page without a game code or cursor', async () => {
+    global.fetch.mockResolvedValue(
+      jsonResponse({
+        schemaVersion: '2.0.0',
+        timezone: 'Asia/Manila',
+        items: [
+          historyItem({
+            id: 3500,
+            drawDate: '2026-11-28',
+            games: [
+              threeDGame({
+                gameCode: '3d_lotto_9pm',
+                sourceId: 3500,
+                drawDate: undefined,
+                numbers: [0, 4, 7],
+              }),
+            ],
+          }),
+        ],
+        pageInfo: { nextCursor: '3500', hasNextPage: true },
+      })
+    );
+
+    const result = await fetchDrawDatePage({ date: '2026-11-28', limit: 999 });
+
+    expect(global.fetch).toHaveBeenCalledTimes(1);
+    expect(global.fetch).toHaveBeenCalledWith(
+      `${HISTORY_RESULTS_URL}?date=2026-11-28&limit=200`,
+      { headers: { Accept: 'application/json' } }
+    );
+    expect(result.records).toHaveLength(1);
+    expect(result.records[0].result).toEqual(['0', '4', '7']);
+    expect(result.records[0].drawDate).toBe('2026-11-28');
+  });
+
+  it('refuses an invalid or missing date without requesting anything', async () => {
+    await expect(fetchDrawDatePage()).rejects.toThrow('Invalid draw date');
+    await expect(fetchDrawDatePage({ date: '11/28/2026' })).rejects.toThrow('Invalid draw date');
+    expect(global.fetch).not.toHaveBeenCalled();
+  });
+
+  it('passes an AbortSignal through to fetch', async () => {
+    const controller = new AbortController();
+    global.fetch.mockResolvedValue(
+      jsonResponse({ items: [], pageInfo: { nextCursor: null, hasNextPage: false } })
+    );
+
+    await fetchDrawDatePage({ date: '2026-11-28', signal: controller.signal });
+
+    expect(global.fetch).toHaveBeenCalledWith(
+      `${HISTORY_RESULTS_URL}?date=2026-11-28&limit=200`,
       { headers: { Accept: 'application/json' }, signal: controller.signal }
     );
   });

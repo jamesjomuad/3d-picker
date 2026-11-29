@@ -256,6 +256,13 @@ function nowInManilaMs(now) {
   return millis + MANILA_OFFSET_MS;
 }
 
+/** Return yesterday's YYYY-MM-DD date in Asia/Manila. */
+export function getYesterdayInManila(now = Date.now()) {
+  const shifted = nowInManilaMs(now);
+  if (shifted === null) return null;
+  return new Date(shifted - 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
+}
+
 /**
  * Resolve what one session cell can display.
  *
