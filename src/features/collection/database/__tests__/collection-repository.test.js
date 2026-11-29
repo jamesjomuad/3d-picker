@@ -17,6 +17,7 @@ import {
   setCollectionFavorite,
 } from '@/features/collection/database/collection-repository';
 import { __dbState, __resetSqliteMock } from '../../../../../test/expo-sqlite-mock';
+import { groupBasketEntries } from '@/utils/basket-grouping';
 
 const path = [{ row: 4, column: 3 }];
 let mockLegacyEntries = [];
@@ -31,6 +32,7 @@ beforeEach(() => {
   resetResultsDatabaseForTests();
   resetCollectionMigrationForTests();
   mockLegacyEntries = [];
+  loadBasket.mockClear();
   loadBasket.mockImplementation(async () => mockLegacyEntries);
 });
 
@@ -151,5 +153,90 @@ describe('collection repository', () => {
     const entry = { digits: '005', path, addedAt: '2026-01-01T00:00:00.000Z' };
     expect(createCollectionId(entry)).toBe(createCollectionId({ ...entry }));
     expect(createCollectionId(entry)).not.toBe('005');
+  });
+
+  it('persists a manual pick with no coordinates as a valid empty path', async () => {
+    const saved = await saveCollectionEntry({
+      digits: '007',
+      path: [],
+      addedAt: '2026-01-02T00:00:00.000Z',
+    });
+
+    const { entries } = await getCollectionSnapshot();
+    expect(saved).toMatchObject({ digits: '007', path: [], isFavorite: false });
+    expect(entries).toHaveLength(1);
+    expect(entries[0]).toMatchObject({
+      id: expect.stringMatching(/^basket-/),
+      digits: '007',
+      path: [],
+      addedAt: '2026-01-02T00:00:00.000Z',
+      isFavorite: false,
+    });
+    expect((await getCollectionSnapshot({ query: '007' })).entries).toHaveLength(1);
+  });
+
+  it('leaves an existing manual entry untouched on a duplicate attempt', async () => {
+    await saveCollectionEntry({
+      id: 'manual-original',
+      digits: '042',
+      path: [{ row: 3, column: 1 }],
+      addedAt: '2026-01-01T00:00:00.000Z',
+      isFavorite: true,
+    });
+    await saveCollectionEntry({
+      digits: '042',
+      path: [],
+      addedAt: '2026-11-29T00:00:00.000Z',
+      isFavorite: false,
+    });
+
+    const { entries } = await getCollectionSnapshot();
+    expect(entries).toHaveLength(1);
+    expect(entries[0]).toEqual({
+      id: 'manual-original',
+      digits: '042',
+      path: [{ row: 3, column: 1 }],
+      addedAt: '2026-01-01T00:00:00.000Z',
+      isFavorite: true,
+    });
+  });
+
+  it('keeps manual entries across a database restart without re-importing legacy data', async () => {
+    await saveCollectionEntry({
+      digits: '007',
+      path: [],
+      addedAt: '2026-01-02T00:00:00.000Z',
+    });
+
+    const callsBeforeRestart = loadBasket.mock.calls.length;
+    resetResultsDatabaseForTests();
+    resetCollectionMigrationForTests();
+
+    const { entries } = await getCollectionSnapshot();
+    expect(loadBasket).toHaveBeenCalledTimes(callsBeforeRestart);
+    expect(entries.map((entry) => entry.digits)).toEqual(['007']);
+    expect(entries[0].path).toEqual([]);
+  });
+
+  it('groups, favorites, searches, and removes manual picks like generated picks', async () => {
+    const now = new Date(2026, 10, 29, 12, 0);
+    jest.useFakeTimers().setSystemTime(now);
+    try {
+      const saved = await saveCollectionEntry({ digits: '123', path: [] });
+      const { entries } = await getCollectionSnapshot();
+
+      const sections = groupBasketEntries(entries, now);
+      expect(sections[0]).toMatchObject({ title: 'Today', count: 1 });
+      expect(sections[0].data[0]).toMatchObject({ digits: '123', path: [] });
+
+      await setCollectionFavorite(saved.id, true);
+      expect((await getCollectionSnapshot({ favoritesOnly: true })).entries).toHaveLength(1);
+      expect((await getCollectionSnapshot({ query: '123' })).entries).toHaveLength(1);
+
+      await removeCollectionEntry(saved.id);
+      expect((await getCollectionSnapshot()).entries).toEqual([]);
+    } finally {
+      jest.useRealTimers();
+    }
   });
 });

@@ -1,13 +1,15 @@
 import { router } from 'expo-router';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Alert, FlatList, Pressable, Share, StyleSheet, View } from 'react-native';
 
 import { BasketEntrySheet } from '@/components/basket/basket-entry-sheet';
 import { CollectionGroupCard } from '@/components/basket/collection-group-card';
 import { CollectionSearchField } from '@/components/basket/collection-search-field';
+import { ManualCombinationDialog } from '@/components/basket/manual-combination-dialog';
 import { ThemedText } from '@/components/themed-text';
 import { Button } from '@/components/ui/button';
 import { ConfirmDialog } from '@/components/ui/confirm-dialog';
+import { Toast } from '@/components/ui/toast';
 import { closeAllSwipeActions } from '@/components/ui/swipe-action-row';
 import { BorderRadius, Spacing, Typography } from '@/constants/theme';
 import { useColorScheme } from '@/hooks/use-color-scheme';
@@ -30,9 +32,9 @@ import {
 /**
  * Collection tab — the Selection Basket
  *
- * The dedicated collection view for the picks saved from Fun Pick. Picks sit
- * in permanently expanded groups by the local date they were added, newest
- * date first and newest pick first inside a day. A fixed search field and the
+ * The dedicated collection view for picks saved from Fun Pick or entered by
+ * hand. Picks sit in permanently expanded groups by the local date they were
+ * added, newest date first and newest pick first inside a day. A fixed search field and the
  * All/Favorites filter query SQLite by digits or cell coordinates; they never
  * edit the persisted basket.
  *
@@ -80,6 +82,7 @@ export default function CollectionScreen() {
   const removeMany = useBasketStore((state) => state.removeMany);
   const toggleFavorite = useBasketStore((state) => state.toggleFavorite);
   const clear = useBasketStore((state) => state.clear);
+  const add = useBasketStore((state) => state.add);
 
   const boards = useLibraryStore((state) => state.boards);
   const activeBoardId = useLibraryStore((state) => state.activeBoardId);
@@ -93,6 +96,11 @@ export default function CollectionScreen() {
   // filter or search changes while the sheet is open.
   const [selectedId, setSelectedId] = useState(null);
   const [showBulkRemoveDialog, setShowBulkRemoveDialog] = useState(false);
+  const [showAddDialog, setShowAddDialog] = useState(false);
+  const [isSavingManual, setIsSavingManual] = useState(false);
+  const [manualError, setManualError] = useState(null);
+  const [toast, setToast] = useState(null);
+  const submittingManualRef = useRef(false);
 
   const sections = useMemo(() => groupBasketEntries(entries), [entries]);
   const visibleIds = useMemo(() => entries.map((entry) => entry.id), [entries]);
@@ -138,6 +146,49 @@ export default function CollectionScreen() {
   }, [entries]);
 
   const closeOpenSwipes = useCallback(() => closeAllSwipeActions(), []);
+
+  const showToast = useCallback((message) => setToast({ id: Date.now(), message }), []);
+  const hideToast = useCallback(() => setToast(null), []);
+
+  const handleOpenManual = useCallback(() => {
+    closeOpenSwipes();
+    setManualError(null);
+    setShowAddDialog(true);
+  }, [closeOpenSwipes]);
+
+  const handleCancelManual = useCallback(() => {
+    if (submittingManualRef.current) return;
+    setShowAddDialog(false);
+    setManualError(null);
+  }, []);
+
+  const handleClearManualError = useCallback(() => setManualError(null), []);
+
+  const handleSubmitManual = useCallback(
+    async (candidate) => {
+      if (submittingManualRef.current) return;
+      submittingManualRef.current = true;
+      setIsSavingManual(true);
+      setManualError(null);
+      try {
+        const result = await add(candidate);
+        if (result?.status === 'duplicate') {
+          setManualError(`${candidate.digits} is already saved. The existing pick was left unchanged.`);
+          return;
+        }
+        if (result?.status === 'error' || result?.status === 'invalid') {
+          setManualError('Could not save the pick. Your entries are still here.');
+          return;
+        }
+        setShowAddDialog(false);
+        showToast(`Added ${candidate.digits}`);
+      } finally {
+        submittingManualRef.current = false;
+        setIsSavingManual(false);
+      }
+    },
+    [add, showToast]
+  );
 
   const handleShare = async () => {
     if (totalCount === 0) return;
@@ -368,6 +419,15 @@ export default function CollectionScreen() {
           </View>
           {!selectionMode && (
             <View style={styles.headerActions}>
+              <Button
+                size="sm"
+                variant="secondary"
+                style={styles.touchTarget}
+                onPress={handleOpenManual}
+                accessibilityLabel="Add combination"
+                icon="plus">
+                Add
+              </Button>
               {totalCount > 0 && (
                 <Button
                   size="sm"
@@ -561,6 +621,18 @@ export default function CollectionScreen() {
         onCancel={() => setShowClearDialog(false)}
         onConfirm={handleConfirmClear}
       />
+
+      <ManualCombinationDialog
+        visible={showAddDialog}
+        grid={activeBoard?.grid}
+        submitting={isSavingManual}
+        error={manualError}
+        onCancel={handleCancelManual}
+        onClearError={handleClearManualError}
+        onSubmit={handleSubmitManual}
+      />
+
+      {toast && <Toast key={toast.id} message={toast.message} onHide={hideToast} />}
     </View>
   );
 }

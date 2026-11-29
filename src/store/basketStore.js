@@ -87,19 +87,25 @@ export const useBasketStore = create((set, get) => {
       await reload();
     },
 
-    /** Add one generated combination. Existing digits keep their original row. */
+    /** Add one generated or manual combination. Existing digits keep their original row. */
     add: async (combination) => {
-      if (!combination || typeof combination.digits !== 'string') return;
+      if (!combination || typeof combination.digits !== 'string') {
+        return { status: 'invalid' };
+      }
       try {
         const existing = await getCollectionEntryByDigits(combination.digits);
-        if (existing) return;
-        await saveCollectionEntry({
-          ...combination,
-          addedAt: combination.addedAt ?? new Date().toISOString(),
-        });
+        if (existing) return { status: 'duplicate', entry: existing };
+
+        const addedAt = combination.addedAt ?? new Date().toISOString();
+        const saved = await saveCollectionEntry({ ...combination, addedAt });
         await reload();
+        if (saved && typeof saved.addedAt === 'string' && saved.addedAt !== addedAt) {
+          return { status: 'duplicate', entry: saved };
+        }
+        return { status: 'added', entry: saved };
       } catch (error) {
         console.error('Failed to add selection basket entry:', error);
+        return { status: 'error', error };
       }
     },
 

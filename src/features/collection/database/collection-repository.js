@@ -28,7 +28,8 @@ function hasValidTimestamp(value) {
 }
 
 function normalizePath(path) {
-  if (!Array.isArray(path) || path.length === 0) return null;
+  if (!Array.isArray(path)) return null;
+  if (path.length === 0) return [];
   const cells = [];
   for (const cell of path) {
     if (!cell || !Number.isInteger(cell.row) || !Number.isInteger(cell.column)) return null;

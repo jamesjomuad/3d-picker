@@ -120,6 +120,95 @@ describe('basketStore', () => {
     expect(saveCollectionEntry).not.toHaveBeenCalled();
   });
 
+  it('returns structured statuses for manual entries', async () => {
+    await expect(useBasketStore.getState().add(null)).resolves.toEqual({ status: 'invalid' });
+
+    const existing = {
+      id: 'entry-1',
+      digits: '007',
+      path: [{ row: 0, column: 0 }],
+      addedAt: '2026-01-01T00:00:00.000Z',
+      isFavorite: true,
+    };
+    mockStored = [existing];
+    const duplicate = await useBasketStore.getState().add({ digits: '007', path: [] });
+    expect(duplicate).toEqual({ status: 'duplicate', entry: existing });
+    expect(saveCollectionEntry).not.toHaveBeenCalled();
+  });
+
+  it('saves a manual leading-zero pick with no coordinates and a fresh timestamp', async () => {
+    jest.useFakeTimers().setSystemTime(new Date(2026, 10, 29, 9, 15));
+    const saved = {
+      id: 'entry-manual',
+      digits: '042',
+      path: [],
+      addedAt: new Date(2026, 10, 29, 9, 15).toISOString(),
+      isFavorite: false,
+    };
+    saveCollectionEntry.mockResolvedValueOnce(saved);
+
+    const result = await useBasketStore.getState().add({ digits: '042', path: [] });
+
+    expect(saveCollectionEntry).toHaveBeenCalledWith({
+      digits: '042',
+      path: [],
+      addedAt: '2026-11-29T01:15:00.000Z',
+    });
+    expect(result).toEqual({ status: 'added', entry: saved });
+  });
+
+  it('treats a conflicting insert as a duplicate without overwriting metadata', async () => {
+    const stored = {
+      id: 'entry-1',
+      digits: '123',
+      path: [{ row: 2, column: 2 }],
+      addedAt: '2026-01-01T00:00:00.000Z',
+      isFavorite: true,
+    };
+    saveCollectionEntry.mockResolvedValueOnce(stored);
+
+    const result = await useBasketStore.getState().add({
+      digits: '123',
+      path: [],
+      addedAt: '2026-11-29T01:15:00.000Z',
+    });
+
+    expect(result).toEqual({ status: 'duplicate', entry: stored });
+  });
+
+  it('keeps the active filter and query after a manual add', async () => {
+    useBasketStore.setState({ filter: 'favorites', query: '007' });
+
+    await useBasketStore.getState().add({ digits: '007', path: [] });
+
+    expect(getCollectionSnapshot).toHaveBeenLastCalledWith({
+      favoritesOnly: true,
+      query: '007',
+    });
+    expect(useBasketStore.getState()).toMatchObject({ filter: 'favorites', query: '007' });
+  });
+
+  it('reports a SQLite failure without clearing the loaded view', async () => {
+    const errorSpy = jest.spyOn(console, 'error').mockImplementation(() => {});
+    const current = {
+      id: 'entry-1',
+      digits: '074',
+      path: [],
+      addedAt: '2026-01-01T00:00:00.000Z',
+      isFavorite: false,
+    };
+    mockStored = [current];
+    useBasketStore.setState({ entries: [current], isLoaded: true });
+    saveCollectionEntry.mockRejectedValueOnce(new Error('sqlite locked'));
+
+    const result = await useBasketStore.getState().add({ digits: '123', path: [] });
+
+    expect(result.status).toBe('error');
+    expect(useBasketStore.getState().entries).toEqual([current]);
+    expect(getCollectionSnapshot).not.toHaveBeenCalled();
+    errorSpy.mockRestore();
+  });
+
   it('saves a batch in one repository call', async () => {
     await useBasketStore.getState().addMany([
       combination('074'),
