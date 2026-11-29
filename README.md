@@ -1,56 +1,181 @@
-# Welcome to your Expo app 👋
+# 3D Picker
 
-This is an [Expo](https://expo.dev) project created with [`create-expo-app`](https://www.npmjs.com/package/create-expo-app).
+Local-first Android app for exploring a manually defined 2D digit grid called the **Angle Board**. The app helps users inspect digit layouts, build combinations, and save picks on-device.
+
+3D Picker has no backend. It does not track historical draws, predict outcomes, authenticate users, or sync to the cloud.
+
+## What is in the app
+
+- **Picker** — Angle Board grid, digit/cell selection, combination input, and plot highlights.
+- **Collection** — saved combinations with search, filters, favorites, details, swipe actions, and editing.
+- **Boards** — board library with create, rename, duplicate, delete, favorite, resize, and JSON editing.
+- **Settings** — theme, local backup/restore/merge, update check, app data controls, and in-app information pages.
+
+## Requirements
+
+- Node.js with npm
+- Expo SDK 58 toolchain
+- Android device or emulator for Android runs
+
+Expo Go can run the app when all native modules are bundled. Use a development build when testing native-only changes or config plugin changes:
+
+```bash
+npx expo run:android
+```
 
 ## Get started
 
-1. Install dependencies
-
-   ```bash
-   npm install
-   ```
-
-2. Start the app
-
-   ```bash
-   npx expo start
-   ```
-
-In the output, you'll find options to open the app in a
-
-- [development build](https://docs.expo.dev/develop/development-builds/introduction/)
-- [Android emulator](https://docs.expo.dev/workflow/android-studio-emulator/)
-- [iOS simulator](https://docs.expo.dev/workflow/ios-simulator/)
-- [Expo Go](https://expo.dev/go), a limited sandbox for trying out app development with Expo
-
-You can start developing by editing the files inside the **src/app** directory. This project uses [file-based routing](https://docs.expo.dev/router/introduction).
-
-## Get a fresh project
-
-When you're ready, run:
-
 ```bash
-npm run reset-project
+npm install
+npx expo start --android
 ```
 
-This command will move the starter code to the **example** directory and create a blank **src/app** directory where you can start developing.
+Open the project with a development build, Android emulator, or Expo Go. The app uses [Expo Router](https://docs.expo.dev/router/introduction/) file-based routing from `src/app`.
 
-### Other setup steps
+## Common commands
 
-- To set up ESLint for linting, run `npx expo lint`, or follow our guide on ["Using ESLint and Prettier"](https://docs.expo.dev/guides/using-eslint/)
-- If you'd like to set up unit testing, follow our guide on ["Unit Testing with Jest"](https://docs.expo.dev/develop/unit-testing/)
-- Learn more about the TypeScript setup in this template in our guide on ["Using TypeScript"](https://docs.expo.dev/guides/typescript/)
+| Command | Purpose |
+| --- | --- |
+| `npx expo start` | Start the Metro dev server |
+| `npx expo start --android` | Start and target Android |
+| `npx expo lint` | Run ESLint |
+| `npm test -- --runInBand` | Run Jest tests serially |
+| `npx expo-doctor` | Check dependency and config health |
+| `npx expo install --fix` | Align package versions with the installed Expo SDK |
 
-## Learn more
+Add packages with `npx expo install <package>`, not `npm install <package>`. That resolves SDK-compatible versions.
 
-To learn more about developing your project with Expo, look at the following resources:
+Use EAS for cloud builds and over-the-air updates:
 
-- [Expo documentation](https://docs.expo.dev/): Learn fundamentals, or go into advanced topics with our [guides](https://docs.expo.dev/guides).
-- [Learn Expo tutorial](https://docs.expo.dev/tutorial/introduction/): Follow a step-by-step tutorial where you'll create a project that runs on Android, iOS, and the web.
+```bash
+npx eas-cli@latest build --platform android
+npx eas-cli@latest update
+```
 
-## Join the community
+## Project structure
 
-Join our community of developers creating universal apps.
+```text
+src/
+├── app/                  # Expo Router screens and layouts
+│   ├── _layout.jsx       # Root stack and app providers
+│   └── (tabs)/           # Picker, Collection, Boards, Settings tabs
+├── components/           # Reusable UI
+│   ├── angle-board/      # Grid, cells, gestures, board card
+│   ├── basket/           # Collection rows, sheets, dialogs
+│   ├── library/          # Board cards and previews
+│   ├── results/          # Results screen components
+│   ├── settings/         # Settings panels and rows
+│   └── ui/               # Shared primitives
+├── features/             # Feature-scoped persistence and logic
+│   ├── angle-board/      # Fun Pick and plot helpers
+│   ├── collection/       # Collection SQLite repository
+│   └── results/          # Results schema, repository, sync
+├── store/                # Zustand stores
+├── data/                 # Static board JSON
+├── services/             # Storage, backup, API, normalization
+├── utils/                # Pure validation, formatting, parsing
+├── constants/            # Theme tokens and configuration
+└── hooks/                # Shared React hooks
 
-- [Expo on GitHub](https://github.com/expo/expo): View our open source platform and contribute.
-- [Discord community](https://chat.expo.dev): Chat with Expo users and ask questions.
+test/                     # Jest mocks and test helpers
+docs/todo/                # Planning documents
+```
+
+## Architecture
+
+### Navigation
+
+Navigation stays on Expo Router with the generated `(tabs)` group. `src/app/_layout.jsx` owns the root stack and providers. Tab configuration belongs in `src/app/(tabs)/_layout.jsx`.
+
+### State
+
+Zustand holds shared UI state, split by domain:
+
+- `angleBoardStore.js` — active board selection state
+- `libraryStore.js` — boards, active board, save state, serialized writes
+- `basketStore.js` — visible Collection entries, filters, counts
+- `resultsStore.js` — Results pages, filters, loading state
+- `settingsStore.js` — appearance and app preferences
+- `collectionSelectionStore.js` — multi-select state
+- `contextualSheetStore.js` — shared action sheet host
+
+Ephemeral state such as animation progress, focus, and dialog drafts stays local to components.
+
+### Persistence
+
+- **SQLite** is the source of truth for Results and Collection data. Repository code lives in `src/features/results/database/` and `src/features/collection/database/`. Both features share one local database file.
+- **AsyncStorage** stores the board library and app settings through services in `src/services/`.
+- **Backup files** are local files chosen through Android's file picker. Restore and merge update SQLite and AsyncStorage together.
+
+Library writes are serialized through `libraryStore.js`. Call `flushWrites()` before exporting, importing, or clearing data so pending writes cannot race with storage changes.
+
+### Angle Board data
+
+The board data file is `data/angle-board.json`. It contains one board object:
+
+```json
+{
+  "name": "Angle Board 001",
+  "grid": [
+    [6, 0, 3, 8, 1, 0, 7, 4, 9, 5],
+    [4, 2, 7, 5, 2, 6, 8, 3, 6, 8]
+  ]
+}
+```
+
+Rules:
+
+- Do not wrap the board in a `boards` array.
+- Do not store explicit row or column counts. Derive them from `grid.length` and `grid[0].length`.
+- Keep `0` as a valid digit.
+- Validate rectangular rows and integer digits from `0` through `9`.
+
+## Conventions
+
+- JavaScript and ES Modules only. Screens and JSX components use `.jsx`; logic, hooks, stores, and services use `.js`.
+- Do not add TypeScript app files or a new navigation library.
+- Use npm and npx only. Never use Bun.
+- Put reusable components outside `src/app`.
+- Use Zustand selectors so components subscribe only to the state they need.
+- Use design tokens from `src/constants/theme.js`.
+- Keep grid cells touch-friendly at 44×44dp or larger.
+- Preserve the default tab navigation and Expo Router structure.
+
+## Testing and quality
+
+Run lint before finishing a change:
+
+```bash
+npx expo lint
+```
+
+Run tests with:
+
+```bash
+npm test -- --runInBand
+```
+
+Jest uses `jest-expo`. Native SQLite and storage behavior is mocked under `test/`, so run real-device checks when changing persistence, file picking, gestures, or native modules.
+
+## Scope boundaries
+
+In scope:
+
+- Angle Board display and interaction
+- Digit and cell selection
+- Saved combinations and board management
+- Local SQLite and AsyncStorage persistence
+- Local backup, restore, and merge
+- Android-first mobile UI
+
+Out of scope unless explicitly requested:
+
+- Historical draw tracking
+- Prediction features
+- Backend services
+- Authentication
+- Cloud sync
+
+## Documentation
+
+Project-specific planning notes live in `docs/todo/`. Expo SDK 58 documentation is available at <https://docs.expo.dev/versions/v58.0.0/>.

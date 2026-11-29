@@ -42,6 +42,7 @@ function resetStore() {
     activeBoardId: null,
     isLoaded: false,
     isSaving: false,
+    saveError: null,
   });
   mockStoredLibrary = null;
 }
@@ -49,6 +50,10 @@ function resetStore() {
 beforeEach(() => {
   resetStore();
   jest.clearAllMocks();
+});
+
+afterEach(async () => {
+  await useLibraryStore.getState().flushWrites();
 });
 
 describe('loadLibrary', () => {
@@ -213,12 +218,14 @@ describe('resizeGrid', () => {
       .getState()
       .createBoard({ name: 'Sized', grid: [[1, 2], [3, 4]] });
     boardId = board.id;
+    await useLibraryStore.getState().flushWrites();
   });
 
   const board = () => useLibraryStore.getState().boards.find((b) => b.id === boardId);
 
-  it('resizes and persists the grid without stored dimensions', () => {
+  it('resizes and persists the grid without stored dimensions', async () => {
     const result = useLibraryStore.getState().resizeGrid(boardId, 3, 3);
+    await useLibraryStore.getState().flushWrites();
 
     expect(result.success).toBe(true);
     expect(result.grid).toEqual([
@@ -456,6 +463,7 @@ describe('persistence', () => {
     const board = useLibraryStore.getState().createBoard({ name: 'Persisted Board' });
     useLibraryStore.getState().updateCell(board.id, 0, 0, 7);
     useLibraryStore.getState().toggleFavorite(board.id);
+    await useLibraryStore.getState().flushWrites();
 
     // The mock saveLibrary stores the library
     expect(mockStoredLibrary).toBeTruthy();
@@ -465,6 +473,49 @@ describe('persistence', () => {
     expect(reloaded.name).toBe('Persisted Board');
     expect(reloaded.grid[0][0]).toBe(7);
     expect(reloaded.isFavorite).toBe(true);
+  });
+
+  it('serializes writes in call order', async () => {
+    const { saveLibrary } = require('@/services/board-storage');
+    let releaseFirst;
+    saveLibrary.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          releaseFirst = resolve;
+        })
+    );
+
+    await useLibraryStore.getState().loadLibrary();
+    const board = useLibraryStore.getState().createBoard({ name: 'First' });
+    useLibraryStore.getState().renameBoard(board.id, 'Second');
+
+    await Promise.resolve();
+    expect(saveLibrary).toHaveBeenCalledTimes(1);
+
+    releaseFirst();
+    await useLibraryStore.getState().flushWrites();
+
+    expect(saveLibrary).toHaveBeenCalledTimes(2);
+    expect(mockStoredLibrary.boards.find((b) => b.id === board.id).name).toBe('Second');
+  });
+
+  it('reports failed writes and clears the error after a later success', async () => {
+    const { saveLibrary } = require('@/services/board-storage');
+    const consoleSpy = jest.spyOn(console, 'error').mockImplementation(() => {});
+
+    try {
+      saveLibrary.mockRejectedValueOnce(new Error('Disk full'));
+      await useLibraryStore.getState().loadLibrary();
+      useLibraryStore.getState().createBoard({ name: 'Failure' });
+      await useLibraryStore.getState().flushWrites();
+      expect(useLibraryStore.getState().saveError).toBe('Disk full');
+
+      useLibraryStore.getState().createBoard({ name: 'Recovery' });
+      await useLibraryStore.getState().flushWrites();
+      expect(useLibraryStore.getState().saveError).toBeNull();
+    } finally {
+      consoleSpy.mockRestore();
+    }
   });
 });
 
@@ -481,6 +532,7 @@ describe('replaceCells', () => {
     grid[0][1] = 2;
     grid[0][2] = 3;
     useLibraryStore.getState().updateGrid(boardId, grid);
+    await useLibraryStore.getState().flushWrites();
   });
 
   it('replaces one occurrence and persists', async () => {
@@ -553,6 +605,7 @@ describe('applyEditedBoard', () => {
     await useLibraryStore.getState().loadLibrary();
     source = useLibraryStore.getState().createBoard({ name: 'JSON Source' });
     boardId = source.id;
+    await useLibraryStore.getState().flushWrites();
   });
 
   it('applies name, favorite state and grid while preserving identity', async () => {

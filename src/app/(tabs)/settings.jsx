@@ -107,6 +107,7 @@ export default function SettingsScreen() {
     if (exportingBackup || importingBackup) return;
     setExportingBackup(true);
     try {
+      await useLibraryStore.getState().flushWrites();
       const backup = await createBackup();
       const savedName = await saveBackupFile(serializeBackup(backup));
       if (!savedName) return;
@@ -166,6 +167,7 @@ export default function SettingsScreen() {
     setImportMode(pending.mode);
     setImportingBackup(true);
     try {
+      await useLibraryStore.getState().flushWrites();
       let title;
       let message;
 
@@ -242,6 +244,7 @@ export default function SettingsScreen() {
   const handleClearData = async () => {
     setClearDialog(false);
     try {
+      await useLibraryStore.getState().flushWrites();
       await AsyncStorage.clear();
       useLibraryStore.setState({ boards: [], activeBoardId: null, isLoaded: false });
       await useLibraryStore.getState().loadLibrary();

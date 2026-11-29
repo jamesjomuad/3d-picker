@@ -66,6 +66,9 @@ export const useLibraryStore = create((set, get) => {
   /** @type {boolean} Whether a save operation is in progress */
   isSaving: false,
 
+  /** @type {string|null} Message from the most recent failed save */
+  saveError: null,
+
   /**
    * Loads the board library from storage
    * @returns {Promise<void>}
@@ -85,22 +88,22 @@ export const useLibraryStore = create((set, get) => {
   },
 
   /**
-   * Persists the current state to storage
+   * Queues a save of the current state. Fire-and-forget callers stay safe;
+   * callers that need the result await `flushWrites()` and read `saveError`.
    * @returns {Promise<void>}
    */
-  _persist: async () => {
-    const { boards, activeBoardId } = get();
-    set({ isSaving: true });
-    try {
-      await saveLibrary({
-        version: 1,
-        activeBoardId,
-        boards,
-      });
-    } finally {
-      set({ isSaving: false });
-    }
+  _persist: () => enqueueLibraryWrite(librarySnapshot()).catch(() => {}),
+
+  /**
+   * Waits for queued library writes to finish.
+   * @returns {Promise<void>}
+   */
+  flushWrites: async () => {
+    await writeQueue;
   },
+
+  /** Clears the last reported save error. */
+  clearSaveError: () => set({ saveError: null }),
 
   /**
    * Gets the currently active board object
@@ -366,7 +369,7 @@ export const useLibraryStore = create((set, get) => {
 
     // Persist first — only update state when it succeeds
     try {
-      await saveLibrary({
+      await enqueueLibraryWrite({
         version: 1,
         activeBoardId: get().activeBoardId,
         boards: newBoards,
@@ -415,7 +418,7 @@ export const useLibraryStore = create((set, get) => {
     const newBoards = get().boards.map((b) => (b.id === boardId ? updatedBoard : b));
 
     try {
-      await saveLibrary({
+      await enqueueLibraryWrite({
         version: 1,
         activeBoardId: get().activeBoardId,
         boards: newBoards,
