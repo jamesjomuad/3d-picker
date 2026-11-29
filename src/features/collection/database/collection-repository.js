@@ -82,6 +82,31 @@ function parseCollectionSource(value) {
   }
 }
 
+/**
+ * Builds a complete collection row from a domain entry.
+ * Used when migrating v1 backups, whose entries predate raw table dumps.
+ * @param {Object} entry
+ * @param {string} [now] Timestamp fallback for rows without `addedAt`
+ * @returns {Object|null} Row in `COLLECTION_TABLE_COLUMNS` order
+ */
+export function buildCollectionRow(entry, now = new Date().toISOString()) {
+  const normalized = normalizeCollectionEntry(entry);
+  if (!normalized) return null;
+
+  const timestamp = normalized.addedAt ?? now;
+  return {
+    id: normalized.id,
+    combination: normalized.digits,
+    coordinates: JSON.stringify(normalized.path),
+    search_text: buildSearchText(normalized.digits, normalized.path),
+    added_at: timestamp,
+    is_favorite: normalized.isFavorite ? 1 : 0,
+    created_at: timestamp,
+    updated_at: timestamp,
+    source_json: serializeCollectionSource(normalized.source),
+  };
+}
+
 function stableHash(value) {
   let hash = 2166136261;
   for (let index = 0; index < value.length; index += 1) {

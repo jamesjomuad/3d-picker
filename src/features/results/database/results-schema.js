@@ -14,6 +14,32 @@ export const RESULTS_DATABASE_NAME = 'results.db';
 export const RESULTS_SCHEMA_VERSION = 3;
 export const RESULTS_PAGE_SIZE = 200;
 
+/** Column order for full-row backup export and restore. Keep in schema order. */
+export const RESULTS_TABLE_COLUMNS = Object.freeze([
+  'id',
+  'source_id',
+  'game_code',
+  'game_name',
+  'draw_date',
+  'slot',
+  'numbers',
+  'extra_numbers',
+  'prize_amount',
+  'currency',
+  'winners_count',
+  'winners_status',
+  'server_time',
+  'fetched_at',
+  'updated_at',
+  'record_json',
+]);
+
+export const RESULTS_METADATA_TABLE_COLUMNS = Object.freeze([
+  'key',
+  'value',
+  'updated_at',
+]);
+
 export const RESULTS_METADATA_KEYS = Object.freeze({
   GAME_CODES: 'game_codes',
   HISTORY_CURSORS: 'history_cursors',

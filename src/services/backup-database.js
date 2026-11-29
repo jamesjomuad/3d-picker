@@ -1,0 +1,213 @@
+/**
+ * Raw SQLite backup operations.
+ *
+ * The app has one local database (`results.db`) shared by Results and
+ * Collection. Backups store its four tables as column arrays so exact IDs,
+ * timestamps and text values such as leading-zero digits survive a round trip.
+ * All writes use the shared connection and one `withTransactionAsync` call.
+ */
+
+import {
+  getResultsDatabase,
+} from '@/features/results/database/results-database';
+import {
+  COLLECTION_METADATA_TABLE_COLUMNS,
+  COLLECTION_METADATA_TABLE_NAME,
+  COLLECTION_TABLE_COLUMNS,
+  COLLECTION_TABLE_NAME,
+} from '@/features/collection/database/collection-schema';
+import {
+  RESULTS_METADATA_TABLE_COLUMNS,
+  RESULTS_SCHEMA_VERSION,
+  RESULTS_TABLE_COLUMNS,
+} from '@/features/results/database/results-schema';
+
+export const BACKUP_DATABASE_VERSION = 1;
+
+export const BACKUP_TABLES = Object.freeze({
+  lotto_results: {
+    table: 'lotto_results',
+    columns: RESULTS_TABLE_COLUMNS,
+    idColumn: 'id',
+    naturalKey: 'source_id',
+    orderBy: 'id',
+  },
+  results_sync_metadata: {
+    table: 'results_sync_metadata',
+    columns: RESULTS_METADATA_TABLE_COLUMNS,
+    idColumn: 'key',
+    naturalKey: null,
+    orderBy: 'key',
+  },
+  collection_items: {
+    table: COLLECTION_TABLE_NAME,
+    columns: COLLECTION_TABLE_COLUMNS,
+    idColumn: 'id',
+    naturalKey: 'combination',
+    orderBy: 'id',
+  },
+  collection_metadata: {
+    table: COLLECTION_METADATA_TABLE_NAME,
+    columns: COLLECTION_METADATA_TABLE_COLUMNS,
+    idColumn: 'key',
+    naturalKey: null,
+    orderBy: 'key',
+  },
+});
+
+const TABLE_ORDER = Object.keys(BACKUP_TABLES);
+
+function columnsSql(columns) {
+  return columns.join(', ');
+}
+
+function placeholdersSql(columns) {
+  return columns.map(() => '?').join(', ');
+}
+
+function rowArray(row, columns) {
+  return columns.map((column) => (row?.[column] === undefined ? null : row[column]));
+}
+
+/**
+ * Reads every supported table from the shared database.
+ * @returns {Promise<Object>} Versioned raw table snapshot
+ */
+export async function exportDatabaseSnapshot() {
+  const db = await getResultsDatabase();
+  const tables = {};
+
+  for (const key of TABLE_ORDER) {
+    const spec = BACKUP_TABLES[key];
+    const rows = await db.getAllAsync(
+      `SELECT ${columnsSql(spec.columns)} FROM ${spec.table} ORDER BY ${spec.orderBy}`
+    );
+    tables[key] = {
+      table: spec.table,
+      columns: [...spec.columns],
+      rows: rows.map((row) => rowArray(row, spec.columns)),
+    };
+  }
+
+  return {
+    version: BACKUP_DATABASE_VERSION,
+    schemaVersion: RESULTS_SCHEMA_VERSION,
+    tables,
+  };
+}
+
+/** Deletes and rewrites only the tables present in the snapshot. */
+async function replaceTables(db, snapshot) {
+  for (const key of TABLE_ORDER) {
+    const table = snapshot?.tables?.[key];
+    if (!table) continue;
+
+    await db.runAsync(`DELETE FROM ${BACKUP_TABLES[key].table}`);
+    for (const row of table.rows) {
+      const { columns } = BACKUP_TABLES[key];
+      await db.runAsync(
+        `INSERT INTO ${BACKUP_TABLES[key].table} (${columnsSql(columns)}) VALUES (${placeholdersSql(columns)})`,
+        row
+      );
+    }
+  }
+}
+
+/**
+ * Replaces local rows with a validated snapshot.
+ * @param {Object} snapshot
+ * @returns {Promise<void>}
+ */
+export async function restoreDatabaseSnapshot(snapshot) {
+  const db = await getResultsDatabase();
+  await db.withTransactionAsync(async () => {
+    await replaceTables(db, snapshot);
+  });
+}
+
+function emptyTableSummary() {
+  return { added: 0, skipped: 0, conflicts: 0, updated: 0, errors: 0 };
+}
+
+function summarizeTable(summary) {
+  return Object.values(summary).reduce((total, stats) => {
+    for (const [key, value] of Object.entries(stats)) {
+      total[key] += value;
+    }
+    return total;
+  }, emptyTableSummary());
+}
+
+function isSameRow(existing, incoming, columns) {
+  return columns.every((column, index) => existing[column] === incoming[index]);
+}
+
+/**
+ * Inserts rows whose identity and natural key are both free.
+ * Local rows always win a conflict; identical rows are skipped.
+ * @param {Object} snapshot
+ * @returns {Promise<Object>} Per-table and total merge summary
+ */
+export async function mergeDatabaseSnapshot(snapshot) {
+  const db = await getResultsDatabase();
+  const summary = {};
+
+  await db.withTransactionAsync(async () => {
+    for (const key of TABLE_ORDER) {
+      const table = snapshot?.tables?.[key];
+      if (!table) continue;
+
+      const spec = BACKUP_TABLES[key];
+      const localRows = await db.getAllAsync(
+        `SELECT ${columnsSql(spec.columns)} FROM ${spec.table}`
+      );
+      const byId = new Map(
+        localRows.map((row) => [row[spec.idColumn], row])
+      );
+      const byNaturalKey = spec.naturalKey
+        ? new Map(
+          localRows
+            .filter((row) => row[spec.naturalKey] !== null && row[spec.naturalKey] !== undefined)
+            .map((row) => [row[spec.naturalKey], row])
+        )
+        : null;
+
+      const stats = emptyTableSummary();
+      for (const row of table.rows) {
+        const id = row[spec.columns.indexOf(spec.idColumn)];
+        const exactMatch = byId.get(id);
+
+        if (exactMatch) {
+          if (isSameRow(exactMatch, row, spec.columns)) stats.skipped += 1;
+          else stats.conflicts += 1;
+          continue;
+        }
+
+        const naturalKeyIndex = spec.naturalKey
+          ? spec.columns.indexOf(spec.naturalKey)
+          : -1;
+        const naturalValue = naturalKeyIndex >= 0 ? row[naturalKeyIndex] : null;
+        if (byNaturalKey?.has(naturalValue)) {
+          stats.conflicts += 1;
+          continue;
+        }
+
+        await db.runAsync(
+          `INSERT INTO ${spec.table} (${columnsSql(spec.columns)}) VALUES (${placeholdersSql(spec.columns)})`,
+          row
+        );
+        stats.added += 1;
+        byId.set(id, Object.fromEntries(spec.columns.map((column, index) => [column, row[index]])));
+        if (byNaturalKey && naturalValue !== null && naturalValue !== undefined) {
+          byNaturalKey.set(naturalValue, byId.get(id));
+        }
+      }
+      summary[key] = stats;
+    }
+  });
+
+  return {
+    tables: summary,
+    total: summarizeTable(summary),
+  };
+}

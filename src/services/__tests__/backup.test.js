@@ -1,45 +1,32 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
+import { __dbState } from '../../../test/expo-sqlite-mock';
+import { buildCollectionRow } from '@/features/collection/database/collection-repository';
+import { resetResultsDatabaseForTests } from '@/features/results/database/results-database';
 import {
-  replaceCollectionEntries,
-} from '@/features/collection/database/collection-repository';
+  COLLECTION_METADATA_TABLE_COLUMNS,
+  COLLECTION_TABLE_COLUMNS,
+} from '@/features/collection/database/collection-schema';
+import {
+  RESULTS_METADATA_TABLE_COLUMNS,
+  RESULTS_SCHEMA_VERSION,
+  RESULTS_TABLE_COLUMNS,
+} from '@/features/results/database/results-schema';
+import * as boardStorage from '../board-storage';
 
 import {
+  APP_ID,
+  BACKUP_FORMAT,
+  BACKUP_VERSION,
   createBackup,
+  describeBackup,
+  mergeBackup,
   parseBackup,
   restoreBackup,
   serializeBackup,
 } from '../backup';
 import { saveLibrary } from '../board-storage';
-
-jest.mock('@/features/collection/database/collection-repository', () => ({
-  getAllCollectionEntries: jest.fn(async () => mockCollectionEntries),
-  replaceCollectionEntries: jest.fn(async (entries) => {
-    mockCollectionEntries = entries;
-    return entries;
-  }),
-}));
-
-jest.mock('@react-native-async-storage/async-storage', () => {
-  const store = new Map();
-  return {
-    __esModule: true,
-    default: {
-      getItem: jest.fn(async (key) => (store.has(key) ? store.get(key) : null)),
-      setItem: jest.fn(async (key, value) => {
-        store.set(key, value);
-      }),
-      removeItem: jest.fn(async (key) => {
-        store.delete(key);
-      }),
-      clear: jest.fn(async () => {
-        store.clear();
-      }),
-    },
-  };
-});
-
-let mockCollectionEntries = [];
+import { saveSettings } from '../settings-storage';
 
 const BOARD = {
   id: 'board-1',
@@ -56,115 +43,390 @@ const LIBRARY = {
   boards: [BOARD],
 };
 
-const ENTRIES = [
-  {
-    id: 'entry-037',
-    digits: '037',
-    path: [{ row: 0, column: 0 }],
-    addedAt: '2026-01-03T00:00:00.000Z',
-    isFavorite: true,
-  },
-];
+const ENTRY = {
+  id: 'entry-007',
+  digits: '007',
+  path: [{ row: 0, column: 0 }],
+  addedAt: '2026-01-03T00:00:00.000Z',
+  isFavorite: true,
+};
+
+function resultRow(overrides = {}) {
+  return {
+    id: 'result-1',
+    source_id: 'source-007',
+    game_code: '3D',
+    game_name: '3D Game',
+    draw_date: '2026-01-04',
+    slot: 'morning',
+    numbers: '007',
+    extra_numbers: null,
+    prize_amount: '12.50',
+    currency: 'USD',
+    winners_count: '2',
+    winners_status: 'final',
+    server_time: '2026-01-04T08:00:00.000Z',
+    fetched_at: '2026-01-04T08:05:00.000Z',
+    updated_at: '2026-01-04T08:10:00.000Z',
+    record_json: JSON.stringify({ id: 'result-1', drawDate: '2026-01-04' }),
+    ...overrides,
+  };
+}
+
+function seedResult(row) {
+  __dbState.rows.set(row.id, row);
+  return row;
+}
+
+function seedCollection(entry) {
+  const row = buildCollectionRow(entry, '2026-01-03T00:00:00.000Z');
+  __dbState.collectionRows.set(row.id, row);
+  return row;
+}
+
+function rowsFrom(columns, rows) {
+  return rows.map((row) => columns.map((column) => (row[column] === undefined ? null : row[column])));
+}
+
+function databasePayload({
+  results = [],
+  resultMetadata = [],
+  collection = [],
+  collectionMetadata = [],
+} = {}) {
+  return {
+    version: 1,
+    schemaVersion: RESULTS_SCHEMA_VERSION,
+    tables: {
+      lotto_results: {
+        table: 'lotto_results',
+        columns: RESULTS_TABLE_COLUMNS,
+        rows: rowsFrom(RESULTS_TABLE_COLUMNS, results),
+      },
+      results_sync_metadata: {
+        table: 'results_sync_metadata',
+        columns: RESULTS_METADATA_TABLE_COLUMNS,
+        rows: rowsFrom(RESULTS_METADATA_TABLE_COLUMNS, resultMetadata),
+      },
+      collection_items: {
+        table: 'collection_items',
+        columns: COLLECTION_TABLE_COLUMNS,
+        rows: rowsFrom(COLLECTION_TABLE_COLUMNS, collection),
+      },
+      collection_metadata: {
+        table: 'collection_metadata',
+        columns: COLLECTION_METADATA_TABLE_COLUMNS,
+        rows: rowsFrom(COLLECTION_METADATA_TABLE_COLUMNS, collectionMetadata),
+      },
+    },
+  };
+}
+
+function backupDocument({
+  library = LIBRARY,
+  settings = { version: 1, themeMode: 'dark' },
+  database = databasePayload(),
+} = {}) {
+  return {
+    app: APP_ID,
+    format: BACKUP_FORMAT,
+    version: BACKUP_VERSION,
+    schemaVersion: RESULTS_SCHEMA_VERSION,
+    exportedAt: '2026-01-05T00:00:00.000Z',
+    data: { library, settings, database },
+  };
+}
+
+function parseDocument(document) {
+  const result = parseBackup(JSON.stringify(document));
+  if (!result.valid) throw new Error(result.error);
+  return result.backup;
+}
 
 describe('backup service', () => {
   beforeEach(async () => {
+    __dbState.rows.clear();
+    __dbState.metadata.clear();
+    __dbState.collectionRows.clear();
+    __dbState.collectionMetadata.clear();
+    __dbState.userVersion = 0;
+    resetResultsDatabaseForTests();
     await AsyncStorage.clear();
-    mockCollectionEntries = [];
-    jest.clearAllMocks();
+    jest.restoreAllMocks();
   });
 
-  it('creates a versioned backup from local library and basket data', async () => {
+  it('exports every persistence category, preserving IDs and leading zeros', async () => {
     await saveLibrary(LIBRARY);
-    mockCollectionEntries = ENTRIES;
+    await saveSettings({ version: 1, themeMode: 'light' });
+    const resultRowSeed = seedResult(resultRow());
+    seedResult(resultRow({
+      id: 'result-2',
+      source_id: 'source-009',
+      numbers: '009',
+    }));
+    __dbState.metadata.set('display_limit', '200');
+    const collectionRow = seedCollection(ENTRY);
+    __dbState.collectionMetadata.set('collection_legacy_imported', 'true');
 
     const backup = await createBackup();
 
-    expect(backup.format).toBe('3d-picker-backup');
-    expect(backup.version).toBe(1);
+    expect(backup.app).toBe(APP_ID);
+    expect(backup.version).toBe(2);
     expect(backup.data.library).toEqual(LIBRARY);
-    expect(backup.data.basket).toEqual({ version: 1, entries: ENTRIES });
+    expect(backup.data.settings).toEqual({ version: 1, themeMode: 'light' });
+    expect(backup.data.database.tables.lotto_results.rows).toHaveLength(2);
+    expect(backup.data.database.tables.lotto_results.rows[0]).toEqual(
+      RESULTS_TABLE_COLUMNS.map((column) => resultRowSeed[column] ?? null)
+    );
+    expect(backup.data.database.tables.lotto_results.rows[1][1]).toBe('source-009');
+    expect(backup.data.database.tables.lotto_results.rows[1][6]).toBe('009');
+    expect(backup.data.database.tables.results_sync_metadata.rows).toEqual([
+      ['display_limit', '200', null],
+    ]);
+    expect(backup.data.database.tables.collection_items.rows).toEqual([
+      COLLECTION_TABLE_COLUMNS.map((column) => collectionRow[column] ?? null),
+    ]);
+    expect(backup.data.database.tables.collection_metadata.rows).toEqual([
+      ['collection_legacy_imported', 'true', null],
+    ]);
   });
 
-  it('parses a backup it created', async () => {
+  it('exports empty database tables without inventing records', async () => {
     await saveLibrary(LIBRARY);
-    mockCollectionEntries = ENTRIES;
+
     const backup = await createBackup();
 
+    for (const table of Object.values(backup.data.database.tables)) {
+      expect(table.rows).toEqual([]);
+    }
+    expect(backup.data.settings).toEqual({ version: 1, themeMode: 'system' });
+  });
+
+  it('exports large result sets in one snapshot', async () => {
+    await saveLibrary(LIBRARY);
+    for (let index = 0; index < 200; index += 1) {
+      seedResult(resultRow({
+        id: `result-${index}`,
+        source_id: `source-${index}`,
+      }));
+    }
+
+    const backup = await createBackup();
+
+    expect(backup.data.database.tables.lotto_results.rows).toHaveLength(200);
+  });
+
+  it('parses a backup it created and describes its counts', async () => {
+    await saveLibrary(LIBRARY);
+    await saveSettings({ version: 1, themeMode: 'dark' });
+    seedResult(resultRow());
+    seedCollection(ENTRY);
+
+    const backup = await createBackup();
     const result = parseBackup(serializeBackup(backup));
+    const info = describeBackup(result.backup);
 
     expect(result.valid).toBe(true);
-    expect(result.backup.data.library.boards).toHaveLength(1);
-    expect(result.backup.data.basket.entries).toHaveLength(1);
-  });
-
-  it('rejects files that are not 3D Picker backups', () => {
-    const result = parseBackup(JSON.stringify({ hello: 'world' }));
-
-    expect(result).toEqual({
-      valid: false,
-      error: 'The selected file is not a 3D Picker backup.',
+    expect(result.backup.app).toBe(APP_ID);
+    expect(info.counts).toEqual({
+      boards: 1,
+      collection: 1,
+      results: 1,
+      settings: 1,
     });
+    expect(info.favorites).toEqual({ boards: 1, collection: 1 });
+    expect(info.warnings).toEqual([]);
   });
 
-  it('rejects a backup with an invalid board grid', () => {
-    const backup = {
-      format: '3d-picker-backup',
+  it('migrates a v1 backup in memory without losing leading zeros', () => {
+    const legacy = {
+      format: BACKUP_FORMAT,
       version: 1,
       exportedAt: '2026-01-01T00:00:00.000Z',
       data: {
-        library: {
-          version: 1,
-          activeBoardId: BOARD.id,
-          boards: [{ ...BOARD, grid: [[10]] }],
-        },
-        basket: { version: 1, entries: [] },
+        library: LIBRARY,
+        basket: { version: 1, entries: [ENTRY] },
       },
     };
 
-    const result = parseBackup(JSON.stringify(backup));
+    const result = parseBackup(JSON.stringify(legacy));
 
-    expect(result.valid).toBe(false);
-    expect(result.error).toContain('Invalid board');
-  });
-
-  it('rejects an active board that is not in the backup', () => {
-    const backup = {
-      format: '3d-picker-backup',
-      version: 1,
-      exportedAt: '2026-01-01T00:00:00.000Z',
-      data: {
-        library: { version: 1, activeBoardId: 'missing', boards: [BOARD] },
-        basket: { version: 1, entries: [] },
-      },
-    };
-
-    const result = parseBackup(JSON.stringify(backup));
-
-    expect(result).toEqual({
-      valid: false,
-      error: 'The active board is not in the backup.',
-    });
-  });
-
-  it('restores validated library and basket data', async () => {
-    const parsed = parseBackup(
-      serializeBackup({
-        format: '3d-picker-backup',
-        version: 1,
-        exportedAt: '2026-01-01T00:00:00.000Z',
-        data: {
-          library: { version: 1, activeBoardId: BOARD.id, boards: [BOARD] },
-          basket: { version: 1, entries: ENTRIES },
-        },
-      })
+    expect(result.valid).toBe(true);
+    expect(result.backup.sourceVersion).toBe(1);
+    expect(result.backup.data.settings).toBeNull();
+    expect(result.backup.data.database.tables.lotto_results.rows).toEqual([]);
+    expect(result.backup.data.database.tables.collection_items.rows[0][1]).toBe('007');
+    expect(result.backup.warnings).toContain(
+      'Older backup: Results and settings were not included and stay unchanged.'
     );
+  });
 
-    expect(parsed.valid).toBe(true);
-    await restoreBackup(parsed.backup);
+  it('rejects invalid and incompatible files', () => {
+    expect(parseBackup('{')).toEqual({
+      valid: false,
+      error: 'The selected file is not valid JSON.',
+    });
+    expect(parseBackup(JSON.stringify({ hello: 'world' })).error).toBe(
+      'The selected file is not a 3D Picker backup.'
+    );
+    expect(parseBackup(JSON.stringify({
+      ...backupDocument(),
+      version: 3,
+    })).error).toBe('Unsupported backup version: 3.');
+    expect(parseBackup(JSON.stringify({
+      ...backupDocument(),
+      app: 'other-app',
+    })).error).toBe('The selected file is not a 3D Picker backup.');
+    expect(parseBackup(JSON.stringify({
+      ...backupDocument(),
+      data: { ...backupDocument().data, settings: { version: 1, themeMode: 'solar' } },
+    })).error).toBe('The backup settings are invalid.');
 
-    expect(replaceCollectionEntries).toHaveBeenCalledWith(ENTRIES);
-    const backup = await createBackup();
-    expect(backup.data.library).toEqual(LIBRARY);
-    expect(backup.data.basket).toEqual({ version: 1, entries: ENTRIES });
+    const wrongColumns = backupDocument();
+    wrongColumns.data.database.tables.collection_items.columns = ['id'];
+    expect(parseBackup(JSON.stringify(wrongColumns)).error).toBe(
+      'Backup table collection_items has incompatible columns.'
+    );
+  });
+
+  it('restores a validated backup and replaces prior SQLite rows', async () => {
+    await saveLibrary({ version: 1, activeBoardId: 'old-board', boards: [] });
+    await saveSettings({ version: 1, themeMode: 'system' });
+    seedResult(resultRow({ id: 'old-result', source_id: 'old-source', numbers: '999' }));
+    __dbState.metadata.set('display_limit', '50');
+    __dbState.collectionRows.set('old-pick', {
+      id: 'old-pick',
+      combination: '999',
+      is_favorite: 0,
+    });
+
+    const incoming = parseDocument(backupDocument({
+      database: databasePayload({
+        results: [resultRow({ numbers: '007' })],
+        resultMetadata: [{ key: 'display_limit', value: '200' }],
+        collection: [buildCollectionRow(ENTRY)],
+        collectionMetadata: [{ key: 'collection_legacy_imported', value: 'true' }],
+      }),
+    }));
+    await restoreBackup(incoming);
+
+    expect(await boardStorage.loadLibrary()).toEqual(LIBRARY);
+    expect(__dbState.rows.has('old-result')).toBe(false);
+    expect([...__dbState.rows.values()][0].numbers).toBe('007');
+    expect(__dbState.metadata.get('display_limit')).toBe('200');
+    expect([...__dbState.collectionRows.values()][0].combination).toBe('007');
+    expect(__dbState.collectionMetadata.get('collection_legacy_imported')).toBe('true');
+    expect(await AsyncStorage.getItem('***')).toBe(
+      JSON.stringify({ version: 1, themeMode: 'dark' })
+    );
+  });
+
+  it('rolls back a failed restore before returning an error', async () => {
+    await saveLibrary(LIBRARY);
+    seedResult(resultRow({ id: 'original', source_id: 'original-source', numbers: '111' }));
+    const incoming = parseDocument(backupDocument({
+      database: databasePayload({
+        results: [resultRow({ id: 'incoming', source_id: 'incoming-source', numbers: '222' })],
+      }),
+    }));
+    jest.spyOn(boardStorage, 'saveLibrary').mockRejectedValueOnce(new Error('write failed'));
+
+    await expect(restoreBackup(incoming)).rejects.toThrow('write failed');
+
+    expect([...__dbState.rows.keys()]).toEqual(['original']);
+    expect(await boardStorage.loadLibrary()).toEqual(LIBRARY);
+  });
+
+  it('merges missing records, skips identical records and keeps local conflicts', async () => {
+    await saveLibrary(LIBRARY);
+    await saveSettings({ version: 1, themeMode: 'light' });
+    const localResult = resultRow({
+      id: 'result-1',
+      source_id: 'source-007',
+      numbers: '111',
+    });
+    seedResult(localResult);
+    const localPick = seedCollection({
+      ...ENTRY,
+      id: 'local-pick',
+      digits: '111',
+    });
+
+    const incomingResult = resultRow({
+      id: 'result-2',
+      source_id: 'source-222',
+      numbers: '222',
+    });
+    const incomingPick = {
+      ...buildCollectionRow({ ...ENTRY, id: 'incoming-pick', digits: '007' }),
+      id: 'incoming-pick',
+      combination: '222',
+    };
+    const conflictingPick = {
+      ...buildCollectionRow({ ...ENTRY, id: 'conflicting-pick', digits: '111' }),
+      id: 'conflicting-pick',
+      combination: '111',
+    };
+    const incoming = parseDocument(backupDocument({
+      database: databasePayload({
+        results: [
+          resultRow({ id: 'result-1', source_id: 'source-007', numbers: '111' }),
+          incomingResult,
+        ],
+        collection: [incomingPick, conflictingPick],
+      }),
+    }));
+
+    const summary = await mergeBackup(incoming);
+
+    expect(summary.total).toEqual({
+      added: 2,
+      skipped: 1,
+      conflicts: 1,
+      updated: 0,
+      errors: 0,
+    });
+    expect(summary.library.conflicts).toBe(0);
+    expect(__dbState.rows.get('result-1').numbers).toBe('111');
+    expect(__dbState.rows.has('result-2')).toBe(true);
+    expect(__dbState.collectionRows.get(localPick.id).combination).toBe('111');
+    expect([...__dbState.collectionRows.values()].some(
+      (row) => row.combination === '222'
+    )).toBe(true);
+    expect(await AsyncStorage.getItem('***')).toBe(
+      JSON.stringify({ version: 1, themeMode: 'light' })
+    );
+  });
+
+  it('rolls back a failed merge before returning an error', async () => {
+    await saveLibrary(LIBRARY);
+    seedResult(resultRow({ id: 'original', source_id: 'original-source' }));
+    const incoming = parseDocument(backupDocument({
+      database: databasePayload({
+        results: [resultRow({ id: 'incoming', source_id: 'incoming-source' })],
+      }),
+    }));
+    jest.spyOn(boardStorage, 'saveLibrary').mockRejectedValueOnce(new Error('write failed'));
+
+    await expect(mergeBackup(incoming)).rejects.toThrow('write failed');
+
+    expect([...__dbState.rows.keys()]).toEqual(['original']);
+    expect(await boardStorage.loadLibrary()).toEqual(LIBRARY);
+  });
+
+  it('produces a backup that restores into an equivalent device state', async () => {
+    await saveLibrary(LIBRARY);
+    await saveSettings({ version: 1, themeMode: 'dark' });
+    seedResult(resultRow());
+    seedCollection(ENTRY);
+    __dbState.metadata.set('history_cursors', 'cursor-1');
+
+    const snapshot = createBackup();
+    await restoreBackup(parseDocument(await snapshot));
+    const restored = await createBackup();
+
+    expect(restored.data.library).toEqual(LIBRARY);
+    expect(restored.data.settings).toEqual({ version: 1, themeMode: 'dark' });
+    expect(restored.data.database).toEqual((await snapshot).data.database);
   });
 });

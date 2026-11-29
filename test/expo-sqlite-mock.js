@@ -159,6 +159,20 @@ function applyImplementations() {
   });
 
   database.getAllAsync.mockImplementation(async (sql, params = []) => {
+    if (/SELECT id, source_id, game_code, game_name, draw_date, slot, numbers, extra_numbers, prize_amount, currency, winners_count, winners_status, server_time, fetched_at, updated_at, record_json FROM lotto_results/i.test(sql)) {
+      return [...state.rows.values()]
+        .sort((a, b) => String(a.id).localeCompare(String(b.id)))
+        .map((row) => Object.fromEntries(
+          RESULT_COLUMNS.map((column) => [column, row[column] === undefined ? null : row[column]])
+        ));
+    }
+
+    if (/SELECT key, value, updated_at FROM results_sync_metadata/i.test(sql)) {
+      return [...state.metadata]
+        .sort(([a], [b]) => String(a).localeCompare(String(b)))
+        .map(([key, value]) => ({ key, value, updated_at: null }));
+    }
+
     if (/SELECT key, value FROM results_sync_metadata/i.test(sql)) {
       return [...state.metadata].map(([key, value]) => ({ key, value }));
     }
@@ -183,6 +197,20 @@ function applyImplementations() {
           String(b.id).localeCompare(String(a.id))
       );
       return rows.slice(0, matchLimit(params)).map(({ record_json }) => ({ record_json }));
+    }
+
+    if (/SELECT key, value, updated_at FROM collection_metadata/i.test(sql)) {
+      return [...state.collectionMetadata]
+        .sort(([a], [b]) => String(a).localeCompare(String(b)))
+        .map(([key, value]) => ({ key, value, updated_at: null }));
+    }
+
+    if (/SELECT id, combination, coordinates, search_text, added_at, is_favorite, created_at, updated_at, source_json FROM collection_items/i.test(sql)) {
+      return [...state.collectionRows.values()]
+        .sort((a, b) => String(a.id).localeCompare(String(b.id)))
+        .map((row) => Object.fromEntries(
+          COLLECTION_COLUMNS.map((column) => [column, row[column] === undefined ? null : row[column]])
+        ));
     }
 
     if (/FROM collection_items/i.test(sql)) {
@@ -276,6 +304,24 @@ function applyImplementations() {
         updated_at: params[1],
       });
       return { rowsAffected: 1 };
+    }
+
+    if (/DELETE FROM lotto_results\s*$/i.test(sql)) {
+      const count = state.rows.size;
+      state.rows.clear();
+      return { rowsAffected: count };
+    }
+
+    if (/DELETE FROM results_sync_metadata\s*$/i.test(sql)) {
+      const count = state.metadata.size;
+      state.metadata.clear();
+      return { rowsAffected: count };
+    }
+
+    if (/DELETE FROM collection_metadata\s*$/i.test(sql)) {
+      const count = state.collectionMetadata.size;
+      state.collectionMetadata.clear();
+      return { rowsAffected: count };
     }
 
     if (/DELETE FROM collection_items\s*$/i.test(sql)) {

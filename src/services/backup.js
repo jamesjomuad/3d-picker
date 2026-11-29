@@ -1,60 +1,72 @@
 /**
  * Local backup documents
  *
- * A backup is a plain JSON document holding only user-owned local data: the
- * board library and the Selection Basket. Draw results stay out because they
- * are a network cache, and settings stay out because a backup should restore
- * collections, not silently change the device's theme.
+ * Version 2 backups contain every local persistence source: the board library
+ * and settings (AsyncStorage documents) plus raw rows from the shared Results
+ * and Collection SQLite database. Version 1 backups are still readable and are
+ * migrated in memory; their missing categories stay untouched on import.
  *
- * Import is deliberately strict. A document must match this app's format and
- * pass the same rules the storage services enforce before it can replace what
- * is already on the device.
+ * Import is strict. Every file must pass the same structural checks the app's
+ * storage services enforce before a caller may preview, restore or merge it.
  */
 
-import {
-  getAllCollectionEntries,
-  replaceCollectionEntries,
-} from '@/features/collection/database/collection-repository';
+import { buildCollectionRow } from '@/features/collection/database/collection-repository';
+import { RESULTS_SCHEMA_VERSION } from '@/features/results/database/results-schema';
 import { loadLibrary, saveLibrary } from '@/services/board-storage';
+import {
+  THEME_MODES,
+  loadSettings,
+  saveSettings,
+} from '@/services/settings-storage';
 import { validateBoard } from '@/utils/board-validation';
 
+import {
+  BACKUP_DATABASE_VERSION,
+  BACKUP_TABLES,
+  exportDatabaseSnapshot,
+  mergeDatabaseSnapshot,
+  restoreDatabaseSnapshot,
+} from './backup-database';
+
+export const APP_ID = '3d-picker';
 export const BACKUP_FORMAT = '3d-picker-backup';
-export const BACKUP_VERSION = 1;
+export const BACKUP_VERSION = 2;
+export const SUPPORTED_BACKUP_VERSIONS = Object.freeze([1, 2]);
 
-/**
- * Builds a backup from the current stored local data.
- * @returns {Promise<Object>} Backup document
- */
-export async function createBackup() {
-  const [library, basket] = await Promise.all([loadLibrary(), getAllCollectionEntries()]);
-
-  return {
-    format: BACKUP_FORMAT,
-    version: BACKUP_VERSION,
-    exportedAt: new Date().toISOString(),
-    data: {
-      library,
-      basket: { version: 1, entries: basket },
-    },
-  };
-}
-
-/**
- * Serializes a backup for sharing or saving to a file.
- * @param {Object} backup
- * @returns {string}
- */
-export function serializeBackup(backup) {
+function serializeBackup(backup) {
   return JSON.stringify(backup, null, 2);
 }
 
+export { serializeBackup };
+
 /**
- * Is this a usable saved-pick entry with a real timestamp when one is present?
- * @param {unknown} entry
- * @returns {boolean}
+ * Builds a full backup from every supported persistence source.
+ * @returns {Promise<Object>} Backup document
  */
+export async function createBackup() {
+  const [library, loadedSettings, database] = await Promise.all([
+    loadLibrary(),
+    loadSettings(),
+    exportDatabaseSnapshot(),
+  ]);
+  const settings = { version: 1, themeMode: loadedSettings.themeMode };
+
+  return {
+    app: APP_ID,
+    format: BACKUP_FORMAT,
+    version: BACKUP_VERSION,
+    schemaVersion: RESULTS_SCHEMA_VERSION,
+    exportedAt: new Date().toISOString(),
+    data: { library, settings, database },
+  };
+}
+
+function isPlainObject(value) {
+  return Boolean(value) && typeof value === 'object' && !Array.isArray(value);
+}
+
 function isValidEntry(entry) {
-  if (!entry || typeof entry !== 'object') return false;
+  if (!isPlainObject(entry)) return false;
   if (typeof entry.digits !== 'string' || entry.digits.length === 0) return false;
   if (!Array.isArray(entry.path) || entry.path.length === 0) return false;
   if (
@@ -74,12 +86,6 @@ function isValidEntry(entry) {
   return true;
 }
 
-/**
- * Copies a validated board to a stable shape. Import never writes arbitrary
- * properties from a user-supplied file into AsyncStorage.
- * @param {Object} board
- * @returns {Object}
- */
 function normalizeBoard(board) {
   return {
     id: board.id,
@@ -91,11 +97,6 @@ function normalizeBoard(board) {
   };
 }
 
-/**
- * Copies a validated basket entry to a stable shape.
- * @param {Object} entry
- * @returns {Object}
- */
 function normalizeEntry(entry) {
   const normalized = {
     digits: entry.digits,
@@ -107,8 +108,182 @@ function normalizeEntry(entry) {
   return normalized;
 }
 
+function parseLibrary(library) {
+  if (!isPlainObject(library) || library.version !== 1) {
+    return { error: 'The backup library format is invalid.' };
+  }
+  if (!Array.isArray(library.boards) || library.boards.length === 0) {
+    return { error: 'The backup contains no boards.' };
+  }
+  if (library.activeBoardId !== null && typeof library.activeBoardId !== 'string') {
+    return { error: 'The active board reference is invalid.' };
+  }
+
+  const seenIds = new Set();
+  const boards = [];
+  for (const board of library.boards) {
+    if (!isPlainObject(board) || typeof board.id !== 'string' || board.id.length === 0) {
+      return { error: 'A board in the backup has no valid ID.' };
+    }
+    if (seenIds.has(board.id)) {
+      return { error: 'The backup contains duplicate board IDs.' };
+    }
+    if (board.isFavorite !== undefined && typeof board.isFavorite !== 'boolean') {
+      return { error: `Board "${board.name}" has an invalid favorite flag.` };
+    }
+    if (typeof board.createdAt !== 'string' || typeof board.updatedAt !== 'string') {
+      return { error: `Board "${board.name}" has invalid dates.` };
+    }
+    const validation = validateBoard(board);
+    if (!validation.valid) {
+      return { error: `Invalid board "${board.name}": ${validation.error}` };
+    }
+    seenIds.add(board.id);
+    boards.push(normalizeBoard(board));
+  }
+
+  if (typeof library.activeBoardId === 'string' && !seenIds.has(library.activeBoardId)) {
+    return { error: 'The active board is not in the backup.' };
+  }
+
+  return {
+    library: {
+      version: 1,
+      activeBoardId: library.activeBoardId,
+      boards,
+    },
+  };
+}
+
+function parseSettings(settings) {
+  if (
+    !isPlainObject(settings)
+    || settings.version !== 1
+    || !THEME_MODES.includes(settings.themeMode)
+  ) {
+    return { error: 'The backup settings are invalid.' };
+  }
+  return { settings: { version: 1, themeMode: settings.themeMode } };
+}
+
+function isBackupCell(value) {
+  if (value === null || value === undefined) return true;
+  return ['string', 'number'].includes(typeof value);
+}
+
+function tableError(name, spec, table) {
+  if (!isPlainObject(table)) return `Backup table ${name} is invalid.`;
+  if (table.table !== spec.table) return `Backup table ${name} targets the wrong table.`;
+  if (!Array.isArray(table.columns)) return `Backup table ${name} has no columns.`;
+  if (
+    table.columns.length !== spec.columns.length
+    || table.columns.some((column, index) => column !== spec.columns[index])
+  ) {
+    return `Backup table ${name} has incompatible columns.`;
+  }
+  if (!Array.isArray(table.rows)) return `Backup table ${name} has invalid rows.`;
+
+  const required = new Map([
+    ['id', spec.idColumn],
+    ['natural', spec.naturalKey],
+  ]);
+  const seen = new Map([
+    ['id', new Set()],
+    ['natural', new Set()],
+  ]);
+
+  for (const row of table.rows) {
+    if (!Array.isArray(row) || row.length !== spec.columns.length) {
+      return `Backup table ${name} contains a malformed row.`;
+    }
+    if (row.some((value) => !isBackupCell(value))) {
+      return `Backup table ${name} contains an unsupported value.`;
+    }
+
+    for (const [label, column] of required) {
+      if (!column) continue;
+      const index = spec.columns.indexOf(column);
+      const value = row[index];
+      if (typeof value !== 'string' || value.length === 0) {
+        return `Backup table ${name} contains an invalid ${column}.`;
+      }
+      if (seen.get(label).has(value)) {
+        return `Backup table ${name} contains duplicate ${column} values.`;
+      }
+      seen.get(label).add(value);
+    }
+  }
+
+  return null;
+}
+
+function normalizeTable(table) {
+  return {
+    table: table.table,
+    columns: [...table.columns],
+    rows: table.rows.map((row) => row.map((value) => (value === undefined ? null : value))),
+  };
+}
+
+function parseDatabase(database) {
+  if (!isPlainObject(database) || database.version !== BACKUP_DATABASE_VERSION) {
+    return { error: 'The backup database format is invalid.' };
+  }
+
+  const schemaVersion = Number(database.schemaVersion);
+  if (!Number.isInteger(schemaVersion) || schemaVersion < 1 || schemaVersion > RESULTS_SCHEMA_VERSION) {
+    return { error: 'The backup was made with an incompatible database schema.' };
+  }
+
+  if (!isPlainObject(database.tables)) {
+    return { error: 'The backup database tables are invalid.' };
+  }
+
+  const tables = {};
+  for (const [name, spec] of Object.entries(BACKUP_TABLES)) {
+    const error = tableError(name, spec, database.tables[name]);
+    if (error) return { error };
+    tables[name] = normalizeTable(database.tables[name]);
+  }
+
+  return {
+    database: {
+      version: BACKUP_DATABASE_VERSION,
+      schemaVersion,
+      tables,
+    },
+  };
+}
+
+function collectionTableFromEntries(entries) {
+  const rows = entries
+    .map((entry) => buildCollectionRow(entry))
+    .filter(Boolean)
+    .map((row) => COLLECTION_ROW_COLUMNS.map((column) => (row[column] === undefined ? null : row[column])));
+
+  return {
+    table: BACKUP_TABLES.collection_items.table,
+    columns: [...BACKUP_TABLES.collection_items.columns],
+    rows,
+  };
+}
+
+const COLLECTION_ROW_COLUMNS = BACKUP_TABLES.collection_items.columns;
+
+function warningsFor(sourceVersion) {
+  if (sourceVersion === 1) {
+    return ['Older backup: Results and settings were not included and stay unchanged.'];
+  }
+  return [];
+}
+
+function invalid(error) {
+  return { valid: false, error };
+}
+
 /**
- * Parses and validates backup text from a file.
+ * Parses, validates and normalizes backup text from a file.
+ * v1 documents are migrated in memory to the v2 internal shape.
  * @param {string} text
  * @returns {{ valid: true, backup: Object } | { valid: false, error: string }}
  */
@@ -117,119 +292,250 @@ export function parseBackup(text) {
   try {
     parsed = JSON.parse(text);
   } catch {
-    return { valid: false, error: 'The selected file is not valid JSON.' };
+    return invalid('The selected file is not valid JSON.');
   }
 
-  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
-    return { valid: false, error: 'The backup document is not an object.' };
+  if (!isPlainObject(parsed)) {
+    return invalid('The backup document is not an object.');
   }
   if (parsed.format !== BACKUP_FORMAT) {
-    return { valid: false, error: 'The selected file is not a 3D Picker backup.' };
+    return invalid('The selected file is not a 3D Picker backup.');
   }
-  if (parsed.version !== BACKUP_VERSION) {
-    return { valid: false, error: `Unsupported backup version: ${parsed.version}.` };
+  if (!SUPPORTED_BACKUP_VERSIONS.includes(parsed.version)) {
+    return invalid(`Unsupported backup version: ${parsed.version}.`);
   }
   if (typeof parsed.exportedAt !== 'string' || Number.isNaN(new Date(parsed.exportedAt).getTime())) {
-    return { valid: false, error: 'The backup has no valid export date.' };
+    return invalid('The backup has no valid export date.');
+  }
+  if (parsed.version === 2 && parsed.app !== APP_ID) {
+    return invalid('The selected file is not a 3D Picker backup.');
+  }
+  if (!isPlainObject(parsed.data)) {
+    return invalid('The backup is missing its data.');
   }
 
-  const data = parsed.data;
-  if (!data || typeof data !== 'object') {
-    return { valid: false, error: 'The backup is missing its data.' };
+  const libraryResult = parseLibrary(parsed.data.library);
+  if (libraryResult.error) return invalid(libraryResult.error);
+
+  const common = {
+    app: APP_ID,
+    format: BACKUP_FORMAT,
+    version: BACKUP_VERSION,
+    exportedAt: parsed.exportedAt,
+    warnings: warningsFor(parsed.version),
+  };
+
+  if (parsed.version === 1) {
+    if (!isPlainObject(parsed.data.basket) || parsed.data.basket.version !== 1) {
+      return invalid('The backup collection format is invalid.');
+    }
+    if (!Array.isArray(parsed.data.basket.entries)) {
+      return invalid('The backup collection entries are invalid.');
+    }
+    for (const entry of parsed.data.basket.entries) {
+      if (!isValidEntry(entry)) return invalid('The backup contains an invalid saved pick.');
+    }
+
+    return {
+      valid: true,
+      backup: {
+        ...common,
+        sourceVersion: 1,
+        schemaVersion: RESULTS_SCHEMA_VERSION,
+        data: {
+          library: libraryResult.library,
+          settings: null,
+          database: {
+            version: BACKUP_DATABASE_VERSION,
+            schemaVersion: RESULTS_SCHEMA_VERSION,
+            tables: {
+              lotto_results: normalizeTable({
+                table: BACKUP_TABLES.lotto_results.table,
+                columns: BACKUP_TABLES.lotto_results.columns,
+                rows: [],
+              }),
+              results_sync_metadata: normalizeTable({
+                table: BACKUP_TABLES.results_sync_metadata.table,
+                columns: BACKUP_TABLES.results_sync_metadata.columns,
+                rows: [],
+              }),
+              collection_items: collectionTableFromEntries(
+                parsed.data.basket.entries.map(normalizeEntry)
+              ),
+              collection_metadata: normalizeTable({
+                table: BACKUP_TABLES.collection_metadata.table,
+                columns: BACKUP_TABLES.collection_metadata.columns,
+                rows: [],
+              }),
+            },
+          },
+        },
+      },
+    };
   }
 
-  const library = data.library;
-  if (!library || typeof library !== 'object' || library.version !== 1) {
-    return { valid: false, error: 'The backup library format is invalid.' };
-  }
-  if (!Array.isArray(library.boards) || library.boards.length === 0) {
-    return { valid: false, error: 'The backup contains no boards.' };
-  }
-  if (library.activeBoardId !== null && typeof library.activeBoardId !== 'string') {
-    return { valid: false, error: 'The active board reference is invalid.' };
+  const schemaVersion = Number(parsed.schemaVersion);
+  if (!Number.isInteger(schemaVersion) || schemaVersion < 1 || schemaVersion > RESULTS_SCHEMA_VERSION) {
+    return invalid('The backup was made with an incompatible database schema.');
   }
 
-  const seenIds = new Set();
-  const boards = [];
-  for (const board of library.boards) {
-    if (!board || typeof board.id !== 'string' || board.id.length === 0) {
-      return { valid: false, error: 'A board in the backup has no valid ID.' };
-    }
-    if (seenIds.has(board.id)) {
-      return { valid: false, error: 'The backup contains duplicate board IDs.' };
-    }
-    if (board.isFavorite !== undefined && typeof board.isFavorite !== 'boolean') {
-      return { valid: false, error: `Board "${board.name}" has an invalid favorite flag.` };
-    }
-    if (typeof board.createdAt !== 'string' || typeof board.updatedAt !== 'string') {
-      return { valid: false, error: `Board "${board.name}" has invalid dates.` };
-    }
-    const validation = validateBoard(board);
-    if (!validation.valid) {
-      return { valid: false, error: `Invalid board "${board.name}": ${validation.error}` };
-    }
-    seenIds.add(board.id);
-    boards.push(normalizeBoard(board));
-  }
+  const settingsResult = parseSettings(parsed.data.settings);
+  if (settingsResult.error) return invalid(settingsResult.error);
 
-  if (typeof library.activeBoardId === 'string' && !seenIds.has(library.activeBoardId)) {
-    return { valid: false, error: 'The active board is not in the backup.' };
-  }
-
-  const basket = data.basket;
-  if (!basket || typeof basket !== 'object' || basket.version !== 1) {
-    return { valid: false, error: 'The backup collection format is invalid.' };
-  }
-  if (!Array.isArray(basket.entries)) {
-    return { valid: false, error: 'The backup collection entries are invalid.' };
-  }
-  for (const entry of basket.entries) {
-    if (!isValidEntry(entry)) {
-      return { valid: false, error: 'The backup contains an invalid saved pick.' };
-    }
-  }
+  const databaseResult = parseDatabase(parsed.data.database);
+  if (databaseResult.error) return invalid(databaseResult.error);
 
   return {
     valid: true,
     backup: {
-      format: BACKUP_FORMAT,
-      version: BACKUP_VERSION,
-      exportedAt: parsed.exportedAt,
+      ...common,
+      sourceVersion: 2,
+      schemaVersion,
       data: {
-        library: {
-          version: 1,
-          activeBoardId: library.activeBoardId,
-          boards,
-        },
-        basket: {
-          version: 1,
-          entries: basket.entries.map(normalizeEntry),
-        },
+        library: libraryResult.library,
+        settings: settingsResult.settings,
+        database: databaseResult.database,
       },
     },
   };
 }
 
 /**
- * Replaces local data with a validated backup. If the second write fails,
- * the previously loaded documents are written back so a failed import does
- * not leave the library and basket from different backups.
- * @param {Object} backup - Validated backup from `parseBackup`
- * @returns {Promise<void>}
+ * Preview-only description of a validated backup. Performs no storage reads
+ * or writes, so cancellation cannot change device data.
+ * @param {Object} backup
+ */
+export function describeBackup(backup) {
+  const tables = backup.data.database?.tables;
+  const rowsFor = (name) => tables?.[name]?.rows?.length ?? 0;
+  const collectionRows = tables?.collection_items;
+  const isFavoriteIndex = collectionRows?.columns?.indexOf('is_favorite') ?? -1;
+
+  return {
+    createdAt: backup.exportedAt,
+    version: backup.sourceVersion ?? backup.version,
+    schemaVersion: backup.schemaVersion,
+    counts: {
+      boards: backup.data.library.boards.length,
+      collection: rowsFor('collection_items'),
+      results: rowsFor('lotto_results'),
+      settings: backup.data.settings ? 1 : 0,
+    },
+    favorites: {
+      boards: backup.data.library.boards.filter((board) => board.isFavorite).length,
+      collection: isFavoriteIndex >= 0
+        ? collectionRows.rows.filter((row) => Number(row[isFavoriteIndex]) === 1).length
+        : 0,
+    },
+    warnings: [...(backup.warnings ?? [])],
+  };
+}
+
+/**
+ * Replaces local data with a validated backup. SQLite writes run in one
+ * transaction. AsyncStorage writes are rolled back by rewriting their previous
+ * documents if the database commit succeeds but a document write fails.
+ * @param {Object} backup
  */
 export async function restoreBackup(backup) {
-  const previousLibrary = await loadLibrary();
-  const previousCollection = await getAllCollectionEntries();
+  const [previousLibrary, previousSettings, previousDatabase] = await Promise.all([
+    loadLibrary(),
+    loadSettings(),
+    exportDatabaseSnapshot(),
+  ]);
+  let databaseChanged = false;
 
   try {
+    if (backup.data.database) {
+      await restoreDatabaseSnapshot(backup.data.database);
+      databaseChanged = true;
+    }
     await saveLibrary(backup.data.library);
-    await replaceCollectionEntries(backup.data.basket.entries);
+    if (backup.data.settings) await saveSettings(backup.data.settings);
   } catch (error) {
     try {
+      if (databaseChanged) await restoreDatabaseSnapshot(previousDatabase);
       await saveLibrary(previousLibrary);
-      await replaceCollectionEntries(previousCollection);
+      await saveSettings(previousSettings);
     } catch (rollbackError) {
-      console.error('Failed to roll back backup import:', rollbackError);
+      console.error('Failed to roll back backup restore:', rollbackError);
+    }
+    throw error;
+  }
+}
+
+function emptyMergeSummary() {
+  return {
+    tables: {},
+    total: { added: 0, skipped: 0, conflicts: 0, updated: 0, errors: 0 },
+    library: { added: 0, skipped: 0, conflicts: 0 },
+    settings: { added: 0, skipped: 0, conflicts: 0 },
+  };
+}
+
+function mergeLibrary(local, incoming) {
+  const localById = new Map(local.boards.map((board) => [board.id, board]));
+  const importedIds = new Set(incoming.boards.map((board) => board.id));
+  const added = [];
+  const stats = { added: 0, skipped: 0, conflicts: 0 };
+
+  for (const board of incoming.boards) {
+    const existing = localById.get(board.id);
+    if (!existing) {
+      added.push(board);
+      stats.added += 1;
+    } else if (JSON.stringify(existing) === JSON.stringify(board)) {
+      stats.skipped += 1;
+    } else {
+      stats.conflicts += 1;
+    }
+  }
+
+  const activeBoardId = localById.has(local.activeBoardId)
+    ? local.activeBoardId
+    : importedIds.has(incoming.activeBoardId)
+      ? incoming.activeBoardId
+      : local.activeBoardId;
+
+  return {
+    library: {
+      version: 1,
+      activeBoardId,
+      boards: [...local.boards, ...added],
+    },
+    stats,
+  };
+}
+
+/**
+ * Adds missing records while preserving every conflicting local record.
+ * Settings stay local by design; the incoming settings row is reported as a
+ * skipped conflict rather than silently changing the device theme.
+ * @param {Object} backup
+ * @returns {Promise<Object>} Merge summary
+ */
+export async function mergeBackup(backup) {
+  const previousLibrary = await loadLibrary();
+  const previousDatabase = await exportDatabaseSnapshot();
+  const summary = emptyMergeSummary();
+  const mergedLibrary = mergeLibrary(previousLibrary, backup.data.library);
+
+  try {
+    if (backup.data.database) {
+      const databaseSummary = await mergeDatabaseSnapshot(backup.data.database);
+      summary.tables = databaseSummary.tables;
+      summary.total = databaseSummary.total;
+    }
+    await saveLibrary(mergedLibrary.library);
+    summary.library = mergedLibrary.stats;
+    summary.settings.skipped = backup.data.settings ? 1 : 0;
+    return summary;
+  } catch (error) {
+    try {
+      await restoreDatabaseSnapshot(previousDatabase);
+      await saveLibrary(previousLibrary);
+    } catch (rollbackError) {
+      console.error('Failed to roll back backup merge:', rollbackError);
     }
     throw error;
   }

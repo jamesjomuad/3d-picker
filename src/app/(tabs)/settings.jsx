@@ -4,6 +4,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import Constants from 'expo-constants';
 import { router } from 'expo-router';
 
+import BackupPreview from '@/components/settings/backup-preview';
 import { ComingSoonCard } from '@/components/settings/coming-soon-card';
 import { OptionSheet } from '@/components/settings/option-sheet';
 import { SettingsRow } from '@/components/settings/settings-row';
@@ -14,7 +15,14 @@ import { APP_SHARE_MESSAGE, RELEASES_URL } from '@/constants/app-config';
 import { BorderRadius, Spacing, Typography } from '@/constants/theme';
 import { useScreenInsets } from '@/hooks/use-screen-insets';
 import { useTheme } from '@/hooks/use-theme';
-import { createBackup, parseBackup, restoreBackup, serializeBackup } from '@/services/backup';
+import {
+  createBackup,
+  describeBackup,
+  mergeBackup,
+  parseBackup,
+  restoreBackup,
+  serializeBackup,
+} from '@/services/backup';
 import { pickBackupText, shareBackupFile } from '@/services/backup-file';
 import { checkForUpdate } from '@/utils/update-check';
 import { useBasketStore } from '@/store/basketStore';
@@ -27,6 +35,10 @@ const THEME_OPTIONS = [
   { value: 'light', label: 'Light' },
   { value: 'dark', label: 'Dark' },
 ];
+
+function formatCount(count, noun) {
+  return `${count} ${noun}${count === 1 ? '' : 's'}`;
+}
 
 /**
  * Settings screen
@@ -56,6 +68,7 @@ export default function SettingsScreen() {
   const [checkingUpdate, setCheckingUpdate] = useState(false);
   const [exportingBackup, setExportingBackup] = useState(false);
   const [importingBackup, setImportingBackup] = useState(false);
+  const [importMode, setImportMode] = useState(null);
   const [pendingBackup, setPendingBackup] = useState(null);
 
   const themeLabel =
@@ -73,15 +86,32 @@ export default function SettingsScreen() {
     }
   };
 
-  /** Writes the current boards and saved picks to a file and opens Share. */
+  async function refreshStoresAfterBackup(backup) {
+    useLibraryStore.setState({
+      boards: backup.data.library.boards,
+      activeBoardId: backup.data.library.activeBoardId,
+      isLoaded: true,
+    });
+    await useBasketStore.getState().reload();
+    await useResultsStore.getState()._reload();
+    if (backup.data.settings) {
+      useSettingsStore.setState({
+        themeMode: backup.data.settings.themeMode,
+        isLoaded: true,
+      });
+    }
+  }
+
+  /** Writes every supported data category to a file and opens Share. */
   const handleExportBackup = async () => {
+    if (exportingBackup || importingBackup) return;
     setExportingBackup(true);
     try {
       const backup = await createBackup();
       await shareBackupFile(serializeBackup(backup));
       Alert.alert(
         'Backup ready',
-        'Your boards and saved picks are in a JSON file. Save or share it from the sheet.'
+        'Boards, saved picks, results and settings are in a JSON file. Save or share it from the sheet.'
       );
     } catch (error) {
       console.warn('Backup export failed:', error);
@@ -94,8 +124,10 @@ export default function SettingsScreen() {
     }
   };
 
-  /** Reads a user-selected file and asks before replacing local data. */
-  const handleImportBackup = async () => {
+  /** Reads a user-selected file, validates it and asks before any write. */
+  const handlePickBackup = async (mode) => {
+    if (exportingBackup || importingBackup) return;
+    setImportMode(mode);
     setImportingBackup(true);
     try {
       const text = await pickBackupText();
@@ -109,8 +141,8 @@ export default function SettingsScreen() {
 
       setPendingBackup({
         backup: result.backup,
-        boardCount: result.backup.data.library.boards.length,
-        entryCount: result.backup.data.basket.entries.length,
+        info: describeBackup(result.backup),
+        mode,
       });
     } catch (error) {
       console.warn('Backup import failed:', error);
@@ -120,39 +152,52 @@ export default function SettingsScreen() {
       );
     } finally {
       setImportingBackup(false);
+      setImportMode(null);
     }
   };
 
-  /** Replaces stored data, then updates in-memory stores used by other tabs. */
+  /** Replaces data or adds missing records, then refreshes every live store. */
   const handleConfirmImport = async () => {
     const pending = pendingBackup;
     setPendingBackup(null);
     if (!pending) return;
 
+    setImportMode(pending.mode);
     setImportingBackup(true);
     try {
-      await restoreBackup(pending.backup);
+      let title;
+      let message;
 
-      const { library, basket } = pending.backup.data;
-      useLibraryStore.setState({
-        boards: library.boards,
-        activeBoardId: library.activeBoardId,
-        isLoaded: true,
-      });
-      await useBasketStore.getState().reload();
+      if (pending.mode === 'merge') {
+        const summary = await mergeBackup(pending.backup);
+        title = 'Backup merged';
+        message =
+          `${formatCount(summary.total.added, 'record')} added. ` +
+          `${formatCount(summary.total.skipped, 'record')} unchanged. ` +
+          `${formatCount(summary.total.conflicts, 'conflict')} kept local. ` +
+          `${formatCount(summary.library.added, 'board')} added to boards.`;
+      } else {
+        const info = pending.info;
+        await restoreBackup(pending.backup);
+        title = 'Backup restored';
+        message =
+          `Restored ${formatCount(info.counts.boards, 'board')}, ` +
+          `${formatCount(info.counts.collection, 'saved pick')}, ` +
+          `${formatCount(info.counts.results, 'result')}` +
+          `${info.counts.settings ? ' and settings.' : '.'}`;
+      }
 
-      Alert.alert(
-        'Backup imported',
-        `Restored ${library.boards.length} board${library.boards.length === 1 ? '' : 's'} and ${basket.entries.length} saved pick${basket.entries.length === 1 ? '' : 's'}.`
-      );
+      await refreshStoresAfterBackup(pending.backup);
+      Alert.alert(title, message);
     } catch (error) {
-      console.warn('Backup restore failed:', error);
+      console.warn('Backup import failed:', error);
       Alert.alert(
         'Could not import backup',
         error?.message ?? 'Nothing was changed. Try again with another file.'
       );
     } finally {
       setImportingBackup(false);
+      setImportMode(null);
     }
   };
 
@@ -255,9 +300,23 @@ export default function SettingsScreen() {
             />
             <SettingsRow
               icon={{ ios: 'square.and.arrow.down', android: 'download', web: 'download' }}
-              label="Import Backup"
-              value={importingBackup ? 'Importing…' : undefined}
-              onPress={exportingBackup || importingBackup ? undefined : handleImportBackup}
+              label="Import & Restore"
+              value={importingBackup && importMode === 'restore' ? 'Importing…' : undefined}
+              onPress={
+                exportingBackup || importingBackup
+                  ? undefined
+                  : () => handlePickBackup('restore')
+              }
+            />
+            <SettingsRow
+              icon={{ ios: 'square.and.arrow.down', android: 'download', web: 'download' }}
+              label="Import & Merge"
+              value={importingBackup && importMode === 'merge' ? 'Importing…' : undefined}
+              onPress={
+                exportingBackup || importingBackup
+                  ? undefined
+                  : () => handlePickBackup('merge')
+              }
             />
             <SettingsRow
               icon={{ ios: 'trash', android: 'delete', web: 'delete' }}
@@ -349,16 +408,18 @@ export default function SettingsScreen() {
       {pendingBackup ? (
         <ConfirmDialog
           visible
-          title="Import Backup"
-          message="This replaces the boards and saved picks currently on this device. It cannot be undone."
-          confirmLabel="Import & Replace"
-          confirmVariant="destructive"
+          title={pendingBackup.mode === 'merge' ? 'Merge Backup' : 'Restore Backup'}
+          message={
+            pendingBackup.mode === 'merge'
+              ? 'This adds missing boards, saved picks and results. Conflicting local records stay unchanged.'
+              : 'This replaces every board, saved pick, result and setting currently on this device. It cannot be undone.'
+          }
+          confirmLabel={pendingBackup.mode === 'merge' ? 'Merge' : 'Restore & Replace'}
+          confirmVariant={pendingBackup.mode === 'merge' ? 'primary' : 'destructive'}
+          confirmDisabled={importingBackup}
           onConfirm={handleConfirmImport}
           onCancel={() => setPendingBackup(null)}>
-          <ThemedText type="small">
-            {pendingBackup.boardCount} board{pendingBackup.boardCount === 1 ? '' : 's'} ·{' '}
-            {pendingBackup.entryCount} saved pick{pendingBackup.entryCount === 1 ? '' : 's'}
-          </ThemedText>
+          <BackupPreview info={pendingBackup.info} mode={pendingBackup.mode} />
         </ConfirmDialog>
       ) : null}
     </View>

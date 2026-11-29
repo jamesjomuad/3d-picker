@@ -7,6 +7,25 @@
 export const COLLECTION_TABLE_NAME = 'collection_items';
 export const COLLECTION_METADATA_TABLE_NAME = 'collection_metadata';
 
+/** Column order for full-row backup export and restore. Keep in schema order. */
+export const COLLECTION_TABLE_COLUMNS = Object.freeze([
+  'id',
+  'combination',
+  'coordinates',
+  'search_text',
+  'added_at',
+  'is_favorite',
+  'created_at',
+  'updated_at',
+  'source_json',
+]);
+
+export const COLLECTION_METADATA_TABLE_COLUMNS = Object.freeze([
+  'key',
+  'value',
+  'updated_at',
+]);
+
 export const COLLECTION_METADATA_KEYS = Object.freeze({
   LEGACY_IMPORTED: 'collection_legacy_imported',
 });
