@@ -286,7 +286,7 @@ describe('Results screen SQLite integration', () => {
     act(() => row.props.onPress());
     expect(root.root.findByProps({ testID: 'detail-sheet' }).props.children).toBe('DETAIL:2pm-1');
 
-    const dateChip = findPressableByLabel(root, '2026-11-27');
+    const dateChip = findPressableByLabel(root, 'Nov. 27');
     act(() => dateChip.props.onPress());
     expect(mockState.setDateFilter).toHaveBeenCalledWith('2026-11-27');
 

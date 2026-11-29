@@ -134,6 +134,17 @@ export function formatDrawDate(value, { compact = false } = {}) {
   return `${month} ${day}, ${match[1]}`;
 }
 
+/** Short filter-chip label: `Nov. 28`. */
+export function formatDateFilterLabel(value) {
+  if (typeof value !== 'string') return '';
+  const match = DRAW_DATE_PATTERN.exec(value);
+  if (!match) return value;
+
+  const month = SHORT_MONTHS[Number(match[2]) - 1];
+  if (!month) return value;
+  return `${month}. ${Number(match[3])}`;
+}
+
 /** Returns the `YYYY-MM` key for a valid API draw date. */
 export function getMonthKey(date) {
   if (typeof date !== 'string') return null;

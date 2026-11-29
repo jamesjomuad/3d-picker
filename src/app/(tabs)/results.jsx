@@ -26,6 +26,7 @@ import { useScreenInsets } from '@/hooks/use-screen-insets';
 import { useTheme } from '@/hooks/use-theme';
 import { cancelResultsRequests, useResultsStore } from '@/store/resultsStore';
 import {
+  formatDateFilterLabel,
   formatMonthLabel,
   getDateWindow,
   groupRecordsByDrawDate,
@@ -293,6 +294,7 @@ export default function ResultsScreen() {
                   key={date}
                   onPress={() => setDateFilter(date)}
                   accessibilityRole="button"
+                  accessibilityLabel={`Filter by ${date}`}
                   accessibilityState={{ selected: isActive }}
                   style={({ pressed }) => [
                     styles.filterChip,
@@ -307,7 +309,7 @@ export default function ResultsScreen() {
                       styles.filterChipText,
                       { color: isActive ? theme.primaryText : theme.text },
                     ]}>
-                    {date}
+                    {formatDateFilterLabel(date)}
                   </Text>
                 </Pressable>
               );

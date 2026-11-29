@@ -22,19 +22,31 @@ import {
 } from '@/services/lottery-normalize';
 import { buildResultsCollectionEntry } from '@/utils/results-collection';
 
-const SOURCE_LABELS = {
-  latest: 'Latest results endpoint',
-  history: 'History endpoint',
-};
+function hasValue(value) {
+  return value !== null && value !== undefined && value !== '';
+}
+
+function hasAnyValue(values) {
+  return values.some(hasValue);
+}
 
 function DetailRow({ label, value, theme }) {
-  if (!value) return null;
+  if (!hasValue(value)) return null;
   return (
     <View style={styles.detailRow}>
       <Text style={[styles.detailLabel, { color: theme.textSecondary }]}>{label}</Text>
       <Text selectable style={[styles.detailValue, { color: theme.text }]}>
         {value}
       </Text>
+    </View>
+  );
+}
+
+function DetailSection({ title, theme, children }) {
+  return (
+    <View style={styles.section}>
+      <Text style={[styles.sectionTitle, { color: theme.textSecondary }]}>{title}</Text>
+      <View style={styles.sectionBody}>{children}</View>
     </View>
   );
 }
@@ -113,9 +125,6 @@ export function ResultsDetailSheet({ visible, record, onClose }) {
   const isActionDisabled = isSaved || isSaving;
   const actionLabel = isSaved ? 'In Collection' : isSaving ? 'Adding…' : 'Add to Collection';
   const status = getRecordStatus(record);
-  const sources = record.sources
-    .map((source) => SOURCE_LABELS[source] ?? source)
-    .join(', ');
   const jackpot = record.jackpot
     ? record.currency && record.currency !== 'PHP'
       ? `${record.currency} ${record.jackpot}`
@@ -138,76 +147,61 @@ export function ResultsDetailSheet({ visible, record, onClose }) {
             },
           ]}
           onStartShouldSetResponder={() => true}>
+          <View style={[styles.dragHandle, { backgroundColor: theme.border }]} />
           <ScrollView
             style={{ maxHeight: Math.max(320, Math.round(height * 0.76)) }}
             contentContainerStyle={styles.sheetContent}>
-            <ThemedText type="smallBold" themeColor="textSecondary" style={styles.eyebrow}>
-              {record.lottery === '3DL' ? '3D Lotto' : record.lottery} · {record.drawDate}
-            </ThemedText>
+            <View style={styles.heroHeader}>
+              <ThemedText type="smallBold" themeColor="textSecondary" style={styles.eyebrow}>
+                {record.lottery === '3DL' ? '3D Lotto' : record.lottery}
+              </ThemedText>
+              {hasValue(status) ? (
+                <View
+                  style={[
+                    styles.statusPill,
+                    { borderColor: theme.border, backgroundColor: theme.background },
+                  ]}>
+                  <Text style={[styles.statusText, { color: theme.textSecondary }]}>{status}</Text>
+                </View>
+              ) : null}
+            </View>
 
             <LotteryCombination
               result={record.result}
               size={30}
               gap={Spacing.two}
             />
-            <Text style={[styles.combination, { color: theme.textSecondary }]}>
-              Winning combination {formatCombination(record.result)}
-            </Text>
+            <View style={styles.combinationCaptionRow}>
+              <Text style={[styles.combinationCaption, { color: theme.text }]}>
+                Winning combination {formatCombination(record.result)}
+              </Text>
+              <Text style={[styles.combinationDate, { color: theme.textSecondary }]}>
+                {record.drawDate}
+              </Text>
+            </View>
 
-            <View style={[styles.divider, { backgroundColor: theme.border }]} />
+            {hasAnyValue([
+              record.drawNumber,
+              record.drawDate,
+              record.drawTime,
+              record.slot,
+            ]) ? (
+              <DetailSection title="Draw" theme={theme}>
+                <DetailRow label="Draw number" value={record.drawNumber} theme={theme} />
+                <DetailRow label="Draw date" value={record.drawDate} theme={theme} />
+                <DetailRow label="Draw time" value={record.drawTime} theme={theme} />
+                <DetailRow label="Draw session" value={record.slot} theme={theme} />
+              </DetailSection>
+            ) : null}
 
-            <DetailRow label="Draw number" value={record.drawNumber} theme={theme} />
-            <DetailRow label="Draw date" value={record.drawDate} theme={theme} />
-            <DetailRow label="Draw time" value={record.drawTime} theme={theme} />
-            <DetailRow label="Draw session" value={record.slot} theme={theme} />
-            <DetailRow label="Jackpot" value={jackpot} theme={theme} />
-            <DetailRow label="Total winners" value={record.totalWinners} theme={theme} />
-            <DetailRow label="Winners status" value={record.winnersStatus} theme={theme} />
-            <DetailRow label="Status" value={status} theme={theme} />
-            <DetailRow
-              label="Provisional"
-              value={
-                record.provisional === null
-                  ? null
-                  : record.provisional
-                    ? 'Yes'
-                    : 'No'
-              }
-              theme={theme}
-            />
-            <DetailRow label="Last verified" value={record.lastVerifiedAt} theme={theme} />
-            <DetailRow
-              label="Last capture"
-              value={record.lastSuccessfulCaptureAt}
-              theme={theme}
-            />
-            <DetailRow label="Collected" value={record.collectedAt} theme={theme} />
-            <DetailRow label="Source" value={sources} theme={theme} />
+            {hasAnyValue([jackpot, record.totalWinners, record.winnersStatus]) ? (
+              <DetailSection title="Outcome" theme={theme}>
+                <DetailRow label="Jackpot" value={jackpot} theme={theme} />
+                <DetailRow label="Total winners" value={record.totalWinners} theme={theme} />
+                <DetailRow label="Winners status" value={record.winnersStatus} theme={theme} />
+              </DetailSection>
+            ) : null}
 
-            {record.conflict && (
-              <View
-                style={[
-                  styles.conflictBox,
-                  { borderColor: theme.destructive, backgroundColor: theme.background },
-                ]}>
-                <Text style={[styles.conflictTitle, { color: theme.destructive }]}>
-                  Sources disagree on this draw
-                </Text>
-                <Text style={[styles.conflictText, { color: theme.text }]}>
-                  The combination shown is the first one saved. Other reported
-                  values are kept below and never overwrite it.
-                </Text>
-                {record.conflictSnapshots.map((snapshot, index) => (
-                  <Text
-                    key={index}
-                    selectable
-                    style={[styles.conflictSnapshot, { color: theme.textSecondary }]}>
-                    {snapshot.sources.join('+')}: {formatCombination(snapshot.result)}
-                    {snapshot.jackpot ? ` · ₱${snapshot.jackpot}` : ''}
-                  </Text>
-                ))}
-              </View>
-            )}
           </ScrollView>
 
           <View style={styles.actionGroup}>
@@ -220,8 +214,8 @@ export function ResultsDetailSheet({ visible, record, onClose }) {
               style={({ pressed }) => [
                 styles.collectionButton,
                 {
-                  borderColor: isSaved ? theme.primary : theme.border,
-                  backgroundColor: isSaved ? theme.background : theme.backgroundElement,
+                  borderColor: theme.primary,
+                  backgroundColor: isSaved ? theme.background : theme.primary,
                 },
                 pressed && !isActionDisabled && styles.pressed,
                 isActionDisabled && styles.disabled,
@@ -229,12 +223,12 @@ export function ResultsDetailSheet({ visible, record, onClose }) {
               <AppIcon
                 name={isSaved ? 'checkmark.circle' : 'collection'}
                 size="small"
-                tone={isSaved ? 'primary' : 'text'}
+                tone={isSaved ? 'primary' : 'primaryText'}
               />
               <Text
                 style={[
                   styles.collectionButtonText,
-                  { color: isSaved ? theme.primary : theme.text },
+                  { color: isSaved ? theme.primary : theme.primaryText },
                 ]}>
                 {actionLabel}
               </Text>
@@ -259,8 +253,10 @@ export function ResultsDetailSheet({ visible, record, onClose }) {
               { borderColor: theme.border },
               pressed && styles.pressed,
             ]}>
-            <AppIcon name="xmark" size="small" tone="text" />
+            <View style={styles.closeContent}>
+              <AppIcon name="xmark" size="small" tone="text" />
               <Text style={[styles.closeText, { color: theme.text }]}>Close</Text>
+            </View>
           </Pressable>
         </View>
       </Pressable>
@@ -277,26 +273,74 @@ const styles = StyleSheet.create({
   sheet: {
     borderTopLeftRadius: BorderRadius.lg,
     borderTopRightRadius: BorderRadius.lg,
-    paddingTop: Spacing.three,
+    paddingTop: Spacing.two,
     paddingHorizontal: Spacing.three,
+  },
+  dragHandle: {
+    alignSelf: 'center',
+    width: 40,
+    height: 4,
+    borderRadius: BorderRadius.sm,
+    marginBottom: Spacing.two,
   },
   sheetContent: {
     gap: Spacing.two,
     paddingBottom: Spacing.three,
   },
+  heroHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: Spacing.two,
+  },
   eyebrow: {
+    flexShrink: 1,
     fontSize: Typography.size.caption,
     lineHeight: Typography.lineHeight.caption,
     textTransform: 'uppercase',
     letterSpacing: 0.4,
   },
-  combination: {
+  statusPill: {
+    borderWidth: StyleSheet.hairlineWidth,
+    borderRadius: BorderRadius.sm,
+    paddingHorizontal: Spacing.one,
+    paddingVertical: Spacing.half,
+  },
+  statusText: {
+    fontSize: Typography.size.caption,
+    lineHeight: Typography.lineHeight.caption,
+  },
+  combinationCaptionRow: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    justifyContent: 'space-between',
+    gap: Spacing.two,
+  },
+  combinationCaption: {
+    flexShrink: 1,
     fontSize: Typography.size.body,
     lineHeight: Typography.lineHeight.body,
+    fontWeight: Typography.weight.semibold,
   },
-  divider: {
-    height: StyleSheet.hairlineWidth,
-    marginVertical: Spacing.one,
+  combinationDate: {
+    flexShrink: 1,
+    fontSize: Typography.size.caption,
+    lineHeight: Typography.lineHeight.caption,
+    textAlign: 'right',
+    fontVariant: ['tabular-nums'],
+  },
+  section: {
+    gap: Spacing.half,
+  },
+  sectionTitle: {
+    fontSize: Typography.size.caption,
+    lineHeight: Typography.lineHeight.caption,
+    textTransform: 'uppercase',
+    letterSpacing: 0.4,
+    fontWeight: Typography.weight.semibold,
+  },
+  sectionBody: {
+    gap: Spacing.one,
   },
   detailRow: {
     flexDirection: 'row',
@@ -313,26 +357,6 @@ const styles = StyleSheet.create({
     flexShrink: 1,
     textAlign: 'right',
     fontVariant: ['tabular-nums'],
-  },
-  conflictBox: {
-    borderWidth: StyleSheet.hairlineWidth,
-    borderRadius: BorderRadius.md,
-    padding: Spacing.two,
-    gap: Spacing.one,
-    marginTop: Spacing.one,
-  },
-  conflictTitle: {
-    fontSize: Typography.size.body,
-    lineHeight: Typography.lineHeight.body,
-    fontWeight: Typography.weight.bold,
-  },
-  conflictText: {
-    fontSize: Typography.size.body,
-    lineHeight: Typography.lineHeight.body,
-  },
-  conflictSnapshot: {
-    fontSize: Typography.size.caption,
-    lineHeight: Typography.lineHeight.caption,
   },
   actionGroup: {
     gap: Spacing.one,
@@ -361,10 +385,16 @@ const styles = StyleSheet.create({
   },
   closeButton: {
     minHeight: 48,
+    marginTop: Spacing.two,
     borderRadius: BorderRadius.md,
     borderWidth: StyleSheet.hairlineWidth,
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  closeContent: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.two,
   },
   closeText: {
     fontSize: Typography.size.bodyLarge,

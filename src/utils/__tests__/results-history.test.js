@@ -1,6 +1,7 @@
 import {
   DRAW_DISPLAY_STATES,
   DRAW_SESSIONS,
+  formatDateFilterLabel,
   formatDrawDate,
   formatMonthLabel,
   getDateWindow,
@@ -45,6 +46,13 @@ describe('results history helpers', () => {
     expect(formatDrawDate('2026-11-27', { compact: true })).toBe('Nov 27, 2026');
     expect(formatDrawDate('not-a-date')).toBe('not-a-date');
     expect(formatDrawDate(null)).toBe('');
+  });
+
+  it('formats date filter chips as short month and day', () => {
+    expect(formatDateFilterLabel('2026-11-28')).toBe('Nov. 28');
+    expect(formatDateFilterLabel('2026-01-05')).toBe('Jan. 5');
+    expect(formatDateFilterLabel('not-a-date')).toBe('not-a-date');
+    expect(formatDateFilterLabel(null)).toBe('');
   });
 
   it('calculates yesterday in Asia/Manila across the UTC midnight boundary', () => {
