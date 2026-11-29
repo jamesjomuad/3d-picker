@@ -16,7 +16,7 @@ import {
   saveCollectionEntry,
   setCollectionFavorite,
 } from '@/features/collection/database/collection-repository';
-import { __dbState, __resetSqliteMock } from '../../../../../test/expo-sqlite-mock';
+import { __database, __dbState, __resetSqliteMock } from '../../../../../test/expo-sqlite-mock';
 import { groupBasketEntries } from '@/utils/basket-grouping';
 
 const path = [{ row: 4, column: 3 }];
@@ -37,13 +37,16 @@ beforeEach(() => {
 });
 
 describe('collection repository', () => {
-  it('creates the shared schema at version 2 with Collection tables and indexes', async () => {
+  it('creates the shared schema at version 3 with Collection tables and indexes', async () => {
     await getCollectionSnapshot();
 
-    expect(__dbState.userVersion).toBe(2);
+    expect(__dbState.userVersion).toBe(3);
     expect(CREATE_COLLECTION_TABLE_SQL).toContain('CREATE TABLE IF NOT EXISTS collection_items');
     expect(COLLECTION_MIGRATION_STATEMENTS.join('\n')).toContain(
       'idx_collection_favorite_added_at'
+    );
+    expect(__database.execAsync.mock.calls.map(([statement]) => statement).join('\n')).toContain(
+      'ALTER TABLE collection_items ADD COLUMN source_json TEXT'
     );
   });
 
@@ -238,5 +241,89 @@ describe('collection repository', () => {
     } finally {
       jest.useRealTimers();
     }
+  });
+
+  it('persists Results source metadata with the winning digits', async () => {
+    const source = {
+      type: 'results',
+      drawDate: '2026-11-28',
+      drawTime: '21:00',
+      slot: '9PM',
+      gameCode: '3d_lotto_9pm',
+      gameName: '3D Lotto',
+    };
+    const saved = await saveCollectionEntry({
+      digits: '007',
+      path: [],
+      addedAt: '2026-11-29T01:15:00.000Z',
+      source,
+    });
+
+    expect(saved).toMatchObject({ digits: '007', path: [], source });
+
+    const { entries } = await getCollectionSnapshot();
+    expect(entries).toHaveLength(1);
+    expect(entries[0]).toMatchObject({
+      id: saved.id,
+      digits: '007',
+      addedAt: '2026-11-29T01:15:00.000Z',
+      source,
+    });
+    expect((await getCollectionSnapshot({ query: '007' })).entries).toHaveLength(1);
+  });
+
+  it('keeps the original Results source and timestamp on a duplicate attempt', async () => {
+    const originalSource = {
+      type: 'results',
+      drawDate: '2026-11-28',
+      slot: '9PM',
+      gameCode: '3d_lotto_9pm',
+    };
+    await saveCollectionEntry({
+      id: 'results-original',
+      digits: '042',
+      path: [],
+      addedAt: '2026-11-28T12:00:00.000Z',
+      source: originalSource,
+    });
+    await saveCollectionEntry({
+      digits: '042',
+      path: [],
+      addedAt: '2026-11-29T01:15:00.000Z',
+      source: {
+        type: 'results',
+        drawDate: '2026-11-29',
+        slot: '2PM',
+        gameCode: '3d_lotto_2pm',
+      },
+    });
+
+    const { entries } = await getCollectionSnapshot();
+    expect(entries).toHaveLength(1);
+    expect(entries[0]).toMatchObject({
+      id: 'results-original',
+      digits: '042',
+      addedAt: '2026-11-28T12:00:00.000Z',
+      source: originalSource,
+    });
+  });
+
+  it('keeps legacy entries without source metadata unchanged', async () => {
+    await saveCollectionEntry({
+      id: 'legacy-entry',
+      digits: '123',
+      path: [],
+      addedAt: '2026-01-01T00:00:00.000Z',
+    });
+
+    const { entries } = await getCollectionSnapshot();
+    expect(entries[0]).toEqual({
+      id: 'legacy-entry',
+      digits: '123',
+      path: [],
+      addedAt: '2026-01-01T00:00:00.000Z',
+      isFavorite: false,
+    });
+    expect(entries[0]).not.toHaveProperty('source');
   });
 });

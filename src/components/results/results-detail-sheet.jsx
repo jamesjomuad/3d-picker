@@ -7,16 +7,20 @@ import {
   View,
   useWindowDimensions,
 } from 'react-native';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import { LotteryCombination } from '@/components/results/lottery-combination';
 import { ThemedText } from '@/components/themed-text';
 import { BorderRadius, Spacing, Typography } from '@/constants/theme';
+import { getCollectionEntryByDigits } from '@/features/collection/database/collection-repository';
 import { useTheme } from '@/hooks/use-theme';
 import { AppIcon } from '@/components/ui/app-icon';
+import { useBasketStore } from '@/store/basketStore';
 import {
   formatCombination,
   getRecordStatus,
 } from '@/services/lottery-normalize';
+import { buildResultsCollectionEntry } from '@/utils/results-collection';
 
 const SOURCE_LABELS = {
   latest: 'Latest results endpoint',
@@ -46,9 +50,68 @@ function DetailRow({ label, value, theme }) {
 export function ResultsDetailSheet({ visible, record, onClose }) {
   const theme = useTheme();
   const { height } = useWindowDimensions();
+  const addToCollection = useBasketStore((state) => state.add);
+  const [savedEntry, setSavedEntry] = useState(null);
+  const [isSaving, setIsSaving] = useState(false);
+  const [feedback, setFeedback] = useState(null);
+  const savingRef = useRef(false);
+
+  const candidate = useMemo(() => buildResultsCollectionEntry(record), [record]);
+  const digits = candidate?.digits ?? '';
+
+  useEffect(() => {
+    if (!visible || !digits) {
+      setSavedEntry(null);
+      setFeedback(null);
+      return undefined;
+    }
+
+    let active = true;
+    setFeedback(null);
+    getCollectionEntryByDigits(digits)
+      .then((entry) => {
+        if (active) setSavedEntry(entry ?? null);
+      })
+      .catch(() => {
+        if (active) setSavedEntry(null);
+      });
+    return () => {
+      active = false;
+    };
+  }, [visible, digits]);
+
+  const handleAddToCollection = useCallback(async () => {
+    if (savingRef.current || !candidate || savedEntry) return;
+    savingRef.current = true;
+    setIsSaving(true);
+    setFeedback(null);
+    try {
+      const result = await addToCollection(candidate);
+      if (result?.status === 'added' || result?.status === 'duplicate') {
+        setSavedEntry(result.entry ?? (await getCollectionEntryByDigits(candidate.digits)));
+        setFeedback({
+          message: result.status === 'duplicate'
+            ? 'Already in Collection'
+            : 'Added to Collection',
+          isError: false,
+        });
+        return;
+      }
+      setFeedback({
+        message: 'Could not add to Collection. Try again.',
+        isError: true,
+      });
+    } finally {
+      savingRef.current = false;
+      setIsSaving(false);
+    }
+  }, [addToCollection, candidate, savedEntry]);
 
   if (!record) return null;
 
+  const isSaved = Boolean(savedEntry);
+  const isActionDisabled = isSaved || isSaving;
+  const actionLabel = isSaved ? 'In Collection' : isSaving ? 'Adding…' : 'Add to Collection';
   const status = getRecordStatus(record);
   const sources = record.sources
     .map((source) => SOURCE_LABELS[source] ?? source)
@@ -147,6 +210,47 @@ export function ResultsDetailSheet({ visible, record, onClose }) {
             )}
           </ScrollView>
 
+          <View style={styles.actionGroup}>
+            <Pressable
+              onPress={handleAddToCollection}
+              disabled={isActionDisabled}
+              accessibilityRole="button"
+              accessibilityLabel={actionLabel}
+              accessibilityState={{ disabled: isActionDisabled }}
+              style={({ pressed }) => [
+                styles.collectionButton,
+                {
+                  borderColor: isSaved ? theme.primary : theme.border,
+                  backgroundColor: isSaved ? theme.background : theme.backgroundElement,
+                },
+                pressed && !isActionDisabled && styles.pressed,
+                isActionDisabled && styles.disabled,
+              ]}>
+              <AppIcon
+                name={isSaved ? 'checkmark.circle' : 'collection'}
+                size="small"
+                tone={isSaved ? 'primary' : 'text'}
+              />
+              <Text
+                style={[
+                  styles.collectionButtonText,
+                  { color: isSaved ? theme.primary : theme.text },
+                ]}>
+                {actionLabel}
+              </Text>
+            </Pressable>
+            {feedback && (
+              <Text
+                accessibilityRole="status"
+                style={[
+                  styles.feedbackText,
+                  { color: feedback.isError ? theme.destructive : theme.textSecondary },
+                ]}>
+                {feedback.message}
+              </Text>
+            )}
+          </View>
+
           <Pressable
             onPress={onClose}
             accessibilityRole="button"
@@ -229,6 +333,31 @@ const styles = StyleSheet.create({
   conflictSnapshot: {
     fontSize: Typography.size.caption,
     lineHeight: Typography.lineHeight.caption,
+  },
+  actionGroup: {
+    gap: Spacing.one,
+    marginTop: Spacing.one,
+  },
+  collectionButton: {
+    minHeight: 48,
+    borderRadius: BorderRadius.md,
+    borderWidth: StyleSheet.hairlineWidth,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: Spacing.two,
+  },
+  collectionButtonText: {
+    fontSize: Typography.size.bodyLarge,
+    fontWeight: Typography.weight.semibold,
+  },
+  feedbackText: {
+    fontSize: Typography.size.caption,
+    lineHeight: Typography.lineHeight.caption,
+    textAlign: 'center',
+  },
+  disabled: {
+    opacity: 0.6,
   },
   closeButton: {
     minHeight: 48,

@@ -14,7 +14,14 @@ import {
   COLLECTION_TABLE_NAME,
 } from './collection-schema';
 
-const SELECT_COLUMNS = 'id, combination, coordinates, added_at, is_favorite';
+const SELECT_COLUMNS = 'id, combination, coordinates, added_at, is_favorite, source_json';
+const SOURCE_KEYS = Object.freeze([
+  'drawDate',
+  'drawTime',
+  'slot',
+  'gameCode',
+  'gameName',
+]);
 let legacyMigrationPromise = null;
 
 export function resetCollectionMigrationForTests() {
@@ -49,6 +56,32 @@ function buildSearchText(digits, path) {
   return `${digits.toLowerCase()}${coordinates}`;
 }
 
+function normalizeCollectionSource(source) {
+  if (!source || typeof source !== 'object' || source.type !== 'results') return null;
+  const normalized = { type: 'results' };
+  for (const key of SOURCE_KEYS) {
+    const value = source[key];
+    if (typeof value === 'string' && value.trim().length > 0) {
+      normalized[key] = value.trim();
+    }
+  }
+  return normalized;
+}
+
+function serializeCollectionSource(source) {
+  const normalized = normalizeCollectionSource(source);
+  return normalized ? JSON.stringify(normalized) : null;
+}
+
+function parseCollectionSource(value) {
+  if (typeof value !== 'string' || value.length === 0) return null;
+  try {
+    return normalizeCollectionSource(JSON.parse(value));
+  } catch (_error) {
+    return null;
+  }
+}
+
 function stableHash(value) {
   let hash = 2166136261;
   for (let index = 0; index < value.length; index += 1) {
@@ -77,12 +110,14 @@ export function normalizeCollectionEntry(entry) {
       ? entry.id
       : createCollectionId({ digits: entry.digits, path, addedAt });
 
+  const source = normalizeCollectionSource(entry.source);
   return {
     id,
     digits: entry.digits,
     path,
     addedAt,
     isFavorite: entry.isFavorite === true || entry.isFavorite === 1,
+    ...(source ? { source } : {}),
   };
 }
 
@@ -94,6 +129,7 @@ function rowToEntry(row) {
     path = [];
   }
   if (!normalizePath(path)) path = [];
+  const source = parseCollectionSource(row.source_json);
 
   return {
     id: row.id,
@@ -103,6 +139,7 @@ function rowToEntry(row) {
       ? row.added_at
       : undefined,
     isFavorite: Number(row.is_favorite) === 1,
+    ...(source ? { source } : {}),
   };
 }
 
@@ -126,8 +163,8 @@ async function setMetadata(db, key, value) {
 async function insertEntry(db, entry, now = new Date().toISOString()) {
   await db.runAsync(
     `INSERT INTO ${COLLECTION_TABLE_NAME}
-      (id, combination, coordinates, search_text, added_at, is_favorite, created_at, updated_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+      (id, combination, coordinates, search_text, added_at, is_favorite, created_at, updated_at, source_json)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
      ON CONFLICT(combination) DO NOTHING`,
     [
       entry.id,
@@ -138,6 +175,7 @@ async function insertEntry(db, entry, now = new Date().toISOString()) {
       entry.isFavorite ? 1 : 0,
       now,
       now,
+      serializeCollectionSource(entry.source),
     ]
   );
 

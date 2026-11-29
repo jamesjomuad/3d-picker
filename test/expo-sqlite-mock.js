@@ -29,6 +29,7 @@ const COLLECTION_COLUMNS = [
   'is_favorite',
   'created_at',
   'updated_at',
+  'source_json',
 ];
 
 const state = {
@@ -213,6 +214,7 @@ function applyImplementations() {
         coordinates: row.coordinates,
         added_at: row.added_at,
         is_favorite: row.is_favorite,
+        source_json: row.source_json,
       }));
     }
 

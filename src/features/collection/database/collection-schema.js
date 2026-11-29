@@ -42,3 +42,11 @@ export const COLLECTION_MIGRATION_STATEMENTS = Object.freeze([
   CREATE_COLLECTION_METADATA_TABLE_SQL,
   ...CREATE_COLLECTION_INDEXES_SQL,
 ]);
+
+/** Optional source metadata, added without rewriting existing Collection rows. */
+export const ADD_COLLECTION_SOURCE_SQL =
+  'ALTER TABLE collection_items ADD COLUMN source_json TEXT;';
+
+export const COLLECTION_SOURCE_MIGRATION_STATEMENTS = Object.freeze([
+  ADD_COLLECTION_SOURCE_SQL,
+]);

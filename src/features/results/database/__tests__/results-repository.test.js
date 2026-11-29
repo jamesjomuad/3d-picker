@@ -91,21 +91,22 @@ describe('results database initialization', () => {
     expect(sql).toContain('idx_results_game_code');
     expect(sql).toContain('idx_results_slot');
     expect(sql).toContain('CREATE UNIQUE INDEX IF NOT EXISTS idx_results_source_id');
-    expect(__dbState.userVersion).toBe(2);
+    expect(__dbState.userVersion).toBe(3);
     expect(sql).toContain('CREATE TABLE IF NOT EXISTS collection_items');
     expect(sql).toContain('idx_collection_favorite_added_at');
+    expect(sql).toContain('ALTER TABLE collection_items ADD COLUMN source_json TEXT');
 
     await getResultsDatabase();
     expect(__dbState.openedNames).toHaveLength(1);
   });
 
   it('does not downgrade a newer schema', async () => {
-    __dbState.userVersion = 3;
+    __dbState.userVersion = 4;
     await getResultsDatabase();
 
     const sql = __database.execAsync.mock.calls.map(([statement]) => statement).join('\n');
     expect(sql).not.toContain('CREATE TABLE IF NOT EXISTS lotto_results');
-    expect(__dbState.userVersion).toBe(3);
+    expect(__dbState.userVersion).toBe(4);
   });
 });
 
