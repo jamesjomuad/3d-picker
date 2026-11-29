@@ -34,7 +34,7 @@ export default function AppTabs() {
 
       <NativeTabs.Trigger name="results">
         <NativeTabs.Trigger.Label>Results</NativeTabs.Trigger.Label>
-        <NativeTabs.Trigger.Icon sf="chart.bar.fill" md="insert_chart" />
+        <NativeTabs.Trigger.Icon sf="doc.text.fill" md="description" />
       </NativeTabs.Trigger>
 
       <NativeTabs.Trigger name="boards">

@@ -235,7 +235,7 @@ export function ResultsDetailSheet({ visible, record, onClose }) {
             </Pressable>
             {feedback && (
               <Text
-                accessibilityRole="status"
+                accessibilityLiveRegion="polite"
                 style={[
                   styles.feedbackText,
                   { color: feedback.isError ? theme.destructive : theme.textSecondary },
