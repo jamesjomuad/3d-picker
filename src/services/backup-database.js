@@ -125,6 +125,21 @@ export async function restoreDatabaseSnapshot(snapshot) {
   });
 }
 
+/**
+ * Empties every backed-up table in the shared database.
+ * Used by Clear Data, alongside the AsyncStorage wipe, so cached Results and
+ * Collection rows cannot survive a reset.
+ * @returns {Promise<void>}
+ */
+export async function clearLocalDatabase() {
+  const db = await getResultsDatabase();
+  await db.withTransactionAsync(async () => {
+    for (const key of TABLE_ORDER) {
+      await db.runAsync(`DELETE FROM ${BACKUP_TABLES[key].table}`);
+    }
+  });
+}
+
 function emptyTableSummary() {
   return { added: 0, skipped: 0, conflicts: 0, updated: 0, errors: 0 };
 }

@@ -452,6 +452,18 @@ export async function restoreBackup(backup) {
     }
     throw error;
   }
+
+  return { state: await readPostImportState() };
+}
+
+/**
+ * Reads the documents actually saved by an import. Store refreshes must use
+ * these values, not the incoming backup, because merge changes library data
+ * and deliberately keeps local settings.
+ */
+async function readPostImportState() {
+  const [library, settings] = await Promise.all([loadLibrary(), loadSettings()]);
+  return { library, settings };
 }
 
 function emptyMergeSummary() {
@@ -519,7 +531,10 @@ export async function mergeBackup(backup) {
     await saveLibrary(mergedLibrary.library);
     summary.library = mergedLibrary.stats;
     summary.settings.skipped = backup.data.settings ? 1 : 0;
-    return summary;
+    return {
+      ...summary,
+      state: await readPostImportState(),
+    };
   } catch (error) {
     try {
       await restoreDatabaseSnapshot(previousDatabase);

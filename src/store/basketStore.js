@@ -194,6 +194,21 @@ export const useBasketStore = create((set, get) => {
       }
     },
 
+    /**
+     * Resets the visible Collection view after the shared database was wiped.
+     * Does not touch SQLite; Clear Data clears every table in one transaction.
+     */
+    reset: () => {
+      set({
+        entries: [],
+        filter: 'all',
+        query: '',
+        totalCount: 0,
+        favoriteCount: 0,
+        isLoaded: true,
+      });
+    },
+
     /** Empty Collection. Migration flag stays set so legacy data never returns. */
     clear: async () => {
       try {

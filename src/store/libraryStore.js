@@ -9,7 +9,51 @@ import { resizeGrid as resizeGridData } from '@/utils/board-resize';
  * Board library store
  * Manages the collection of Angle Boards, active board, and persistence
  */
-export const useLibraryStore = create((set, get) => ({
+export const useLibraryStore = create((set, get) => {
+  let writeQueue = Promise.resolve();
+  let pendingWrites = 0;
+
+  function librarySnapshot(state = get()) {
+    return {
+      version: 1,
+      activeBoardId: state.activeBoardId,
+      boards: state.boards,
+    };
+  }
+
+  function saveErrorMessage(error) {
+    return typeof error?.message === 'string' && error.message.trim()
+      ? error.message
+      : 'Failed to save board library';
+  }
+
+  /**
+   * Serializes library writes so a late, slower save cannot overwrite a newer
+   * snapshot. Returns the raw task; callers that need the result await it.
+   */
+  function enqueueLibraryWrite(library) {
+    pendingWrites += 1;
+    set({ isSaving: true });
+
+    const task = writeQueue.then(() => saveLibrary(library));
+    const handled = task
+      .then(() => set({ saveError: null }))
+      .catch((error) => {
+        console.error('Failed to save board library:', error);
+        set({ saveError: saveErrorMessage(error) });
+        throw error;
+      })
+      .finally(() => {
+        pendingWrites -= 1;
+        if (pendingWrites === 0) set({ isSaving: false });
+      });
+
+    // Keep the queue alive after a failure so later snapshots still persist.
+    writeQueue = handled.catch(() => {});
+    return task;
+  }
+
+  return {
   /** @type {Object[]} All boards in the library */
   boards: [],
 
@@ -384,4 +428,5 @@ export const useLibraryStore = create((set, get) => ({
     set({ boards: newBoards });
     return { success: true, board: updatedBoard };
   },
-}));
+  };
+});

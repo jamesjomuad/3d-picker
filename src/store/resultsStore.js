@@ -174,6 +174,36 @@ export const useResultsStore = create((set, get) => ({
   },
 
   /**
+   * Returns Results to an empty, fully reset state after local data is wiped.
+   * Cancels in-flight work and clears every module-level request guard.
+   */
+  reset: () => {
+    cancelResultsRequests();
+    seenCursors.clear();
+    set({
+      records: [],
+      drawDates: [],
+      drawMonths: [],
+      dateFilter: FILTER_ALL,
+      monthFilter: FILTER_ALL,
+      searchQuery: '',
+      isLoaded: true,
+      isRefreshing: false,
+      isLoadingMore: false,
+      hasMore: false,
+      nextCursor: null,
+      gameCodes: [],
+      historyCursors: {},
+      displayLimit: RESULTS_PAGE_SIZE,
+      lastSyncAt: null,
+      totalCount: 0,
+      error: null,
+      olderError: null,
+      emptyOlderPage: false,
+    });
+  },
+
+  /**
    * Switches the date filter using a targeted SQLite query.
    * @param {string} nextFilter
    * @returns {Promise<void>}
@@ -209,9 +239,8 @@ export const useResultsStore = create((set, get) => ({
    */
   setMonthFilter: async (nextFilter) => {
     const candidate = typeof nextFilter === 'string' ? nextFilter : FILTER_ALL;
-    const monthFilter = candidate === FILTER_ALL || getMonthBounds(candidate)
-      ? candidate
-      : FILTER_ALL;
+    const isValidMonth = candidate === FILTER_ALL || Boolean(getMonthBounds(candidate));
+    const monthFilter = isValidMonth ? candidate : FILTER_ALL;
     const generation = nextFilterGeneration();
     const isCurrent = () => generation === filterGeneration;
     set({
@@ -221,6 +250,10 @@ export const useResultsStore = create((set, get) => ({
       olderError: null,
       emptyOlderPage: false,
     });
+
+    // An invalid month is a reset, not a new query. Stale records stay visible
+    // until the caller explicitly reloads or applies another valid filter.
+    if (!isValidMonth) return;
 
     try {
       const snapshot = await getResultsSnapshot(resultFilters(get(), {
