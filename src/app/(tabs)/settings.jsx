@@ -23,7 +23,7 @@ import {
   restoreBackup,
   serializeBackup,
 } from '@/services/backup';
-import { pickBackupText, shareBackupFile } from '@/services/backup-file';
+import { pickBackupText, saveBackupFile } from '@/services/backup-file';
 import { checkForUpdate } from '@/utils/update-check';
 import { useBasketStore } from '@/store/basketStore';
 import { useLibraryStore } from '@/store/libraryStore';
@@ -102,16 +102,17 @@ export default function SettingsScreen() {
     }
   }
 
-  /** Writes every supported data category to a file and opens Share. */
+  /** Opens Android's folder picker, then writes every supported data category. */
   const handleExportBackup = async () => {
     if (exportingBackup || importingBackup) return;
     setExportingBackup(true);
     try {
       const backup = await createBackup();
-      await shareBackupFile(serializeBackup(backup));
+      const savedName = await saveBackupFile(serializeBackup(backup));
+      if (!savedName) return;
       Alert.alert(
-        'Backup ready',
-        'Boards, saved picks, results and settings are in a JSON file. Save or share it from the sheet.'
+        'Backup saved',
+        `Saved ${savedName} to the folder you chose.`
       );
     } catch (error) {
       console.warn('Backup export failed:', error);

@@ -349,16 +349,6 @@ export function parseBackup(text) {
             version: BACKUP_DATABASE_VERSION,
             schemaVersion: RESULTS_SCHEMA_VERSION,
             tables: {
-              lotto_results: normalizeTable({
-                table: BACKUP_TABLES.lotto_results.table,
-                columns: BACKUP_TABLES.lotto_results.columns,
-                rows: [],
-              }),
-              results_sync_metadata: normalizeTable({
-                table: BACKUP_TABLES.results_sync_metadata.table,
-                columns: BACKUP_TABLES.results_sync_metadata.columns,
-                rows: [],
-              }),
               collection_items: collectionTableFromEntries(
                 parsed.data.basket.entries.map(normalizeEntry)
               ),

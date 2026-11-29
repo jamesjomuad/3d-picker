@@ -1,15 +1,14 @@
 /**
  * Backup file helpers
  *
- * Thin wrappers around Expo's document picker, filesystem and share sheet.
- * Backups never leave the device automatically: export writes a JSON file to
- * the app's documents directory and opens the native share sheet; import only
- * reads a file the user chooses.
+ * Thin wrappers around Expo's file system APIs. Backups never leave the device
+ * automatically: export opens Android's system folder picker and writes the
+ * JSON file there. Import opens Android's system file picker and reads only a
+ * file the user chooses.
  */
 
-import * as DocumentPicker from 'expo-document-picker';
-import { File, Paths } from 'expo-file-system';
-import * as Sharing from 'expo-sharing';
+import { Directory, File } from 'expo-file-system';
+import { readAsStringAsync } from 'expo-file-system/legacy';
 
 /**
  * Builds a stable, sortable file name from the current time.
@@ -30,64 +29,78 @@ function backupFileName(date) {
   return `3d-picker-backup-${stamp}.json`;
 }
 
+function isPickerCancellation(error) {
+  if (!error) return false;
+  if (error.code === 'ERR_PICKER_CANCELLED') return true;
+  return /picker.*cancel/i.test(error.message ?? '');
+}
+
 /**
- * Writes backup JSON and opens the native share sheet for it.
- * @param {string} json
- * @returns {Promise<string>} Created file name
+ * Reads a File with the modern API first, then falls back to the legacy FileSystem
+ * reader. Android document providers can return URIs that one path rejects but
+ * the other accepts.
+ * @param {File} file
+ * @returns {Promise<string>}
  */
-export async function shareBackupFile(json) {
-  if (!(await Sharing.isAvailableAsync())) {
-    throw new Error('Sharing is not available on this device.');
+async function readBackupText(file) {
+  let syncError;
+  try {
+    return file.textSync();
+  } catch (error) {
+    syncError = error;
   }
 
-  const file = new File(Paths.document, backupFileName(new Date()));
-  file.create({ overwrite: true });
+  try {
+    return await readAsStringAsync(file.uri);
+  } catch {
+    throw syncError;
+  }
+}
+
+/**
+ * Opens Android's system folder picker and writes backup JSON to the chosen
+ * location. Uses Expo's bundled filesystem module, so no custom native module
+ * or development build is required.
+ * @param {string} json
+ * @returns {Promise<string|null>} Saved file name, or null when cancelled
+ */
+export async function saveBackupFile(json) {
+  const name = backupFileName(new Date());
+  let directory;
+
+  try {
+    directory = await Directory.pickDirectoryAsync();
+  } catch (error) {
+    if (isPickerCancellation(error)) return null;
+    throw error;
+  }
+
+  const file = directory.createFile(name, 'application/json');
   await file.write(json);
-
-  await Sharing.shareAsync(file.uri, {
-    mimeType: 'application/json',
-    dialogTitle: 'Share 3D Picker backup',
-  });
-
-  return file.name;
+  return file.name ?? name;
 }
 
 /**
  * Reads text from a user-selected backup file.
- *
- * Uses synchronous modern FileSystem read. Async File.text() can reject on
- * Android with `Call to function 'FileSystemFile.text' has been rejected`
- * when the native shared object is released before argument conversion.
- *
  * @returns {Promise<string|null>} File text, or null when the user cancels
  */
 export async function pickBackupText() {
-  const result = await DocumentPicker.getDocumentAsync({
-    type: '*/*',
-    copyToCacheDirectory: true,
-  });
+  const result = await File.pickFileAsync({ mimeTypes: '*/*' });
 
-  if (result.canceled || !result.assets?.length) return null;
+  if (result.canceled || !result.result) return null;
 
-  const asset = result.assets[0];
-  if (!asset.uri) {
-    console.warn('Backup picker returned an asset without a URI:', asset);
-    throw new Error('The selected file has no location. Try selecting it again.');
-  }
-
+  const file = result.result;
   let text;
   try {
-    const file = new File(asset.uri);
     if (!file.exists) {
       throw new Error('The selected file is no longer available.');
     }
 
-    text = file.textSync();
+    text = await readBackupText(file);
   } catch (error) {
     console.warn('Backup file read failed:', {
-      name: asset.name,
-      uri: asset.uri,
-      mimeType: asset.mimeType,
+      name: file.name,
+      uri: file.uri,
       error,
     });
     throw new Error(

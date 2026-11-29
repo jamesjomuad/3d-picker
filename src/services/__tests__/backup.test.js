@@ -254,7 +254,8 @@ describe('backup service', () => {
     expect(result.valid).toBe(true);
     expect(result.backup.sourceVersion).toBe(1);
     expect(result.backup.data.settings).toBeNull();
-    expect(result.backup.data.database.tables.lotto_results.rows).toEqual([]);
+    expect(result.backup.data.database.tables.lotto_results).toBeUndefined();
+    expect(result.backup.data.database.tables.results_sync_metadata).toBeUndefined();
     expect(result.backup.data.database.tables.collection_items.rows[0][1]).toBe('007');
     expect(result.backup.warnings).toContain(
       'Older backup: Results and settings were not included and stay unchanged.'
@@ -319,6 +320,37 @@ describe('backup service', () => {
     expect(await AsyncStorage.getItem('***')).toBe(
       JSON.stringify({ version: 1, themeMode: 'dark' })
     );
+  });
+
+  it('restores a v1 backup without clearing local results or settings', async () => {
+    await saveLibrary({ version: 1, activeBoardId: 'old-board', boards: [] });
+    await saveSettings({ version: 1, themeMode: 'light' });
+    seedResult(resultRow({ id: 'old-result', source_id: 'old-source', numbers: '999' }));
+    __dbState.metadata.set('history_cursors', 'cursor-1');
+    __dbState.collectionRows.set('old-pick', {
+      id: 'old-pick',
+      combination: '999',
+      is_favorite: 0,
+    });
+
+    const legacy = {
+      format: BACKUP_FORMAT,
+      version: 1,
+      exportedAt: '2026-01-01T00:00:00.000Z',
+      data: {
+        library: LIBRARY,
+        basket: { version: 1, entries: [ENTRY] },
+      },
+    };
+    await restoreBackup(parseDocument(legacy));
+
+    expect(await boardStorage.loadLibrary()).toEqual(LIBRARY);
+    expect([...__dbState.rows.values()][0].numbers).toBe('999');
+    expect(__dbState.metadata.get('history_cursors')).toBe('cursor-1');
+    expect(await AsyncStorage.getItem('***')).toBe(
+      JSON.stringify({ version: 1, themeMode: 'light' })
+    );
+    expect([...__dbState.collectionRows.values()][0].combination).toBe('007');
   });
 
   it('rolls back a failed restore before returning an error', async () => {
