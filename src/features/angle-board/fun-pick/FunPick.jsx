@@ -1,7 +1,7 @@
 import * as Clipboard from 'expo-clipboard';
 import { router } from 'expo-router';
 import { useCallback, useEffect, useMemo, useRef, useState, memo } from 'react';
-import { Pressable, ScrollView, StyleSheet, TextInput, View } from 'react-native';
+import { Platform, Pressable, ScrollView, StyleSheet, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { ThemedText } from '@/components/themed-text';
@@ -315,7 +315,9 @@ export function FunPickScreen() {
                 onChangeText={setSearch}
                 placeholder="e.g. 12,4"
                 placeholderTextColor={theme.textSecondary}
-                keyboardType="default"
+                // iOS has a digits-and-punctuation pad with a comma key. Android
+                // gets a numeric pad for the same comma-separated query format.
+                keyboardType={Platform.OS === 'ios' ? 'numbers-and-punctuation' : 'numeric'}
                 returnKeyType="search"
                 maxLength={60}
                 autoCapitalize="none"
