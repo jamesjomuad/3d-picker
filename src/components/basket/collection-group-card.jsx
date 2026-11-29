@@ -17,6 +17,7 @@ import { useTheme } from '@/hooks/use-theme';
  * @param {Object} props
  * @param {{key: string, title: string, count: number, data: Array}} props.section
  * @param {number} [props.width] - centred column width
+ * @param {boolean} [props.isFirst=false] - first visible group in the list
  * @param {string|null} props.selectedId - open detail sheet target
  * @param {(id: string) => void} props.onSelect
  * @param {(id: string) => void} [props.onRequestRemove]
@@ -25,6 +26,7 @@ import { useTheme } from '@/hooks/use-theme';
 export const CollectionGroupCard = memo(function CollectionGroupCard({
   section,
   width,
+  isFirst = false,
   selectedId,
   onSelect,
   onRequestRemove,
@@ -34,7 +36,7 @@ export const CollectionGroupCard = memo(function CollectionGroupCard({
   const rowWidth = width == null ? undefined : Math.max(0, width - 2);
 
   return (
-    <View style={[styles.group, { width }]}>
+    <View style={[styles.group, isFirst && styles.firstGroup, { width }]}>
       <CollectionSectionHeader title={section.title} count={section.count} width={width} />
       <View
         style={[
@@ -64,9 +66,13 @@ const styles = StyleSheet.create({
     alignSelf: 'center',
     marginBottom: Spacing.three,
   },
+  firstGroup: {
+    marginTop: 5,
+  },
   card: {
-    borderWidth: StyleSheet.hairlineWidth,
+    borderWidth: 1,
     borderRadius: BorderRadius.md,
+    overflow: 'hidden',
     paddingVertical: Spacing.half,
   },
 });

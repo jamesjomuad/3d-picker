@@ -382,6 +382,7 @@ export default function CollectionScreen() {
       <CollectionGroupCard
         section={item}
         width={contentWidth}
+        isFirst={item.index === 0}
         selectedId={selectedId}
         onSelect={handleSelect}
         onRequestRemove={handleRequestRemove}
@@ -396,7 +397,10 @@ export default function CollectionScreen() {
     paddingLeft: contentPadding.paddingLeft,
     paddingRight: contentPadding.paddingRight,
   };
-  const listPadding = { paddingBottom: contentPadding.paddingBottom };
+  const listPadding = {
+    paddingTop: 2,
+    paddingBottom: contentPadding.paddingBottom,
+  };
 
   const header = (
     <View

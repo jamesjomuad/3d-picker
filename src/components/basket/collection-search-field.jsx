@@ -11,8 +11,8 @@ import { useTheme } from '@/hooks/use-theme';
  * The screen owns the query and filters in memory on every keystroke. This
  * field stays in the fixed header so it remains reachable while the grouped
  * list scrolls, and its clear button is a full-size sibling tap target.
- * Digits and cell references share one default keyboard; neither needs a
- * numeric-only pad that would hide the letters used by coordinates.
+ * The numeric keyboard keeps digit entry fast; cell references remain searchable
+ * via paste or a hardware keyboard.
  *
  * @param {Object} props
  * @param {string} props.value
@@ -45,6 +45,7 @@ export function CollectionSearchField({ value, onChangeText, onClear, style }) {
           accessibilityLabel="Search saved combinations"
           accessibilityHint="Type digits or cell references such as A1"
           returnKeyType="search"
+          keyboardType="numeric"
           maxLength={80}
           autoCapitalize="none"
           autoCorrect={false}
