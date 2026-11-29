@@ -125,6 +125,7 @@ export default function PickerScreen() {
   }, [query]);
 
   const combinations = useMemo(() => parseCombinationList(query), [query]);
+  const draftCombinations = useMemo(() => parseCombinationList(draft), [draft]);
   const isValidQuery = query === '' || combinations !== null;
 
   // Each combination is searched independently; its paths stay grouped under
@@ -197,7 +198,7 @@ export default function PickerScreen() {
   // Feedback while typing: the engine ignores anything that is not digits,
   // commas or spaces, so say so instead of quietly showing "no matches".
   const searchError =
-    draft !== '' && parseCombinationList(draft) === null
+    draft !== '' && draftCombinations === null
       ? 'Digits (0-9), separated by commas or spaces'
       : undefined;
 

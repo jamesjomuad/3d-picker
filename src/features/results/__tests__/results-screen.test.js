@@ -1,6 +1,6 @@
 import React from 'react';
 import { act, create } from 'react-test-renderer';
-import { AppState, FlatList, Text } from 'react-native';
+import { AppState, FlatList, Text, TextInput } from 'react-native';
 
 import ResultsScreen from '@/app/(tabs)/results';
 
@@ -144,6 +144,7 @@ function makeState(overrides = {}) {
     emptyOlderPage: false,
     load: jest.fn(),
     setDateFilter: jest.fn(),
+    setSearchQuery: jest.fn(),
     clearFilters: jest.fn(),
     refresh: jest.fn(),
     loadOlder: jest.fn(),
@@ -395,5 +396,25 @@ describe('Results screen SQLite integration', () => {
     act(() => listener('background'));
 
     expect(mockCancelResultsRequests).toHaveBeenCalledTimes(1);
+  });
+
+  it('debounces search input before querying SQLite', () => {
+    jest.useFakeTimers();
+    try {
+      const root = renderScreen();
+      const input = root.root.findByType(TextInput);
+
+      act(() => input.props.onChangeText('037'));
+      expect(mockState.setSearchQuery).not.toHaveBeenCalled();
+
+      act(() => {
+        jest.advanceTimersByTime(250);
+      });
+
+      expect(mockState.setSearchQuery).toHaveBeenCalledTimes(1);
+      expect(mockState.setSearchQuery).toHaveBeenCalledWith('037');
+    } finally {
+      jest.useRealTimers();
+    }
   });
 });

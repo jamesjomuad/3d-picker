@@ -170,6 +170,11 @@ describe('results repository', () => {
     const exactWins = await getResultsPage({ date: '2026-10-31', month: '2026-11' });
     expect(exactWins.map((item) => item.drawDate)).toEqual(['2026-10-31']);
     expect(await getDrawMonths()).toEqual(['2026-12', '2026-11', '2026-10']);
+    expect(
+      __database.getAllAsync.mock.calls.some(([, params]) =>
+        Array.isArray(params) && params.includes(Number.MAX_SAFE_INTEGER)
+      )
+    ).toBe(false);
   });
 
   it('uses sourceId as stable identity and preserves history missing from latest', async () => {

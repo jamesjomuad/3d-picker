@@ -8,6 +8,7 @@ import {
   exceedsTapTolerance,
   getGestureOutcome,
   isDoubleTap,
+  isSameDragState,
 } from '../hooks/use-angle-board-gestures';
 import { SelectedCellsCard } from '../selected-cells-card';
 
@@ -297,6 +298,15 @@ describe('double-tap activation', () => {
   it('treats small movement as a tap and larger movement as a scroll', () => {
     expect(exceedsTapTolerance({ x: 40, y: 60 }, { x: 45, y: 60 })).toBe(false);
     expect(exceedsTapTolerance({ x: 40, y: 60 }, { x: 60, y: 60 })).toBe(true);
+  });
+
+  it('detects unchanged drag state so move events can skip re-renders', () => {
+    const drag = { mode: 'cell', startRow: 2, startCol: 3, endRow: 2, endCol: 3 };
+
+    expect(isSameDragState(drag, { ...drag })).toBe(true);
+    expect(isSameDragState(drag, { ...drag, endCol: 4 })).toBe(false);
+    expect(isSameDragState(drag, null)).toBe(false);
+    expect(isSameDragState(null, null)).toBe(true);
   });
 });
 

@@ -90,6 +90,18 @@ function getDragKey(drag) {
   return `${drag.mode}:${drag.startRow}:${drag.startCol}`;
 }
 
+/** Pure equality check used to skip redundant drag-state updates on move. */
+export function isSameDragState(current, next) {
+  if (!current || !next) return current === next;
+  return (
+    current.mode === next.mode &&
+    current.startRow === next.startRow &&
+    current.startCol === next.startCol &&
+    current.endRow === next.endRow &&
+    current.endCol === next.endCol
+  );
+}
+
 /**
  * The pieces a drag needs that must survive a render without becoming React
  * state. The PanResponder is created once (a new responder per render would
@@ -156,6 +168,11 @@ function createAngleBoardGesture() {
   const setDrag = (next) => {
     latest.drag = next;
     latest.setDragState(next);
+  };
+
+  const updateDrag = (next) => {
+    if (isSameDragState(latest.drag, next)) return;
+    setDrag(next);
   };
 
   const handleStart = (evt) => {
@@ -262,14 +279,14 @@ function createAngleBoardGesture() {
       if (drag.mode === 'row') {
         const gridY = locationY - HEADER_HEIGHT;
         if (gridY < 0) return;
-        setDrag({ ...drag, endRow: clamp(Math.floor(gridY / size), 0, totalRows - 1) });
+        updateDrag({ ...drag, endRow: clamp(Math.floor(gridY / size), 0, totalRows - 1) });
         return;
       }
 
       if (drag.mode === 'col') {
         const gridX = locationX - HEADER_WIDTH;
         if (gridX < 0) return;
-        setDrag({ ...drag, endCol: clamp(Math.floor(gridX / size), 0, totalCols - 1) });
+        updateDrag({ ...drag, endCol: clamp(Math.floor(gridX / size), 0, totalCols - 1) });
         return;
       }
 
@@ -283,7 +300,7 @@ function createAngleBoardGesture() {
         totalCols
       );
       if (!cell) return;
-      setDrag({ ...drag, endRow: cell.row, endCol: cell.col });
+      updateDrag({ ...drag, endRow: cell.row, endCol: cell.col });
     },
 
     onPanResponderRelease: finishGesture,

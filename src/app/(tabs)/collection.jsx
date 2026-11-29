@@ -125,19 +125,29 @@ export default function CollectionScreen() {
     (state) => state.requestDismiss
   );
 
-  const selectedEntry = entries.find((entry) => entry.id === selectedId) ?? null;
-  const editingEntry = entries.find((entry) => entry.id === editingId) ?? null;
-  const pendingRemoveEntry =
-    entries.find((entry) => entry.id === pendingRemoveId) ?? null;
-  const plotPreview = selectedEntry
-    ? validatePlotRequest(selectedEntry, activeBoard?.grid)
-    : null;
+  const selectedEntry = useMemo(
+    () => entries.find((entry) => entry.id === selectedId) ?? null,
+    [entries, selectedId]
+  );
+  const editingEntry = useMemo(
+    () => entries.find((entry) => entry.id === editingId) ?? null,
+    [entries, editingId]
+  );
+  const pendingRemoveEntry = useMemo(
+    () => entries.find((entry) => entry.id === pendingRemoveId) ?? null,
+    [entries, pendingRemoveId]
+  );
+  const activeGrid = activeBoard?.grid;
+  const plotPreview = useMemo(
+    () => (selectedEntry ? validatePlotRequest(selectedEntry, activeGrid) : null),
+    [selectedEntry, activeGrid]
+  );
   const plotHighlights = useMemo(
     () =>
       plotPreview?.valid
-        ? buildPlotHighlights(activeBoard.grid, selectedEntry.digits, selectedEntry.path, mode)
+        ? buildPlotHighlights(activeGrid, selectedEntry.digits, selectedEntry.path, mode)
         : null,
-    [plotPreview, activeBoard, selectedEntry, mode]
+    [activeGrid, mode, plotPreview, selectedEntry]
   );
 
   useEffect(() => {

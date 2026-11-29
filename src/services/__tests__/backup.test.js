@@ -1,6 +1,6 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
-import { __dbState } from '../../../test/expo-sqlite-mock';
+import { __database, __dbState } from '../../../test/expo-sqlite-mock';
 import { buildCollectionRow } from '@/features/collection/database/collection-repository';
 import { resetResultsDatabaseForTests } from '@/features/results/database/results-database';
 import {
@@ -291,6 +291,7 @@ describe('backup service', () => {
   });
 
   it('restores a validated backup and replaces prior SQLite rows', async () => {
+    __database.prepareAsync.mockClear();
     await saveLibrary({ version: 1, activeBoardId: 'old-board', boards: [] });
     await saveSettings({ version: 1, themeMode: 'system' });
     seedResult(resultRow({ id: 'old-result', source_id: 'old-source', numbers: '999' }));
@@ -320,6 +321,14 @@ describe('backup service', () => {
     expect(await AsyncStorage.getItem('***')).toBe(
       JSON.stringify({ version: 1, themeMode: 'dark' })
     );
+
+    const statements = await Promise.all(
+      __database.prepareAsync.mock.results.map((result) => result.value)
+    );
+    expect(statements.length).toBeGreaterThan(0);
+    for (const statement of statements) {
+      expect(statement.finalizeAsync).toHaveBeenCalledTimes(1);
+    }
   });
 
   it('restores a v1 backup without clearing local results or settings', async () => {

@@ -1,11 +1,7 @@
 import { loadDrawResults } from '@/services/lottery-storage';
 import { mergeRecords } from '@/services/lottery-merge';
 import { formatCombination } from '@/services/lottery-normalize';
-import {
-  getDrawSession,
-  getMonthBounds,
-  getMonthOptions,
-} from '@/utils/results-history';
+import { getDrawSession, getMonthBounds } from '@/utils/results-history';
 
 import { getResultsDatabase } from './results-database';
 import {
@@ -512,8 +508,16 @@ export async function getDrawDates({
 }
 
 export async function getDrawMonths() {
-  const dates = await getDrawDates({ limit: Number.MAX_SAFE_INTEGER });
-  return getMonthOptions(dates);
+  const db = await getResultsDatabase();
+  const rows = await db.getAllAsync(
+    `SELECT DISTINCT substr(draw_date, 1, 7) AS month FROM lotto_results
+     WHERE draw_date IS NOT NULL AND draw_date <> ''
+     ORDER BY month DESC`
+  );
+
+  return (rows ?? [])
+    .map((row) => row?.month)
+    .filter((month) => typeof month === 'string' && /^\d{4}-\d{2}$/.test(month));
 }
 
 export async function searchResults(query, { limit = RESULTS_PAGE_SIZE } = {}) {

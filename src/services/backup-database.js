@@ -102,13 +102,19 @@ async function replaceTables(db, snapshot) {
     const table = snapshot?.tables?.[key];
     if (!table) continue;
 
-    await db.runAsync(`DELETE FROM ${BACKUP_TABLES[key].table}`);
-    for (const row of table.rows) {
-      const { columns } = BACKUP_TABLES[key];
-      await db.runAsync(
-        `INSERT INTO ${BACKUP_TABLES[key].table} (${columnsSql(columns)}) VALUES (${placeholdersSql(columns)})`,
-        row
-      );
+    const { columns, table: tableName } = BACKUP_TABLES[key];
+    await db.runAsync(`DELETE FROM ${tableName}`);
+    if (table.rows.length === 0) continue;
+
+    const statement = await db.prepareAsync(
+      `INSERT INTO ${tableName} (${columnsSql(columns)}) VALUES (${placeholdersSql(columns)})`
+    );
+    try {
+      for (const row of table.rows) {
+        await statement.executeAsync(row);
+      }
+    } finally {
+      await statement.finalizeAsync();
     }
   }
 }

@@ -22,6 +22,7 @@ import { AppIcon } from '@/components/ui/app-icon';
 import { Button } from '@/components/ui/button';
 import { ThemedText } from '@/components/themed-text';
 import { BorderRadius, Spacing, Typography } from '@/constants/theme';
+import { useDebouncedValue } from '@/hooks/use-debounced-value';
 import { useScreenInsets } from '@/hooks/use-screen-insets';
 import { useTheme } from '@/hooks/use-theme';
 import { cancelResultsRequests, useResultsStore } from '@/store/resultsStore';
@@ -71,7 +72,10 @@ export default function ResultsScreen() {
   const [selectedRecord, setSelectedRecord] = useState(null);
   const [monthSheetVisible, setMonthSheetVisible] = useState(false);
   const [datePage, setDatePage] = useState(0);
+  const [searchDraft, setSearchDraft] = useState(searchQuery);
+  const debouncedSearchQuery = useDebouncedValue(searchDraft, 250);
   const hasAutoRefreshed = useRef(false);
+  const lastAppliedSearchRef = useRef(searchQuery);
 
   const hasActiveFilter = Boolean(
     dateFilter !== FILTER_ALL || monthFilter !== FILTER_ALL || searchQuery
@@ -89,6 +93,19 @@ export default function ResultsScreen() {
   useEffect(() => {
     load();
   }, [load]);
+
+  useEffect(() => {
+    if (debouncedSearchQuery !== searchDraft) return;
+    if (debouncedSearchQuery === searchQuery) return;
+    lastAppliedSearchRef.current = debouncedSearchQuery;
+    setSearchQuery(debouncedSearchQuery);
+  }, [debouncedSearchQuery, searchDraft, searchQuery, setSearchQuery]);
+
+  useEffect(() => {
+    if (searchQuery === lastAppliedSearchRef.current) return;
+    setSearchDraft(searchQuery);
+    lastAppliedSearchRef.current = searchQuery;
+  }, [searchQuery]);
 
   useEffect(() => {
     setDatePage(0);
@@ -149,8 +166,20 @@ export default function ResultsScreen() {
     setDatePage((page) => Math.max(0, page - 1));
   }, []);
 
+  const handleSearchChange = useCallback((value) => {
+    setSearchDraft(value);
+  }, []);
+
+  const handleClearSearch = useCallback(() => {
+    setSearchDraft('');
+    lastAppliedSearchRef.current = '';
+    setSearchQuery('');
+  }, [setSearchQuery]);
+
   const handleClearFilters = useCallback(() => {
     setDatePage(0);
+    setSearchDraft('');
+    lastAppliedSearchRef.current = '';
     clearFilters();
   }, [clearFilters]);
 
@@ -198,8 +227,8 @@ export default function ResultsScreen() {
           accessibilityLabel="Search results"
           placeholder="Search cached draws"
           placeholderTextColor={theme.textSecondary}
-          value={searchQuery}
-          onChangeText={setSearchQuery}
+          value={searchDraft}
+          onChangeText={handleSearchChange}
           keyboardType="numeric"
           maxLength={60}
           style={[
@@ -211,9 +240,9 @@ export default function ResultsScreen() {
             },
           ]}
         />
-        {Boolean(searchQuery) && (
+        {Boolean(searchDraft) && (
           <Pressable
-            onPress={() => setSearchQuery('')}
+            onPress={handleClearSearch}
             accessibilityRole="button"
             accessibilityLabel="Clear search"
             style={({ pressed }) => [styles.clearFilter, pressed && styles.pressed]}>

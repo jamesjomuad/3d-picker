@@ -103,6 +103,7 @@ const database = {
   execAsync: jest.fn(),
   getFirstAsync: jest.fn(),
   getAllAsync: jest.fn(),
+  prepareAsync: jest.fn(),
   runAsync: jest.fn(),
   withTransactionAsync: jest.fn(),
   withExclusiveTransactionAsync: jest.fn(),
@@ -181,6 +182,16 @@ function applyImplementations() {
       return [...state.metadata].map(([key, value]) => ({ key, value }));
     }
 
+    if (/SELECT DISTINCT substr\(draw_date, 1, 7\) AS month/i.test(sql)) {
+      const months = [...new Set(
+        [...state.rows.values()]
+          .map((row) => row.draw_date)
+          .filter((date) => typeof date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(date))
+          .map((date) => date.slice(0, 7))
+      )].sort().reverse();
+      return months.map((month) => ({ month }));
+    }
+
     if (/SELECT DISTINCT draw_date/i.test(sql)) {
       const dates = [...new Set(
         [...state.rows.values()]
@@ -252,6 +263,11 @@ function applyImplementations() {
 
     return [];
   });
+
+  database.prepareAsync.mockImplementation(async (sql) => ({
+    executeAsync: jest.fn(async (params = []) => database.runAsync(sql, params)),
+    finalizeAsync: jest.fn(async () => {}),
+  }));
 
   database.runAsync.mockImplementation(async (sql, params = []) => {
     if (/INSERT INTO lotto_results/i.test(sql)) {

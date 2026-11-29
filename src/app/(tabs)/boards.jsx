@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
+  FlatList,
   KeyboardAvoidingView,
   Modal,
   Pressable,
@@ -475,6 +476,95 @@ export default function BoardsScreen() {
     setEditMode(EDIT_MODE_VISUAL);
   }, [applyEditedBoard, editingBoard, editingBoardId, jsonApplying, jsonText]);
 
+  const renderListHeader = useCallback(
+    () => (
+      <View style={[styles.innerContainer, { width: contentWidth }]}>
+        <ThemedView style={styles.headerContainer}>
+          <View style={styles.headerTop}>
+            <View>
+              <ThemedText type="subtitle">Boards</ThemedText>
+              <ThemedText themeColor="textSecondary" style={styles.subtitleText}>
+                {boards.length} board{boards.length === 1 ? '' : 's'}
+              </ThemedText>
+            </View>
+            <Button onPress={handleCreate} size="sm" icon="plus">New
+            </Button>
+          </View>
+        </ThemedView>
+
+        <View style={styles.filterRow}>
+          <FilterTab
+            label="All"
+            count={boards.length}
+            isActive={filter === FILTER_ALL}
+            onPress={() => setFilter(FILTER_ALL)}
+            theme={theme}
+          />
+          <FilterTab
+            label="Favorites"
+            count={favoriteCount}
+            isActive={filter === FILTER_FAVORITES}
+            onPress={() => setFilter(FILTER_FAVORITES)}
+            theme={theme}
+          />
+        </View>
+      </View>
+    ),
+    [boards.length, contentWidth, favoriteCount, filter, handleCreate, theme]
+  );
+
+  const renderEmptyState = useCallback(
+    () => (
+      <ThemedView style={[styles.emptyState, { width: contentWidth }]}>
+        <ThemedText type="smallBold" style={styles.emptyTitle}>
+          {filter === FILTER_FAVORITES ? 'No favorites yet' : 'No boards yet'}
+        </ThemedText>
+        <ThemedText themeColor="textSecondary" style={styles.emptyText}>
+          {filter === FILTER_FAVORITES
+            ? 'Star a board to keep it within reach here.'
+            : 'Create an Angle Board to arrange your own digit grid.'}
+        </ThemedText>
+        {filter === FILTER_ALL && (
+          <Button onPress={handleCreate} size="sm" icon="plus">Create Board
+          </Button>
+        )}
+      </ThemedView>
+    ),
+    [contentWidth, filter, handleCreate]
+  );
+
+  const renderBoardItem = useCallback(
+    ({ item: board }) => (
+      <View style={{ width: contentWidth }}>
+        <BoardCard
+          board={board}
+          isActive={board.id === activeBoardId}
+          onPreview={handlePreview}
+          onSetBoard={handleSetBoard}
+          onEdit={handleEdit}
+          onRename={handleRename}
+          onDuplicate={handleDuplicate}
+          onDelete={handleDelete}
+          onToggleFavorite={handleToggleFavorite}
+        />
+      </View>
+    ),
+    [
+      activeBoardId,
+      contentWidth,
+      handleDelete,
+      handleDuplicate,
+      handleEdit,
+      handlePreview,
+      handleRename,
+      handleSetBoard,
+      handleToggleFavorite,
+    ]
+  );
+
+  const renderSeparator = useCallback(() => <View style={styles.listSeparator} />, []);
+  const keyExtractor = useCallback((item) => item.id, []);
+
   // Loading state
   if (!isLoaded) {
     return (
@@ -489,83 +579,19 @@ export default function BoardsScreen() {
     );
   }
 
-  // Empty state
-  const isEmpty = filteredBoards.length === 0;
-
   return (
     <View style={[styles.screen, { backgroundColor: theme.background }]}>
-      <ScrollView
+      <FlatList
         style={styles.scrollView}
-        contentContainerStyle={[styles.contentContainer, contentPadding]}>
-        <View style={[styles.innerContainer, { width: contentWidth }]}>
-          {/* Header */}
-          <ThemedView style={styles.headerContainer}>
-            <View style={styles.headerTop}>
-              <View>
-                <ThemedText type="subtitle">Boards</ThemedText>
-                <ThemedText themeColor="textSecondary" style={styles.subtitleText}>
-                  {boards.length} board{boards.length === 1 ? '' : 's'}
-                </ThemedText>
-              </View>
-              <Button onPress={handleCreate} size="sm" icon="plus">New
-              </Button>
-            </View>
-          </ThemedView>
-
-          {/* Filter tabs */}
-          <View style={styles.filterRow}>
-            <FilterTab
-              label="All"
-              count={boards.length}
-              isActive={filter === FILTER_ALL}
-              onPress={() => setFilter(FILTER_ALL)}
-              theme={theme}
-            />
-            <FilterTab
-              label="Favorites"
-              count={favoriteCount}
-              isActive={filter === FILTER_FAVORITES}
-              onPress={() => setFilter(FILTER_FAVORITES)}
-              theme={theme}
-            />
-          </View>
-
-          {/* Board list */}
-          {isEmpty ? (
-            <ThemedView style={styles.emptyState}>
-              <ThemedText type="smallBold" style={styles.emptyTitle}>
-                {filter === FILTER_FAVORITES ? 'No favorites yet' : 'No boards yet'}
-              </ThemedText>
-              <ThemedText themeColor="textSecondary" style={styles.emptyText}>
-                {filter === FILTER_FAVORITES
-                  ? 'Star a board to keep it within reach here.'
-                  : 'Create an Angle Board to arrange your own digit grid.'}
-              </ThemedText>
-              {filter === FILTER_ALL && (
-                <Button onPress={handleCreate} size="sm" icon="plus">Create Board
-                </Button>
-              )}
-            </ThemedView>
-          ) : (
-            <View style={styles.listContainer}>
-              {filteredBoards.map((board) => (
-                <BoardCard
-                  key={board.id}
-                  board={board}
-                  isActive={board.id === activeBoardId}
-                  onPreview={handlePreview}
-                  onSetBoard={handleSetBoard}
-                  onEdit={handleEdit}
-                  onRename={handleRename}
-                  onDuplicate={handleDuplicate}
-                  onDelete={handleDelete}
-                  onToggleFavorite={handleToggleFavorite}
-                />
-              ))}
-            </View>
-          )}
-        </View>
-      </ScrollView>
+        contentContainerStyle={[styles.contentContainer, contentPadding]}
+        data={filteredBoards}
+        renderItem={renderBoardItem}
+        keyExtractor={keyExtractor}
+        extraData={activeBoardId}
+        ItemSeparatorComponent={renderSeparator}
+        ListHeaderComponent={renderListHeader}
+        ListEmptyComponent={renderEmptyState}
+      />
 
       {/* Rename and delete dialogs are true Modal popups: they paint above
           the screen and the sheet on their own window, dim what is behind,
@@ -969,8 +995,8 @@ const styles = StyleSheet.create({
     fontWeight: Typography.weight.bold,
     fontVariant: ['tabular-nums'],
   },
-  listContainer: {
-    gap: Spacing.two,
+  listSeparator: {
+    height: Spacing.two,
   },
   loadingState: {
     flex: 1,
