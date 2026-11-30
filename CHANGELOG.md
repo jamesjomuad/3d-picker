@@ -3,6 +3,22 @@
 All notable changes to 3D Picker are documented in this file.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project adheres to [semantic versioning](https://semver.org/).
 
+## [2.2.0] - 2026-11-30
+
+### Added
+- **Results digit search** — comma-separated, order-independent matching with repeated digits and leading zeros preserved.
+- **Day-of-month filter** — multi-select days 1–31 across all saved Results, combined with month and search filters.
+
+### Changed
+- Search highlights matching draws in yellow and other draws on matching dates in grey.
+- Date rows without a matching draw are hidden during search.
+- Clear filter buttons keep icons and labels inline; back-to-top floats near the bottom tab menu.
+
+### Fixed
+- Search and day filtering stay local to SQLite and do not trigger API requests.
+- Matching date rows keep all three draws so nonmatching draws remain visually distinct.
+- Day chips remain available when no draw dates are loaded, and exact-date filters clear when day filtering starts.
+
 ## [2.1.0] - 2026-11-29
 
 ### Added
@@ -134,6 +150,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - **Board library** — editable grids, board creation, persistence on-device, boards screen.
 - Reusable UI primitives (button, input, text, confirm dialog) with light/dark theming.
 
+[2.2.0]: https://github.com/jamesjomuad/3d-picker/releases/tag/v2.2.0
 [2.1.0]: https://github.com/jamesjomuad/3d-picker/releases/tag/v2.1.0
 [2.0.0]: https://github.com/jamesjomuad/3d-picker/releases/tag/v2.0.0
 [1.4.0]: https://github.com/jamesjomuad/3d-picker/releases/tag/v1.4.0

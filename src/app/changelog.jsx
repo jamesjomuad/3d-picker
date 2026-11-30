@@ -2,6 +2,26 @@ import { InfoLink, InfoScreen } from '@/components/info/info-screen';
 
 const SECTIONS = [
   {
+    title: 'Version 2.2.0 — November 30, 2026',
+    items: [
+      'Results search accepts comma-separated digit terms in any order',
+      'Day-of-month filter selects days 1–31 across all saved Results',
+      'Matching draws show yellow balls; other draws on matching dates show grey',
+      {
+        text: 'Changed',
+        detail:
+          'Date rows without a match are hidden, clear filter buttons align inline, and a floating back-to-top button appears while scrolling.',
+        icon: 'arrow.clockwise',
+      },
+      {
+        text: 'Fixed',
+        detail:
+          'Search and day filtering use local SQLite only and never trigger API requests.',
+        icon: 'checkmark.circle',
+      },
+    ],
+  },
+  {
     title: 'Version 2.1.0 — November 29, 2026',
     items: [
       'Edit saved Collection picks from swipe actions or the pick details sheet',
@@ -131,8 +151,8 @@ export default function ChangelogScreen() {
       sections={SECTIONS}
       footer={
         <>
-          <InfoLink href="https://github.com/jamesjomuad/3d-picker/releases/tag/v2.1.0">
-            View v2.1.0 release notes
+          <InfoLink href="https://github.com/jamesjomuad/3d-picker/releases/tag/v2.2.0">
+            View v2.2.0 release notes
           </InfoLink>
           <InfoLink href="https://expo.dev/artifacts/eas/UmB3XoxMHS_08ikYdh8-J56nji_o0QfHLCQM-Ujo76E.apk">
             Download v2.1.0 APK
