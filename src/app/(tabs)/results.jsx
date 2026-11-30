@@ -750,8 +750,8 @@ const styles = StyleSheet.create({
   backToTop: {
     position: 'absolute',
     right: Spacing.three,
-    // 30px above the tab menu.
-    bottom: BottomTabInset + Spacing.five - Spacing.half,
+    // 20px into the tab area.
+    bottom: BottomTabInset - Spacing.three - Spacing.one,
     minHeight: 32,
     flexDirection: 'row',
     alignItems: 'center',
