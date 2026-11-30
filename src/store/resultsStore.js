@@ -15,7 +15,7 @@ import {
   syncRefresh,
   syncYesterdayCorrections,
 } from '@/features/results/database/results-sync';
-import { getMonthBounds } from '@/utils/results-history';
+import { getMonthBounds, normalizeSelectedDays } from '@/utils/results-history';
 
 /**
  * Draw results store
@@ -42,7 +42,10 @@ function resultFilters(state, overrides = {}) {
   const searchQuery = overrides.searchQuery !== undefined
     ? overrides.searchQuery
     : state.searchQuery || null;
-  return { date, month, searchQuery };
+  const days = overrides.days !== undefined
+    ? normalizeSelectedDays(overrides.days)
+    : normalizeSelectedDays(state.selectedDays);
+  return { date, month, days, searchQuery };
 }
 
 function nextFilterGeneration() {
@@ -107,6 +110,9 @@ export const useResultsStore = create((set, get) => ({
   /** @type {string} Active month filter or 'all' */
   monthFilter: FILTER_ALL,
 
+  /** @type {number[]} Selected calendar days, from 1 to 31 */
+  selectedDays: [],
+
   /** @type {string} Active cached-results search query */
   searchQuery: '',
 
@@ -169,6 +175,7 @@ export const useResultsStore = create((set, get) => ({
         displayLimit: snapshot.displayLimit ?? get().displayLimit,
         dateFilter: FILTER_ALL,
         monthFilter: FILTER_ALL,
+        selectedDays: [],
         searchQuery: '',
         isLoaded: true,
       });
@@ -191,6 +198,7 @@ export const useResultsStore = create((set, get) => ({
       drawMonths: [],
       dateFilter: FILTER_ALL,
       monthFilter: FILTER_ALL,
+      selectedDays: [],
       searchQuery: '',
       matchingIds: [],
       isLoaded: true,
@@ -230,11 +238,13 @@ export const useResultsStore = create((set, get) => ({
         getResultsPage({
           date: filters.date,
           month: filters.month,
+          days: filters.days,
           limit: RESULTS_PAGE_SIZE,
         }),
         getMatchingResultIds(filters.searchQuery, {
           date: filters.date,
           month: filters.month,
+          days: filters.days,
         }),
       ]);
       if (!isCurrent()) return;
@@ -290,6 +300,44 @@ export const useResultsStore = create((set, get) => ({
   },
 
   /**
+   * Switches the calendar-day filter without clearing month or search.
+   * An exact date is cleared because day results span multiple months.
+   * @param {number[]} nextDays
+   * @returns {Promise<void>}
+   */
+  setDayFilter: async (nextDays) => {
+    const selectedDays = normalizeSelectedDays(nextDays);
+    const generation = nextFilterGeneration();
+    const isCurrent = () => generation === filterGeneration;
+    set({
+      dateFilter: FILTER_ALL,
+      selectedDays,
+      error: null,
+      olderError: null,
+      emptyOlderPage: false,
+    });
+
+    try {
+      const snapshot = await getResultsSnapshot(resultFilters(get(), {
+        date: null,
+        days: selectedDays,
+      }));
+      if (!isCurrent()) return;
+      set({
+        records: snapshot.records ?? [],
+        drawDates: snapshot.drawDates ?? [],
+        drawMonths: snapshot.drawMonths ?? get().drawMonths,
+        matchingIds: snapshot.matchingIds ?? [],
+        totalCount: snapshot.totalCount ?? get().totalCount,
+      });
+    } catch (error) {
+      if (!isCurrent()) return;
+      console.warn('Failed to filter saved draw results by day:', error);
+      set({ error: 'Could not filter saved results.' });
+    }
+  },
+
+  /**
    * Searches cached draw results without changing the stored page.
    * @param {string} nextQuery
    * @returns {Promise<void>}
@@ -326,6 +374,7 @@ export const useResultsStore = create((set, get) => ({
     set({
       dateFilter: FILTER_ALL,
       monthFilter: FILTER_ALL,
+      selectedDays: [],
       searchQuery: '',
       matchingIds: [],
       error: null,
@@ -464,6 +513,7 @@ export const useResultsStore = create((set, get) => ({
       isRefreshing,
       dateFilter,
       monthFilter,
+      selectedDays,
       searchQuery,
       hasMore,
       historyCursors,
@@ -475,6 +525,7 @@ export const useResultsStore = create((set, get) => ({
       || isRefreshing
       || dateFilter !== FILTER_ALL
       || monthFilter !== FILTER_ALL
+      || selectedDays.length > 0
       || searchQuery
       || !hasMore
     ) {
@@ -553,6 +604,7 @@ export const useResultsStore = create((set, get) => ({
       isRefreshing,
       dateFilter,
       monthFilter,
+      selectedDays,
       searchQuery,
       records,
       totalCount,
@@ -564,6 +616,7 @@ export const useResultsStore = create((set, get) => ({
       || isRefreshing
       || dateFilter !== FILTER_ALL
       || monthFilter !== FILTER_ALL
+      || selectedDays.length > 0
       || searchQuery
       || records.length >= totalCount
     ) {

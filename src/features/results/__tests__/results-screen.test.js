@@ -136,6 +136,7 @@ function makeState(overrides = {}) {
     drawMonths: ['2026-11'],
     dateFilter: 'all',
     monthFilter: 'all',
+    selectedDays: [],
     searchQuery: '',
     matchingIds: [],
     isLoaded: true,
@@ -154,6 +155,7 @@ function makeState(overrides = {}) {
     load: jest.fn(),
     setDateFilter: jest.fn(),
     setMonthFilter: jest.fn(),
+    setDayFilter: jest.fn(),
     setSearchQuery: jest.fn(),
     clearFilters: jest.fn(),
     refresh: jest.fn(),
@@ -483,5 +485,96 @@ describe('Results screen SQLite integration', () => {
 
     expect(findRowByTestId(root, 'row-2026-11-26').props.accessibilityLabel)
       .toBe('matching=;searching=false;hideDerived=false');
+  });
+
+  it('offers compact day chips with selected state and toggles', () => {
+    mockState = makeState({ selectedDays: [1, 15] });
+    const root = renderScreen();
+
+    expect(findRowByTestId(root, 'row-2026-11-26').props.accessibilityLabel)
+      .toBe('matching=;searching=false;hideDerived=true');
+    expect(findPressableByLabel(root, 'All days').props.accessibilityState.selected)
+      .toBe(false);
+    expect(findPressableByLabel(root, 'Day 1').props.accessibilityState.selected)
+      .toBe(true);
+    expect(findPressableByLabel(root, 'Day 15').props.accessibilityState.selected)
+      .toBe(true);
+    expect(findPressableByLabel(root, 'Day 30').props.accessibilityState.selected)
+      .toBe(false);
+
+    act(() => findPressableByLabel(root, 'Day 30').props.onPress());
+    expect(mockState.setDayFilter).toHaveBeenLastCalledWith([1, 15, 30]);
+
+    act(() => findPressableByLabel(root, 'Day 1').props.onPress());
+    expect(mockState.setDayFilter).toHaveBeenLastCalledWith([15]);
+  });
+
+  it('clears only days through All days', () => {
+    mockState = makeState({
+      selectedDays: [15, 30],
+      monthFilter: '2026-11',
+      searchQuery: '037',
+    });
+    const root = renderScreen();
+
+    mockState.refresh.mockClear();
+    mockState.loadOlder.mockClear();
+    mockState.setMonthFilter.mockClear();
+    mockState.setSearchQuery.mockClear();
+
+    act(() => findPressableByLabel(root, 'All days').props.onPress());
+
+    expect(mockState.setDayFilter).toHaveBeenCalledWith([]);
+    expect(mockState.setMonthFilter).not.toHaveBeenCalled();
+    expect(mockState.setSearchQuery).not.toHaveBeenCalled();
+    expect(mockState.refresh).not.toHaveBeenCalled();
+    expect(mockState.loadOlder).not.toHaveBeenCalled();
+  });
+
+  it('keeps day chips available when no draw dates are loaded', () => {
+    mockState = makeState({
+      records: [],
+      drawDates: [],
+      drawMonths: [],
+      totalCount: 0,
+      selectedDays: [31],
+    });
+    const root = renderScreen();
+
+    expect(findPressableByLabel(root, 'All days').props.accessibilityState.selected)
+      .toBe(false);
+    expect(findPressableByLabel(root, 'Day 31').props.accessibilityState.selected)
+      .toBe(true);
+  });
+
+  it('includes days in Clear all filters', () => {
+    mockState = makeState({ selectedDays: [15] });
+    const root = renderScreen();
+
+    act(() => findPressableByLabel(root, 'Clear all filters').props.onPress());
+
+    expect(mockState.clearFilters).toHaveBeenCalledTimes(1);
+  });
+
+  it('shows Back to top after scrolling and returns to the start', () => {
+    const root = renderScreen();
+    const list = root.root.findByType(FlatList);
+
+    expect(root.root.findAllByProps({ testID: 'back-to-top' })).toHaveLength(0);
+
+    act(() => list.props.onScroll({ nativeEvent: { contentOffset: { y: 500 } } }));
+
+    const button = root.root.findByProps({ testID: 'back-to-top' });
+    const scrollToOffset = jest.fn();
+    if (typeof list.props.ref === 'function') {
+      list.props.ref({ scrollToOffset });
+    } else if (list.props.ref) {
+      list.props.ref.current = { scrollToOffset };
+    }
+
+    act(() => button.props.onPress());
+
+    expect(scrollToOffset).toHaveBeenCalledWith({ offset: 0, animated: true });
+    expect(root.root.findAllByProps({ testID: 'back-to-top' })).toHaveLength(0);
   });
 });

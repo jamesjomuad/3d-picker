@@ -22,7 +22,12 @@ import { OptionSheet } from '@/components/settings/option-sheet';
 import { AppIcon } from '@/components/ui/app-icon';
 import { Button } from '@/components/ui/button';
 import { ThemedText } from '@/components/themed-text';
-import { BorderRadius, Spacing, Typography } from '@/constants/theme';
+import {
+  BorderRadius,
+  BottomTabInset,
+  Spacing,
+  Typography,
+} from '@/constants/theme';
 import { useDebouncedValue } from '@/hooks/use-debounced-value';
 import { useScreenInsets } from '@/hooks/use-screen-insets';
 import { useTheme } from '@/hooks/use-theme';
@@ -36,6 +41,7 @@ import {
 } from '@/utils/results-history';
 
 const FILTER_ALL = 'all';
+const DAY_FILTER_OPTIONS = Array.from({ length: 31 }, (_, index) => index + 1);
 
 /**
  * Results tab: Philippine 3D Lotto draw results from PCSO Lotto API v2.
@@ -51,6 +57,7 @@ export default function ResultsScreen() {
   const drawMonths = useResultsStore((state) => state.drawMonths);
   const dateFilter = useResultsStore((state) => state.dateFilter);
   const monthFilter = useResultsStore((state) => state.monthFilter);
+  const selectedDays = useResultsStore((state) => state.selectedDays);
   const searchQuery = useResultsStore((state) => state.searchQuery);
   const matchingIds = useResultsStore((state) => state.matchingIds);
   const isLoaded = useResultsStore((state) => state.isLoaded);
@@ -65,6 +72,7 @@ export default function ResultsScreen() {
   const load = useResultsStore((state) => state.load);
   const setDateFilter = useResultsStore((state) => state.setDateFilter);
   const setMonthFilter = useResultsStore((state) => state.setMonthFilter);
+  const setDayFilter = useResultsStore((state) => state.setDayFilter);
   const setSearchQuery = useResultsStore((state) => state.setSearchQuery);
   const clearFilters = useResultsStore((state) => state.clearFilters);
   const refresh = useResultsStore((state) => state.refresh);
@@ -76,16 +84,23 @@ export default function ResultsScreen() {
   const [monthSheetVisible, setMonthSheetVisible] = useState(false);
   const [datePage, setDatePage] = useState(0);
   const [searchDraft, setSearchDraft] = useState(searchQuery);
+  const [showBackToTop, setShowBackToTop] = useState(false);
   const debouncedSearchQuery = useDebouncedValue(searchDraft, 250);
+  const listRef = useRef(null);
   const hasAutoRefreshed = useRef(false);
   const lastAppliedSearchRef = useRef(searchQuery);
 
   const hasActiveFilter = Boolean(
-    dateFilter !== FILTER_ALL || monthFilter !== FILTER_ALL || searchQuery
+    dateFilter !== FILTER_ALL
+    || monthFilter !== FILTER_ALL
+    || selectedDays.length > 0
+    || searchQuery
   );
   const isUnfilteredHistory = !hasActiveFilter;
   const isSearching = Boolean(searchQuery);
-  const hideDerivedStatus = dateFilter !== FILTER_ALL || monthFilter !== FILTER_ALL;
+  const hideDerivedStatus = dateFilter !== FILTER_ALL
+    || monthFilter !== FILTER_ALL
+    || selectedDays.length > 0;
   const dateWindow = getDateWindow(dates, datePage);
   const monthOptions = useMemo(() => [
     { value: FILTER_ALL, label: 'All months' },
@@ -114,7 +129,7 @@ export default function ResultsScreen() {
 
   useEffect(() => {
     setDatePage(0);
-  }, [dates, monthFilter, searchQuery]);
+  }, [dates, monthFilter, selectedDays, searchQuery]);
 
   useEffect(() => {
     const subscription = AppState.addEventListener('change', (nextAppState) => {
@@ -193,12 +208,29 @@ export default function ResultsScreen() {
     setSearchQuery('');
   }, [setSearchQuery]);
 
+  const handleToggleDay = useCallback((day) => {
+    const nextDays = selectedDays.includes(day)
+      ? selectedDays.filter((value) => value !== day)
+      : [...selectedDays, day].sort((a, b) => a - b);
+    setDayFilter(nextDays);
+  }, [selectedDays, setDayFilter]);
+
   const handleClearFilters = useCallback(() => {
     setDatePage(0);
     setSearchDraft('');
     lastAppliedSearchRef.current = '';
     clearFilters();
   }, [clearFilters]);
+
+  const handleScroll = useCallback((event) => {
+    const offset = event?.nativeEvent?.contentOffset?.y ?? 0;
+    setShowBackToTop(offset > 240);
+  }, []);
+
+  const handleBackToTop = useCallback(() => {
+    listRef.current?.scrollToOffset?.({ offset: 0, animated: true });
+    setShowBackToTop(false);
+  }, []);
 
   const handleEndReached = useCallback(() => {
     if (emptyOlderPage) return;
@@ -288,8 +320,8 @@ export default function ResultsScreen() {
         </View>
       )}
 
-      {dates.length > 0 && (
-        <View style={styles.dateFilterBlock}>
+      <View style={styles.dateFilterBlock}>
+        {dates.length > 0 && (
           <ScrollView
             horizontal
             showsHorizontalScrollIndicator={false}
@@ -364,28 +396,89 @@ export default function ResultsScreen() {
               );
             })}
           </ScrollView>
-          {dateWindow.totalPages > 1 && (
-            <View style={styles.pagerRow}>
-              {dateWindow.canGoNewer && (
+        )}
+        <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          contentContainerStyle={styles.filterScroll}>
+          <Pressable
+            onPress={() => setDayFilter([])}
+              accessibilityRole="button"
+              accessibilityLabel="All days"
+              accessibilityState={{ selected: selectedDays.length === 0 }}
+              style={({ pressed }) => [
+                styles.filterChipCompact,
+                {
+                  backgroundColor: selectedDays.length === 0
+                    ? theme.primary
+                    : theme.backgroundElement,
+                  borderColor: selectedDays.length === 0
+                    ? theme.primary
+                    : theme.border,
+                },
+                pressed && styles.pressed,
+              ]}>
+              <Text
+                style={[
+                  styles.filterChipTextCompact,
+                  {
+                    color: selectedDays.length === 0
+                      ? theme.primaryText
+                      : theme.text,
+                  },
+                ]}>
+                All days
+              </Text>
+            </Pressable>
+            {DAY_FILTER_OPTIONS.map((day) => {
+              const isActive = selectedDays.includes(day);
+              return (
                 <Pressable
-                  onPress={handleShowNewerDates}
+                  key={day}
+                  onPress={() => handleToggleDay(day)}
                   accessibilityRole="button"
-                  style={({ pressed }) => [styles.pagerButton, pressed && styles.pressed]}>
-                  <Text style={[styles.pagerText, { color: theme.primary }]}>Newer</Text>
+                  accessibilityLabel={`Day ${day}`}
+                  accessibilityState={{ selected: isActive }}
+                  style={({ pressed }) => [
+                    styles.filterChipCompact,
+                    {
+                      backgroundColor: isActive ? theme.primary : theme.backgroundElement,
+                      borderColor: isActive ? theme.primary : theme.border,
+                    },
+                    pressed && styles.pressed,
+                  ]}>
+                  <Text
+                    style={[
+                      styles.filterChipTextCompact,
+                      { color: isActive ? theme.primaryText : theme.text },
+                    ]}>
+                    {`Day ${day}`}
+                  </Text>
                 </Pressable>
-              )}
-              {dateWindow.canGoOlder && (
-                <Pressable
-                  onPress={handleShowOlderDates}
-                  accessibilityRole="button"
-                  style={({ pressed }) => [styles.pagerButton, pressed && styles.pressed]}>
-                  <Text style={[styles.pagerText, { color: theme.primary }]}>Older</Text>
-                </Pressable>
-              )}
-            </View>
-          )}
-        </View>
-      )}
+              );
+            })}
+        </ScrollView>
+        {dates.length > 0 && dateWindow.totalPages > 1 && (
+          <View style={styles.pagerRow}>
+            {dateWindow.canGoNewer && (
+              <Pressable
+                onPress={handleShowNewerDates}
+                accessibilityRole="button"
+                style={({ pressed }) => [styles.pagerButton, pressed && styles.pressed]}>
+                <Text style={[styles.pagerText, { color: theme.primary }]}>Newer</Text>
+              </Pressable>
+            )}
+            {dateWindow.canGoOlder && (
+              <Pressable
+                onPress={handleShowOlderDates}
+                accessibilityRole="button"
+                style={({ pressed }) => [styles.pagerButton, pressed && styles.pressed]}>
+                <Text style={[styles.pagerText, { color: theme.primary }]}>Older</Text>
+              </Pressable>
+            )}
+          </View>
+        )}
+      </View>
 
       {visibleRows.length > 0 && <ResultsHistoryHeader width={contentWidth} />}
     </View>
@@ -469,6 +562,7 @@ export default function ResultsScreen() {
   return (
     <View style={[styles.screen, { backgroundColor: theme.background }]}>
       <FlatList
+        ref={listRef}
         data={visibleRows}
         renderItem={renderItem}
         keyExtractor={keyExtractor}
@@ -476,6 +570,8 @@ export default function ResultsScreen() {
         ListFooterComponent={visibleRows.length > 0 ? footer : null}
         ListEmptyComponent={empty}
         contentContainerStyle={[styles.contentContainer, contentPadding]}
+        onScroll={handleScroll}
+        scrollEventThrottle={16}
         onRefresh={handleRefresh}
         refreshing={isRefreshing}
         onEndReached={handleEndReached}
@@ -484,6 +580,23 @@ export default function ResultsScreen() {
         windowSize={7}
         removeClippedSubviews
       />
+
+      {showBackToTop && (
+        <Pressable
+          testID="back-to-top"
+          onPress={handleBackToTop}
+          accessibilityRole="button"
+          accessibilityLabel="Back to top"
+          hitSlop={8}
+          style={({ pressed }) => [
+            styles.backToTop,
+            { backgroundColor: theme.primary, borderColor: theme.primary },
+            pressed && styles.pressed,
+          ]}>
+          <AppIcon name="chevron.up" size="small" tone="primaryText" />
+          <Text style={[styles.backToTopText, { color: theme.primaryText }]}>Back to top</Text>
+        </Pressable>
+      )}
 
       <ResultsDetailSheet
         visible={!!selectedRecord}
@@ -563,8 +676,24 @@ const styles = StyleSheet.create({
     fontWeight: Typography.weight.semibold,
     fontVariant: ['tabular-nums'],
   },
+  filterChipCompact: {
+    minHeight: 28,
+    paddingHorizontal: Spacing.one,
+    borderRadius: BorderRadius.full,
+    borderWidth: StyleSheet.hairlineWidth,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  filterChipTextCompact: {
+    fontSize: Typography.size.caption,
+    fontWeight: Typography.weight.semibold,
+    fontVariant: ['tabular-nums'],
+  },
   clearFilter: {
     minHeight: 32,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.half,
     justifyContent: 'center',
     alignSelf: 'flex-start',
     paddingHorizontal: Spacing.half,
@@ -617,6 +746,30 @@ const styles = StyleSheet.create({
     fontSize: Typography.size.body,
     lineHeight: Typography.lineHeight.body,
     textAlign: 'center',
+  },
+  backToTop: {
+    position: 'absolute',
+    right: Spacing.three,
+    // 30px above the tab menu.
+    bottom: BottomTabInset + Spacing.five - Spacing.half,
+    minHeight: 32,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: Spacing.half,
+    paddingHorizontal: Spacing.one,
+    borderRadius: BorderRadius.full,
+    borderWidth: StyleSheet.hairlineWidth,
+    zIndex: 10,
+    elevation: 4,
+    shadowColor: '#000000',
+    shadowOpacity: 0.18,
+    shadowRadius: 6,
+    shadowOffset: { width: 0, height: 2 },
+  },
+  backToTopText: {
+    fontSize: Typography.size.caption,
+    fontWeight: Typography.weight.semibold,
   },
   pressed: {
     opacity: 0.7,

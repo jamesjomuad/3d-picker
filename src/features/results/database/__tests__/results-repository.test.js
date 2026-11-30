@@ -283,6 +283,137 @@ describe('results repository', () => {
     });
   });
 
+  describe('day-of-month filter', () => {
+    beforeEach(async () => {
+      await upsertRecords([
+        makeRecord({
+          sourceId: 'day-0101',
+          id: 'v2-source-day-0101',
+          drawDate: '2025-01-01',
+          result: ['1', '2', '3'],
+        }),
+        makeRecord({
+          sourceId: 'day-0228',
+          id: 'v2-source-day-0228',
+          drawDate: '2026-02-28',
+          result: ['4', '5', '6'],
+        }),
+        makeRecord({
+          sourceId: 'day-0229',
+          id: 'v2-source-day-0229',
+          drawDate: '2024-02-29',
+          result: ['4', '5', '6'],
+        }),
+        makeRecord({
+          sourceId: 'day-0201',
+          id: 'v2-source-day-0201',
+          drawDate: '2026-02-01',
+          result: ['4', '5', '6'],
+        }),
+        makeRecord({
+          sourceId: 'day-1101',
+          id: 'v2-source-day-1101',
+          drawDate: '2026-11-01',
+          result: ['7', '8', '9'],
+        }),
+        makeRecord({
+          sourceId: 'day-1115',
+          id: 'v2-source-day-1115',
+          drawDate: '2026-11-15',
+          result: ['1', '2', '3'],
+        }),
+        makeRecord({
+          sourceId: 'day-1230',
+          id: 'v2-source-day-1230',
+          drawDate: '2026-12-30',
+          result: ['1', '2', '3'],
+        }),
+      ]);
+    });
+
+    it('returns all rows with no selected days', async () => {
+      expect(await getResultsPage({ limit: 10 })).toHaveLength(7);
+      expect(await getRecordCount()).toBe(7);
+    });
+
+    it('finds the same calendar day across months and years', async () => {
+      expect((await getResultsPage({ days: [1], limit: 10 })).map(({ id }) => id)).toEqual([
+        'v2-source-day-1101',
+        'v2-source-day-0201',
+        'v2-source-day-0101',
+      ]);
+      expect(await getRecordCount({ days: [1] })).toBe(3);
+    });
+
+    it('finds day 15 and day 30', async () => {
+      expect((await getResultsPage({ days: [15], limit: 10 })).map(({ id }) => id))
+        .toEqual(['v2-source-day-1115']);
+      expect((await getResultsPage({ days: [30], limit: 10 })).map(({ id }) => id))
+        .toEqual(['v2-source-day-1230']);
+    });
+
+    it('ORs selected days and ignores invalid values', async () => {
+      expect((await getResultsPage({ days: ['1', 1, 15, 30, 0, 32], limit: 10 }))
+        .map(({ id }) => id)).toEqual([
+        'v2-source-day-1230',
+        'v2-source-day-1115',
+        'v2-source-day-1101',
+        'v2-source-day-0201',
+        'v2-source-day-0101',
+      ]);
+    });
+
+    it('ANDs day selection with the month filter', async () => {
+      const page = await getResultsPage({ month: '2026-11', days: [1, 15], limit: 10 });
+
+      expect(page.map(({ id }) => id)).toEqual([
+        'v2-source-day-1115',
+        'v2-source-day-1101',
+      ]);
+      expect(await getRecordCount({ month: '2026-11', days: [1, 15] })).toBe(2);
+      expect(await getDrawDates({ month: '2026-11', days: [1, 15], limit: 10 }))
+        .toEqual(['2026-11-15', '2026-11-01']);
+    });
+
+    it('ANDs search with month and day filters', async () => {
+      const snapshot = await getResultsSnapshot({
+        searchQuery: '123',
+        month: '2026-11',
+        days: [1, 15],
+        limit: 10,
+      });
+
+      expect(snapshot.records.map(({ id }) => id)).toEqual([
+        'v2-source-day-1115',
+        'v2-source-day-1101',
+      ]);
+      expect(snapshot.matchingIds).toEqual(['v2-source-day-1115']);
+      expect(await getMatchingResultIds('123', { month: '2026-11', days: [1, 15] }))
+        .toEqual(['v2-source-day-1115']);
+    });
+
+    it('uses stored ISO draw dates without timezone conversion', async () => {
+      const leap = await getResultsPage({ days: [29], limit: 10 });
+      expect(leap.map(({ drawDate, id }) => ({ drawDate, id }))).toEqual([
+        { drawDate: '2024-02-29', id: 'v2-source-day-0229' },
+      ]);
+      expect(leap[0].timezone).toBe('Asia/Manila');
+
+      const followingDay = await getResultsPage({ days: [28], limit: 10 });
+      expect(followingDay.map(({ drawDate }) => drawDate)).toEqual(['2026-02-28']);
+    });
+
+    it('uses parameterized day values in SQLite', async () => {
+      await getResultsPage({ days: [1, 15], limit: 10 });
+
+      const dayCall = __database.getAllAsync.mock.calls
+        .find(([sql]) => sql.includes('/* day-filter */'));
+      expect(dayCall).toBeDefined();
+      expect(dayCall[0]).toContain('substr(draw_date, 9, 2) IN (?, ?)');
+      expect(dayCall[1]).toEqual(expect.arrayContaining(['01', '15']));
+    });
+  });
+
   it('uses sourceId as stable identity and preserves history missing from latest', async () => {
     await upsertRecords([
       makeRecord({ sources: ['history'] }),

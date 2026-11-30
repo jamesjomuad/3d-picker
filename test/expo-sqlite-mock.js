@@ -101,6 +101,21 @@ function rowMatchesDigitSearch(row, sql, params, startIndex) {
   return { matches: matchesAnyTerm, nextIndex: index };
 }
 
+function rowMatchesDayFilter(row, sql, params, startIndex) {
+  const clause = sql.match(
+    /\/\* day-filter \*\/\s*\(substr\(draw_date,\s*9,\s*2\)\s*IN\s*\(([^)]*)\)\)/i
+  );
+  if (!clause) return { matches: true, nextIndex: startIndex };
+
+  const count = (clause[1].match(/\?/g) ?? []).length;
+  const selectedDays = params.slice(startIndex, startIndex + count).map(String);
+  const day = typeof row.draw_date === 'string' ? row.draw_date.slice(8, 10) : '';
+  return {
+    matches: selectedDays.includes(day),
+    nextIndex: startIndex + count,
+  };
+}
+
 function rowMatchesFilters(row, sql, params = []) {
   let index = 0;
 
@@ -117,7 +132,10 @@ function rowMatchesFilters(row, sql, params = []) {
     if (row.draw_date < start || row.draw_date >= end) return false;
   }
 
-  const digitMatch = rowMatchesDigitSearch(row, sql, params, index);
+  const dayMatch = rowMatchesDayFilter(row, sql, params, index);
+  if (!dayMatch.matches) return false;
+
+  const digitMatch = rowMatchesDigitSearch(row, sql, params, dayMatch.nextIndex);
   return digitMatch.matches;
 }
 

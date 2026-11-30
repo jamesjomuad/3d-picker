@@ -152,6 +152,15 @@ export function getMonthKey(date) {
   return match ? `${match[1]}-${match[2]}` : null;
 }
 
+/** Normalizes selected calendar days into unique, sorted numbers from 1 to 31. */
+export function normalizeSelectedDays(days) {
+  if (!Array.isArray(days)) return [];
+  const values = days
+    .map((day) => (typeof day === 'number' ? day : Number(day)))
+    .filter((day) => Number.isInteger(day) && day >= 1 && day <= 31);
+  return [...new Set(values)].sort((a, b) => a - b);
+}
+
 /** Returns inclusive start and exclusive end bounds for a valid month key. */
 export function getMonthBounds(month) {
   if (typeof month !== 'string') return null;

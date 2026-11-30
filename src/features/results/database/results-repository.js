@@ -1,7 +1,11 @@
 import { loadDrawResults } from '@/services/lottery-storage';
 import { mergeRecords } from '@/services/lottery-merge';
 import { formatCombination } from '@/services/lottery-normalize';
-import { getDrawSession, getMonthBounds } from '@/utils/results-history';
+import {
+  getDrawSession,
+  getMonthBounds,
+  normalizeSelectedDays,
+} from '@/utils/results-history';
 import {
   combinationMatchesSearchQuery,
   parseCombinationSearchTerms,
@@ -445,6 +449,15 @@ function firstCursor(cursors) {
   return Object.values(cursors).find((cursor) => typeof cursor === 'string' && cursor) ?? null;
 }
 
+function buildDayExpression(days, params) {
+  const selectedDays = normalizeSelectedDays(days);
+  if (selectedDays.length === 0) return null;
+
+  const placeholders = selectedDays.map(() => '?').join(', ');
+  for (const day of selectedDays) params.push(String(day).padStart(2, '0'));
+  return `/* day-filter */ (substr(draw_date, 9, 2) IN (${placeholders}))`;
+}
+
 function buildDigitMatchExpression(query, params) {
   const terms = parseCombinationSearchTerms(query);
   if (terms.length === 0) return null;
@@ -466,6 +479,7 @@ function buildDigitMatchExpression(query, params) {
 function buildResultFilters({
   date = null,
   month = null,
+  days = [],
   query = null,
   searchQuery = null,
 } = {}) {
@@ -483,6 +497,9 @@ function buildResultFilters({
     }
   }
 
+  const dayMatch = buildDayExpression(days, params);
+  if (dayMatch) conditions.push(dayMatch);
+
   const activeQuery = typeof searchQuery === 'string'
     ? searchQuery
     : typeof query === 'string' ? query : '';
@@ -495,12 +512,13 @@ function buildResultFilters({
 export async function getResultsPage({
   date = null,
   month = null,
+  days = [],
   query = null,
   limit = RESULTS_PAGE_SIZE,
 } = {}) {
   const db = await getResultsDatabase();
   const pageSize = Number.isFinite(limit) && limit > 0 ? Math.floor(limit) : RESULTS_PAGE_SIZE;
-  const { where, params: filterParams } = buildResultFilters({ date, month, query });
+  const { where, params: filterParams } = buildResultFilters({ date, month, days, query });
   const whereSql = where ? `WHERE ${where} ` : '';
   const rows = await db.getAllAsync(
     `SELECT record_json FROM lotto_results ${whereSql}ORDER BY draw_date DESC, id DESC LIMIT ?`,
@@ -512,6 +530,7 @@ export async function getResultsPage({
 export async function getDrawDates({
   date = null,
   month = null,
+  days = [],
   query = null,
   limit = RESULTS_PAGE_SIZE,
 } = {}) {
@@ -520,7 +539,7 @@ export async function getDrawDates({
   const {
     conditions: filterConditions,
     params: filterParams,
-  } = buildResultFilters({ date, month, query });
+  } = buildResultFilters({ date, month, days, query });
   const conditions = ['draw_date IS NOT NULL', "draw_date <> ''", ...filterConditions];
   const rows = await db.getAllAsync(
     `SELECT DISTINCT draw_date FROM lotto_results
@@ -546,20 +565,20 @@ export async function getDrawMonths() {
     .filter((month) => typeof month === 'string' && /^\d{4}-\d{2}$/.test(month));
 }
 
-export async function searchResults(query, { limit = RESULTS_PAGE_SIZE } = {}) {
-  return getResultsPage({ query, limit });
+export async function searchResults(query, { days = [], limit = RESULTS_PAGE_SIZE } = {}) {
+  return getResultsPage({ days, query, limit });
 }
 
 /**
  * Finds IDs of SQLite rows that match a digit search. SQL narrows the candidate
  * set; the shared matcher gives the final answer without loading record JSON.
  */
-async function getMatchingResultInfo(query, { date = null, month = null } = {}) {
+async function getMatchingResultInfo(query, { date = null, month = null, days = [] } = {}) {
   const terms = parseCombinationSearchTerms(query);
   if (terms.length === 0) return { ids: [], dates: [] };
 
   const db = await getResultsDatabase();
-  const { where, params } = buildResultFilters({ date, month, searchQuery: query });
+  const { where, params } = buildResultFilters({ date, month, days, searchQuery: query });
   const whereSql = where ? `WHERE ${where} ` : '';
   const rows = await db.getAllAsync(
     `SELECT id, numbers, draw_date FROM lotto_results ${whereSql}ORDER BY draw_date DESC, id DESC`,
@@ -583,9 +602,9 @@ export async function getMatchingResultIds(query, options = {}) {
   return ids;
 }
 
-export async function getRecordCount({ date = null, month = null, query = null } = {}) {
+export async function getRecordCount({ date = null, month = null, days = [], query = null } = {}) {
   const db = await getResultsDatabase();
-  const { where, params } = buildResultFilters({ date, month, query });
+  const { where, params } = buildResultFilters({ date, month, days, query });
   const whereSql = where ? ` WHERE ${where}` : '';
   const row = await db.getFirstAsync(
     `SELECT COUNT(*) AS count FROM lotto_results${whereSql}`,
@@ -637,6 +656,7 @@ export async function importLegacyCacheIfEmpty() {
 export async function getResultsSnapshot({
   date = null,
   month = null,
+  days = [],
   query = null,
   searchQuery = null,
   limit = null,
@@ -653,11 +673,11 @@ export async function getResultsSnapshot({
     : typeof query === 'string' ? query : '';
 
   const [pageRecords, drawDates, totalCount, drawMonths, matching] = await Promise.all([
-    getResultsPage({ date, month, limit: effectiveLimit }),
-    getDrawDates({ date, month, limit: effectiveLimit }),
-    getRecordCount({ date, month }),
+    getResultsPage({ date, month, days, limit: effectiveLimit }),
+    getDrawDates({ date, month, days, limit: effectiveLimit }),
+    getRecordCount({ date, month, days }),
     getDrawMonths(),
-    getMatchingResultInfo(activeSearchQuery, { date, month }),
+    getMatchingResultInfo(activeSearchQuery, { date, month, days }),
   ]);
 
   let records = pageRecords;
