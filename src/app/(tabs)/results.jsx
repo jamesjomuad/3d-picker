@@ -3,6 +3,7 @@ import {
   ActivityIndicator,
   AppState,
   FlatList,
+  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -27,6 +28,7 @@ import { useScreenInsets } from '@/hooks/use-screen-insets';
 import { useTheme } from '@/hooks/use-theme';
 import { cancelResultsRequests, useResultsStore } from '@/store/resultsStore';
 import {
+  DRAW_SESSIONS,
   formatDateFilterLabel,
   formatMonthLabel,
   getDateWindow,
@@ -50,6 +52,7 @@ export default function ResultsScreen() {
   const dateFilter = useResultsStore((state) => state.dateFilter);
   const monthFilter = useResultsStore((state) => state.monthFilter);
   const searchQuery = useResultsStore((state) => state.searchQuery);
+  const matchingIds = useResultsStore((state) => state.matchingIds);
   const isLoaded = useResultsStore((state) => state.isLoaded);
   const isRefreshing = useResultsStore((state) => state.isRefreshing);
   const isLoadingMore = useResultsStore((state) => state.isLoadingMore);
@@ -81,6 +84,8 @@ export default function ResultsScreen() {
     dateFilter !== FILTER_ALL || monthFilter !== FILTER_ALL || searchQuery
   );
   const isUnfilteredHistory = !hasActiveFilter;
+  const isSearching = Boolean(searchQuery);
+  const hideDerivedStatus = dateFilter !== FILTER_ALL || monthFilter !== FILTER_ALL;
   const dateWindow = getDateWindow(dates, datePage);
   const monthOptions = useMemo(() => [
     { value: FILTER_ALL, label: 'All months' },
@@ -131,9 +136,21 @@ export default function ResultsScreen() {
     refresh();
   }, [isLoaded, refresh]);
 
-  // Records are already the active date page from SQLite. Keep the same
-  // date-grouped table; only the source of the filtered rows changed.
-  const visibleRows = useMemo(() => groupRecordsByDrawDate(records), [records]);
+  const matchingRecordIds = useMemo(() => new Set(matchingIds ?? []), [matchingIds]);
+
+  // Search keeps every draw in a matching date row so nonmatches can render
+  // grey. Date rows with no matching draw are hidden.
+  const visibleRows = useMemo(() => {
+    const rows = groupRecordsByDrawDate(records);
+    if (!isSearching) return rows;
+
+    return rows.filter((group) => DRAW_SESSIONS.some(
+      ({ key }) => {
+        const record = group.sessions[key];
+        return record && matchingRecordIds.has(record.id);
+      }
+    ));
+  }, [records, isSearching, matchingRecordIds]);
   const hasLocalMore = records.length < totalCount;
 
   const handleRefresh = useCallback(() => {
@@ -194,10 +211,12 @@ export default function ResultsScreen() {
         group={item}
         width={contentWidth}
         onSelectRecord={setSelectedRecord}
-        hideDerivedStatus={hasActiveFilter}
+        hideDerivedStatus={hideDerivedStatus}
+        matchingRecordIds={matchingRecordIds}
+        isSearching={isSearching}
       />
     ),
-    [contentWidth, hasActiveFilter]
+    [contentWidth, hideDerivedStatus, isSearching, matchingRecordIds]
   );
 
   const keyExtractor = useCallback((item) => item.date, []);
@@ -225,11 +244,12 @@ export default function ResultsScreen() {
       <View style={styles.searchRow}>
         <TextInput
           accessibilityLabel="Search results"
-          placeholder="Search cached draws"
+          placeholder="e.g. 123,456"
           placeholderTextColor={theme.textSecondary}
           value={searchDraft}
           onChangeText={handleSearchChange}
-          keyboardType="numeric"
+          // iOS keeps the comma separator available for multi-term searches.
+          keyboardType={Platform.OS === 'ios' ? 'numbers-and-punctuation' : 'numeric'}
           maxLength={60}
           style={[
             styles.searchInput,
@@ -421,7 +441,7 @@ export default function ResultsScreen() {
       <ActivityIndicator color={theme.primary} />
       <ThemedText themeColor="textSecondary">Loading results...</ThemedText>
     </View>
-  ) : records.length === 0 && hasActiveFilter ? (
+  ) : visibleRows.length === 0 && hasActiveFilter ? (
     <View style={[styles.emptyState, { width: contentWidth }]}>
       <ThemedText themeColor="textSecondary">No draws match this filter.</ThemedText>
       <Button variant="outline" size="sm" onPress={handleClearFilters}>
@@ -453,7 +473,7 @@ export default function ResultsScreen() {
         renderItem={renderItem}
         keyExtractor={keyExtractor}
         ListHeaderComponent={header}
-        ListFooterComponent={records.length > 0 ? footer : null}
+        ListFooterComponent={visibleRows.length > 0 ? footer : null}
         ListEmptyComponent={empty}
         contentContainerStyle={[styles.contentContainer, contentPadding]}
         onRefresh={handleRefresh}

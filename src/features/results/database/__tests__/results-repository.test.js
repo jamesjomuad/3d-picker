@@ -8,6 +8,7 @@ import {
 import {
   getDrawDates,
   getDrawMonths,
+  getMatchingResultIds,
   getRecordCount,
   getResultsPage,
   getResultsSnapshot,
@@ -177,6 +178,111 @@ describe('results repository', () => {
     ).toBe(false);
   });
 
+  describe('digit-frequency search', () => {
+    beforeEach(async () => {
+      await upsertRecords([
+        makeRecord({
+          sourceId: '1101',
+          id: 'v2-source-1101',
+          result: ['1', '2', '3'],
+        }),
+        makeRecord({
+          sourceId: '1102',
+          id: 'v2-source-1102',
+          drawDate: '2026-10-31',
+          result: ['3', '2', '1'],
+        }),
+        makeRecord({
+          sourceId: '1103',
+          id: 'v2-source-1103',
+          drawDate: '2026-10-30',
+          result: ['0', '0', '1'],
+        }),
+        makeRecord({
+          sourceId: '1104',
+          id: 'v2-source-1104',
+          drawDate: '2026-10-29',
+          result: ['1', '0', '1'],
+        }),
+        makeRecord({
+          sourceId: '1105',
+          id: 'v2-source-1105',
+          drawDate: '2026-10-28',
+          result: ['4', '5', '6'],
+        }),
+      ]);
+    });
+
+    it('searches all SQLite rows with order-independent digits', async () => {
+      expect(await getMatchingResultIds('123')).toEqual([
+        'v2-source-1101',
+        'v2-source-1102',
+      ]);
+      expect((await searchResults('123')).map((record) => record.id)).toEqual([
+        'v2-source-1101',
+        'v2-source-1102',
+      ]);
+    });
+
+    it('handles repeated digits, leading zeros and OR terms', async () => {
+      expect(await getMatchingResultIds('00')).toEqual(['v2-source-1103']);
+      expect(await getMatchingResultIds('000')).toEqual([]);
+      expect(await getMatchingResultIds('123, 456')).toEqual([
+        'v2-source-1101',
+        'v2-source-1102',
+        'v2-source-1105',
+      ]);
+      expect(await getMatchingResultIds('11, 11')).toEqual(['v2-source-1104']);
+    });
+
+    it('combines search with the month filter', async () => {
+      expect(await getMatchingResultIds('123', { month: '2026-10' })).toEqual([
+        'v2-source-1102',
+      ]);
+      expect(await getMatchingResultIds('456', { month: '2026-11' })).toEqual([]);
+    });
+
+    it('narrows SQLite reads and uses parameterized digit counts', async () => {
+      await getMatchingResultIds('123');
+
+      const searchCall = __database.getAllAsync.mock.calls
+        .find(([sql]) => sql.includes('/* digit-match */'));
+      expect(searchCall).toBeDefined();
+      expect(searchCall[0]).toContain('SELECT id, numbers, draw_date FROM lotto_results');
+      expect(searchCall[0]).toContain(
+        'length(numbers) - length(replace(numbers, ?, \'\')) >= ?'
+      );
+      expect(searchCall[0]).not.toContain('LIKE');
+      expect(searchCall[1]).toEqual(expect.arrayContaining(['1', 1, '2', 1, '3', 1]));
+    });
+
+    it('keeps nonmatching rows in the snapshot while marking matches', async () => {
+      const snapshot = await getResultsSnapshot({ searchQuery: '000', limit: 10 });
+      expect(snapshot.records).toHaveLength(5);
+      expect(snapshot.matchingIds).toEqual([]);
+
+      const matching = await getResultsSnapshot({ searchQuery: '123', limit: 10 });
+      expect(matching.records).toHaveLength(5);
+      expect(matching.matchingIds).toEqual([
+        'v2-source-1101',
+        'v2-source-1102',
+      ]);
+    });
+
+    it('loads matches outside the visible page', async () => {
+      const snapshot = await getResultsSnapshot({ searchQuery: '123', limit: 1 });
+
+      expect(snapshot.records.map(({ id }) => id)).toEqual([
+        'v2-source-1101',
+        'v2-source-1102',
+      ]);
+      expect(snapshot.matchingIds).toEqual([
+        'v2-source-1101',
+        'v2-source-1102',
+      ]);
+    });
+  });
+
   it('uses sourceId as stable identity and preserves history missing from latest', async () => {
     await upsertRecords([
       makeRecord({ sources: ['history'] }),
@@ -335,7 +441,7 @@ describe('results repository', () => {
     expect(bounded.drawMonths).toEqual(['2026-11']);
   });
 
-  it('applies month and query filters to the bounded snapshot', async () => {
+  it('applies the month filter and returns search matches separately', async () => {
     await upsertRecords([
       makeRecord(),
       makeRecord({
@@ -344,13 +450,26 @@ describe('results repository', () => {
         drawDate: '2026-12-01',
         result: ['0', '0', '5'],
       }),
+      makeRecord({
+        sourceId: '1003',
+        id: 'v2-source-1003',
+        drawDate: '2026-12-02',
+        result: ['7', '8', '9'],
+      }),
     ]);
 
-    const snapshot = await getResultsSnapshot({ month: '2026-12', query: '005', limit: 10 });
-    expect(snapshot.records).toHaveLength(1);
-    expect(snapshot.records[0].drawDate).toBe('2026-12-01');
-    expect(snapshot.drawDates).toEqual(['2026-12-01']);
-    expect(snapshot.totalCount).toBe(1);
+    const snapshot = await getResultsSnapshot({
+      month: '2026-12',
+      searchQuery: '005',
+      limit: 10,
+    });
+    expect(snapshot.records.map((record) => record.drawDate)).toEqual([
+      '2026-12-02',
+      '2026-12-01',
+    ]);
+    expect(snapshot.drawDates).toEqual(['2026-12-02', '2026-12-01']);
+    expect(snapshot.totalCount).toBe(2);
+    expect(snapshot.matchingIds).toEqual(['v2-source-1002']);
     expect(snapshot.drawMonths).toEqual(['2026-12', '2026-11']);
   });
 

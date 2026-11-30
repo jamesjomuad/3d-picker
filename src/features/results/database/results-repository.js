@@ -2,6 +2,10 @@ import { loadDrawResults } from '@/services/lottery-storage';
 import { mergeRecords } from '@/services/lottery-merge';
 import { formatCombination } from '@/services/lottery-normalize';
 import { getDrawSession, getMonthBounds } from '@/utils/results-history';
+import {
+  combinationMatchesSearchQuery,
+  parseCombinationSearchTerms,
+} from '@/utils/results-search';
 
 import { getResultsDatabase } from './results-database';
 import {
@@ -441,7 +445,30 @@ function firstCursor(cursors) {
   return Object.values(cursors).find((cursor) => typeof cursor === 'string' && cursor) ?? null;
 }
 
-function buildResultFilters({ date = null, month = null, query = null } = {}) {
+function buildDigitMatchExpression(query, params) {
+  const terms = parseCombinationSearchTerms(query);
+  if (terms.length === 0) return null;
+
+  const termExpressions = terms.map((term) => {
+    const digitClauses = [];
+    for (const [digit, count] of term.counts) {
+      digitClauses.push(
+        `(length(numbers) - length(replace(numbers, ?, '')) >= ?)`
+      );
+      params.push(digit, count);
+    }
+    return `/* digit-term */ (${digitClauses.join(' AND ')})`;
+  });
+
+  return `/* digit-match */ (${termExpressions.join(' OR ')})`;
+}
+
+function buildResultFilters({
+  date = null,
+  month = null,
+  query = null,
+  searchQuery = null,
+} = {}) {
   const conditions = [];
   const params = [];
 
@@ -456,12 +483,11 @@ function buildResultFilters({ date = null, month = null, query = null } = {}) {
     }
   }
 
-  const needle = typeof query === 'string' ? query.trim() : '';
-  if (needle) {
-    conditions.push('(numbers LIKE ? OR game_name LIKE ? OR game_code LIKE ?)');
-    const pattern = `%${needle}%`;
-    params.push(pattern, pattern, pattern);
-  }
+  const activeQuery = typeof searchQuery === 'string'
+    ? searchQuery
+    : typeof query === 'string' ? query : '';
+  const digitMatch = buildDigitMatchExpression(activeQuery, params);
+  if (digitMatch) conditions.push(digitMatch);
 
   return { conditions, params, where: conditions.join(' AND ') };
 }
@@ -521,18 +547,40 @@ export async function getDrawMonths() {
 }
 
 export async function searchResults(query, { limit = RESULTS_PAGE_SIZE } = {}) {
-  const needle = typeof query === 'string' ? query.trim() : '';
-  if (!needle) return [];
+  return getResultsPage({ query, limit });
+}
+
+/**
+ * Finds IDs of SQLite rows that match a digit search. SQL narrows the candidate
+ * set; the shared matcher gives the final answer without loading record JSON.
+ */
+async function getMatchingResultInfo(query, { date = null, month = null } = {}) {
+  const terms = parseCombinationSearchTerms(query);
+  if (terms.length === 0) return { ids: [], dates: [] };
+
   const db = await getResultsDatabase();
-  const pageSize = Number.isFinite(limit) && limit > 0 ? Math.floor(limit) : RESULTS_PAGE_SIZE;
-  const pattern = `%${needle}%`;
+  const { where, params } = buildResultFilters({ date, month, searchQuery: query });
+  const whereSql = where ? `WHERE ${where} ` : '';
   const rows = await db.getAllAsync(
-    `SELECT record_json FROM lotto_results
-     WHERE numbers LIKE ? OR game_name LIKE ? OR game_code LIKE ?
-     ORDER BY draw_date DESC, id DESC LIMIT ?`,
-    [pattern, pattern, pattern, pageSize]
+    `SELECT id, numbers, draw_date FROM lotto_results ${whereSql}ORDER BY draw_date DESC, id DESC`,
+    params
   );
-  return (rows ?? []).map(parseStoredRecord).filter(Boolean);
+
+  const ids = new Set();
+  const dates = new Set();
+  for (const row of rows ?? []) {
+    if (!row?.id || !combinationMatchesSearchQuery(row.numbers, query)) continue;
+    ids.add(row.id);
+    if (typeof row.draw_date === 'string' && row.draw_date.length > 0) {
+      dates.add(row.draw_date);
+    }
+  }
+  return { ids: [...ids], dates: [...dates] };
+}
+
+export async function getMatchingResultIds(query, options = {}) {
+  const { ids } = await getMatchingResultInfo(query, options);
+  return ids;
 }
 
 export async function getRecordCount({ date = null, month = null, query = null } = {}) {
@@ -585,11 +633,12 @@ export async function importLegacyCacheIfEmpty() {
   }
 }
 
-/** One bounded snapshot for the screen: page rows, all dates, and sync state. */
+/** One snapshot for the screen: page rows, matching dates, and sync state. */
 export async function getResultsSnapshot({
   date = null,
   month = null,
   query = null,
+  searchQuery = null,
   limit = null,
 } = {}) {
   await importLegacyCacheIfEmpty();
@@ -599,13 +648,36 @@ export async function getResultsSnapshot({
     metadata[RESULTS_METADATA_KEYS.DISPLAY_LIMIT]
   );
   const effectiveLimit = limit === null ? displayLimit : limit;
+  const activeSearchQuery = typeof searchQuery === 'string'
+    ? searchQuery
+    : typeof query === 'string' ? query : '';
 
-  const [records, drawDates, totalCount, drawMonths] = await Promise.all([
-    getResultsPage({ date, month, query, limit: effectiveLimit }),
-    getDrawDates({ date, month, query, limit: effectiveLimit }),
-    getRecordCount({ date, month, query }),
+  const [pageRecords, drawDates, totalCount, drawMonths, matching] = await Promise.all([
+    getResultsPage({ date, month, limit: effectiveLimit }),
+    getDrawDates({ date, month, limit: effectiveLimit }),
+    getRecordCount({ date, month }),
     getDrawMonths(),
+    getMatchingResultInfo(activeSearchQuery, { date, month }),
   ]);
+
+  let records = pageRecords;
+  if (matching.dates.length > 0) {
+    const byId = new Map(pageRecords.map((record) => [record.id, record]));
+    for (const drawDate of matching.dates) {
+      const relatedRecords = await getResultsPage({
+        date: drawDate,
+        limit: Number.MAX_SAFE_INTEGER,
+      });
+      for (const record of relatedRecords) {
+        if (!byId.has(record.id)) byId.set(record.id, record);
+      }
+    }
+    records = [...byId.values()].sort(
+      (a, b) =>
+        String(b.drawDate ?? '').localeCompare(String(a.drawDate ?? '')) ||
+        String(b.id).localeCompare(String(a.id))
+    );
+  }
 
   const gameCodes = cleanGameCodes(
     parseJsonMetadata(metadata[RESULTS_METADATA_KEYS.GAME_CODES], [])
@@ -619,6 +691,7 @@ export async function getResultsSnapshot({
     drawDates,
     drawMonths,
     totalCount,
+    matchingIds: matching.ids,
     displayLimit,
     gameCodes,
     historyCursors,

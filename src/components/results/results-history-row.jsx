@@ -58,6 +58,8 @@ export const ResultsHistoryRow = memo(function ResultsHistoryRow({
   width,
   onSelectRecord,
   hideDerivedStatus = false,
+  matchingRecordIds = null,
+  isSearching = false,
 }) {
   const theme = useTheme();
   const fullDate = formatDrawDate(group.date);
@@ -89,11 +91,14 @@ export const ResultsHistoryRow = memo(function ResultsHistoryRow({
             date: group.date,
           });
         const isAvailable = state === DRAW_DISPLAY_STATES.AVAILABLE;
+        const isMuted = isAvailable
+          && isSearching
+          && !matchingRecordIds?.has(record.id);
         const stateLabel =
           DRAW_STATE_LABELS[state] ??
           DRAW_STATE_LABELS[DRAW_DISPLAY_STATES.UNKNOWN];
         const detail = isAvailable
-          ? `winning combination ${combinationLabel(record.result)}`
+          ? `winning combination ${combinationLabel(record.result)}${isMuted ? ', no match' : ''}`
           : stateLabel;
         const cellLabel = `${fullDate}, ${session.label} draw, ${detail}`;
         const statusColor =
@@ -118,6 +123,7 @@ export const ResultsHistoryRow = memo(function ResultsHistoryRow({
                 result={record.result}
                 size={20}
                 gap={2}
+                muted={isMuted}
                 accessibilityLabel={`${session.label}: ${combinationLabel(
                   record.result
                 )}`}

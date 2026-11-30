@@ -71,6 +71,36 @@ function likeNeedle(value) {
   return String(value ?? '').replace(/^%|%$/g, '').toLowerCase();
 }
 
+function rowMatchesDigitSearch(row, sql, params, startIndex) {
+  const markerIndex = sql.indexOf('/* digit-match */');
+  if (markerIndex === -1) return { matches: true, nextIndex: startIndex };
+
+  const expression = sql.slice(markerIndex);
+  const termParts = expression.split('/* digit-term */').slice(1);
+  if (termParts.length === 0) return { matches: false, nextIndex: startIndex };
+
+  let index = startIndex;
+  let matchesAnyTerm = false;
+  const clausePattern =
+    /length\(numbers\)\s*-\s*length\(replace\(numbers,\s*\?,\s*''\)\)\s*>=\s*\?/gi;
+
+  for (const termPart of termParts) {
+    const clauses = [...termPart.matchAll(clausePattern)];
+    let matchesTerm = clauses.length > 0;
+    for (const _clause of clauses) {
+      const digit = String(params[index]);
+      const required = Number(params[index + 1]);
+      index += 2;
+      const available = [...String(row.numbers ?? '')]
+        .filter((value) => value === digit).length;
+      if (!Number.isFinite(required) || available < required) matchesTerm = false;
+    }
+    if (matchesTerm) matchesAnyTerm = true;
+  }
+
+  return { matches: matchesAnyTerm, nextIndex: index };
+}
+
 function rowMatchesFilters(row, sql, params = []) {
   let index = 0;
 
@@ -87,16 +117,8 @@ function rowMatchesFilters(row, sql, params = []) {
     if (row.draw_date < start || row.draw_date >= end) return false;
   }
 
-  const likeClauses = [...sql.matchAll(/(?:numbers|game_name|game_code) LIKE \?/gi)];
-  if (likeClauses.length > 0) {
-    const needle = likeNeedle(params[index]);
-    index += likeClauses.length;
-    const matches = [row.numbers, row.game_name, row.game_code]
-      .some((value) => String(value ?? '').toLowerCase().includes(needle));
-    if (!matches) return false;
-  }
-
-  return true;
+  const digitMatch = rowMatchesDigitSearch(row, sql, params, index);
+  return digitMatch.matches;
 }
 
 const database = {
@@ -200,6 +222,17 @@ function applyImplementations() {
           .filter((date) => typeof date === 'string' && date.length > 0)
       )].sort().reverse();
       return dates.slice(0, matchLimit(params)).map((draw_date) => ({ draw_date }));
+    }
+
+    if (/SELECT id, numbers(?:, draw_date)? FROM lotto_results/i.test(sql)) {
+      return [...state.rows.values()]
+        .filter((row) => rowMatchesFilters(row, sql, params))
+        .sort(
+          (a, b) =>
+            String(b.draw_date ?? '').localeCompare(String(a.draw_date ?? '')) ||
+            String(b.id).localeCompare(String(a.id))
+        )
+        .map(({ id, numbers, draw_date: drawDate }) => ({ id, numbers, draw_date: drawDate }));
     }
 
     if (/SELECT record_json FROM lotto_results/i.test(sql)) {

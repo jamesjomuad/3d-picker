@@ -1,6 +1,6 @@
 import React from 'react';
 import { act, create } from 'react-test-renderer';
-import { AppState, FlatList, Text, TextInput } from 'react-native';
+import { AppState, FlatList, Platform, Text, TextInput } from 'react-native';
 
 import ResultsScreen from '@/app/(tabs)/results';
 
@@ -28,8 +28,15 @@ jest.mock('@/components/results/results-history-row', () => {
 
   return {
     ResultsHistoryHeader: () => React.createElement(Text, null, 'HEADER'),
-    ResultsHistoryRow: ({ group, onSelectRecord }) => {
+    ResultsHistoryRow: ({
+      group,
+      onSelectRecord,
+      matchingRecordIds,
+      isSearching,
+      hideDerivedStatus,
+    }) => {
       const firstRecord = SESSION_KEYS.map((key) => group.sessions[key]).find(Boolean);
+      const matchingLabel = [...(matchingRecordIds ?? [])].join(',');
       const values = SESSION_KEYS.map((key) => {
         const record = group.sessions[key];
         return record ? record.result.join('') : '—';
@@ -39,6 +46,7 @@ jest.mock('@/components/results/results-history-row', () => {
         Pressable,
         {
           testID: `row-${group.date}`,
+          accessibilityLabel: `matching=${matchingLabel};searching=${Boolean(isSearching)};hideDerived=${Boolean(hideDerivedStatus)}`,
           onPress: () => onSelectRecord(firstRecord),
         },
         React.createElement(Text, null, `${group.date}: ${values.join('|')}`)
@@ -129,6 +137,7 @@ function makeState(overrides = {}) {
     dateFilter: 'all',
     monthFilter: 'all',
     searchQuery: '',
+    matchingIds: [],
     isLoaded: true,
     isRefreshing: false,
     isLoadingMore: false,
@@ -144,6 +153,7 @@ function makeState(overrides = {}) {
     emptyOlderPage: false,
     load: jest.fn(),
     setDateFilter: jest.fn(),
+    setMonthFilter: jest.fn(),
     setSearchQuery: jest.fn(),
     clearFilters: jest.fn(),
     refresh: jest.fn(),
@@ -416,5 +426,62 @@ describe('Results screen SQLite integration', () => {
     } finally {
       jest.useRealTimers();
     }
+  });
+
+  it('offers comma-capable numeric input for multi-term searches', () => {
+    mockState = makeState();
+    const root = renderScreen();
+    const input = root.root.findByType(TextInput);
+
+    expect(input.props.placeholder).toBe('e.g. 123,456');
+    expect(input.props.keyboardType).toBe(
+      Platform.OS === 'ios' ? 'numbers-and-punctuation' : 'numeric'
+    );
+  });
+
+  it('hides date rows with no matching draw', () => {
+    mockState = makeState({
+      searchQuery: '123,456',
+      matchingIds: ['2pm-2'],
+    });
+    const root = renderScreen();
+
+    expect(findRowByTestId(root, 'row-2026-11-26').props.accessibilityLabel)
+      .toBe('matching=2pm-2;searching=true;hideDerived=false');
+    expect(findRowByTestId(root, 'row-2026-11-27')).toBeUndefined();
+    expect(textContent(root)).toContain('2026-11-26: 123|456|789');
+  });
+
+  it('shows an empty state when no saved draw matches', () => {
+    mockState = makeState({
+      searchQuery: '999',
+      matchingIds: [],
+    });
+    const root = renderScreen();
+
+    expect(textContent(root)).toContain('No draws match this filter.');
+    expect(findRowByTestId(root, 'row-2026-11-26')).toBeUndefined();
+    expect(findRowByTestId(root, 'row-2026-11-27')).toBeUndefined();
+  });
+
+  it('keeps search highlighting while a month filter is active', () => {
+    mockState = makeState({
+      searchQuery: '037',
+      monthFilter: '2026-11',
+      matchingIds: ['2pm-2'],
+    });
+    const root = renderScreen();
+
+    expect(findRowByTestId(root, 'row-2026-11-26').props.accessibilityLabel)
+      .toBe('matching=2pm-2;searching=true;hideDerived=true');
+    expect(findRowByTestId(root, 'row-2026-11-27')).toBeUndefined();
+  });
+
+  it('stops muting rows when the search clears', () => {
+    mockState = makeState({ matchingIds: [] });
+    const root = renderScreen();
+
+    expect(findRowByTestId(root, 'row-2026-11-26').props.accessibilityLabel)
+      .toBe('matching=;searching=false;hideDerived=false');
   });
 });

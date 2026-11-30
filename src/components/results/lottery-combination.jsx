@@ -12,12 +12,15 @@ function digitsFrom(result) {
   return digits.every((digit) => DIGIT_PATTERN.test(digit)) ? digits : null;
 }
 
-/** One compact yellow lottery ball. Digits stay strings, so zeros survive. */
-export const LotteryBall = memo(function LotteryBall({ digit, size = 20 }) {
+/** One compact lottery ball. Digits stay strings, so zeros survive. */
+export const LotteryBall = memo(function LotteryBall({ digit, size = 20, muted = false }) {
   const theme = useTheme();
   const value = String(digit ?? '');
 
   if (!DIGIT_PATTERN.test(value)) return null;
+
+  const backgroundColor = muted ? theme.lotteryBallMuted : theme.lotteryBall;
+  const borderColor = muted ? theme.lotteryBallMutedBorder : theme.lotteryBallBorder;
 
   return (
     <View
@@ -27,9 +30,9 @@ export const LotteryBall = memo(function LotteryBall({ digit, size = 20 }) {
           width: size,
           height: size,
           borderRadius: size / 2,
-          backgroundColor: theme.lotteryBall,
-          borderColor: theme.lotteryBallBorder,
-          shadowColor: theme.lotteryBallBorder,
+          backgroundColor,
+          borderColor,
+          shadowColor: borderColor,
         },
       ]}>
       <View
@@ -41,7 +44,8 @@ export const LotteryBall = memo(function LotteryBall({ digit, size = 20 }) {
             width: size * 0.42,
             height: Math.max(1, size * 0.16),
             borderRadius: size * 0.08,
-            backgroundColor: theme.primaryText,
+            backgroundColor: muted ? borderColor : theme.primaryText,
+            opacity: muted ? 0.16 : 0.4,
           },
         ]}
       />
@@ -50,7 +54,7 @@ export const LotteryBall = memo(function LotteryBall({ digit, size = 20 }) {
         style={[
           styles.digit,
           {
-            color: theme.lotteryBallText,
+            color: muted ? theme.lotteryBallMutedText : theme.lotteryBallText,
             fontSize: Math.max(10, Math.round(size * 0.58)),
             lineHeight: size,
           },
@@ -66,6 +70,7 @@ export const LotteryCombination = memo(function LotteryCombination({
   result,
   size = 20,
   gap = 2,
+  muted = false,
   accessibilityLabel,
 }) {
   const theme = useTheme();
@@ -90,7 +95,12 @@ export const LotteryCombination = memo(function LotteryCombination({
       accessibilityLabel={accessibilityLabel ?? `Winning combination ${digits.join('')}`}
       style={[styles.combination, { columnGap: gap }]}>
       {digits.map((digit, index) => (
-        <LotteryBall key={`${index}-${digit}`} digit={digit} size={size} />
+        <LotteryBall
+          key={`${index}-${digit}`}
+          digit={digit}
+          size={size}
+          muted={muted}
+        />
       ))}
     </View>
   );

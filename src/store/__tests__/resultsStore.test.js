@@ -1,4 +1,5 @@
 import {
+  getMatchingResultIds,
   getResultsPage,
   getResultsSnapshot,
   setDisplayLimit,
@@ -15,6 +16,7 @@ import {
 } from '@/store/resultsStore';
 
 jest.mock('@/features/results/database/results-repository', () => ({
+  getMatchingResultIds: jest.fn(),
   getResultsPage: jest.fn(),
   getResultsSnapshot: jest.fn(),
   setDisplayLimit: jest.fn(),
@@ -40,6 +42,7 @@ const snapshot = {
   records: [record('1', '2026-11-27')],
   drawDates: ['2026-11-27'],
   drawMonths: ['2026-11'],
+  matchingIds: ['v2-1'],
   totalCount: 1,
   gameCodes: ['3d_lotto_2pm'],
   historyCursors: { '3d_lotto_2pm': 'cursor-1' },
@@ -59,6 +62,7 @@ beforeEach(() => {
     dateFilter: 'all',
     monthFilter: 'all',
     searchQuery: '',
+    matchingIds: [],
     isLoaded: false,
     isRefreshing: false,
     isLoadingMore: false,
@@ -76,6 +80,7 @@ beforeEach(() => {
 
   getResultsSnapshot.mockResolvedValue(snapshot);
   getResultsPage.mockResolvedValue(snapshot.records);
+  getMatchingResultIds.mockResolvedValue(snapshot.matchingIds);
   setDisplayLimit.mockResolvedValue(400);
   syncRefresh.mockResolvedValue({ success: true, reason: null });
   syncLoadOlder.mockResolvedValue({ success: true, reason: null });
@@ -428,7 +433,11 @@ describe('useResultsStore month and search filters', () => {
     await useResultsStore.getState().setMonthFilter('2026-11');
 
     expect(getResultsSnapshot).toHaveBeenCalledWith(
-      expect.objectContaining({ date: null, month: '2026-11', query: null })
+      expect.objectContaining({
+        date: null,
+        month: '2026-11',
+        searchQuery: null,
+      })
     );
     expect(useResultsStore.getState()).toMatchObject({
       monthFilter: '2026-11',
@@ -436,8 +445,12 @@ describe('useResultsStore month and search filters', () => {
       records: snapshot.records,
       drawDates: snapshot.drawDates,
       drawMonths: snapshot.drawMonths,
+      matchingIds: snapshot.matchingIds,
       totalCount: snapshot.totalCount,
     });
+    expect(syncRefresh).not.toHaveBeenCalled();
+    expect(syncLoadOlder).not.toHaveBeenCalled();
+    expect(syncYesterdayCorrections).not.toHaveBeenCalled();
   });
 
   it('clears the month filter when All months is chosen', async () => {
@@ -462,20 +475,58 @@ describe('useResultsStore month and search filters', () => {
     await useResultsStore.getState().setSearchQuery('  037  ');
 
     expect(getResultsSnapshot).toHaveBeenCalledWith(
-      expect.objectContaining({ query: '037' })
+      expect.objectContaining({ searchQuery: '037' })
     );
-    expect(useResultsStore.getState().searchQuery).toBe('037');
+    expect(useResultsStore.getState()).toMatchObject({
+      searchQuery: '037',
+      matchingIds: snapshot.matchingIds,
+    });
+    expect(syncRefresh).not.toHaveBeenCalled();
+    expect(syncLoadOlder).not.toHaveBeenCalled();
+    expect(syncYesterdayCorrections).not.toHaveBeenCalled();
   });
 
   it('treats an empty search as no query', async () => {
-    useResultsStore.setState({ searchQuery: '037' });
+    useResultsStore.setState({ searchQuery: '037', matchingIds: ['v2-1'] });
+    getResultsSnapshot.mockResolvedValueOnce({ ...snapshot, matchingIds: [] });
 
     await useResultsStore.getState().setSearchQuery('   ');
 
     expect(getResultsSnapshot).toHaveBeenCalledWith(
-      expect.objectContaining({ query: null })
+      expect.objectContaining({ searchQuery: null })
     );
-    expect(useResultsStore.getState().searchQuery).toBe('');
+    expect(useResultsStore.getState()).toMatchObject({
+      searchQuery: '',
+      matchingIds: [],
+    });
+    expect(syncRefresh).not.toHaveBeenCalled();
+  });
+
+  it('keeps month and search filters independent', async () => {
+    useResultsStore.setState({
+      monthFilter: '2026-11',
+      searchQuery: '037',
+      matchingIds: ['v2-1'],
+    });
+
+    await useResultsStore.getState().setSearchQuery('456');
+
+    expect(getResultsSnapshot).toHaveBeenCalledWith(
+      expect.objectContaining({ month: '2026-11', searchQuery: '456' })
+    );
+    expect(useResultsStore.getState().monthFilter).toBe('2026-11');
+
+    await useResultsStore.getState().setMonthFilter('2026-10');
+
+    expect(getResultsSnapshot).toHaveBeenLastCalledWith(
+      expect.objectContaining({ month: '2026-10', searchQuery: '456' })
+    );
+    expect(useResultsStore.getState()).toMatchObject({
+      monthFilter: '2026-10',
+      searchQuery: '456',
+      matchingIds: snapshot.matchingIds,
+    });
+    expect(syncRefresh).not.toHaveBeenCalled();
   });
 
   it('clears every filter together', async () => {
@@ -483,7 +534,9 @@ describe('useResultsStore month and search filters', () => {
       dateFilter: '2026-11-27',
       monthFilter: '2026-11',
       searchQuery: '037',
+      matchingIds: ['v2-1'],
     });
+    getResultsSnapshot.mockResolvedValueOnce({ ...snapshot, matchingIds: [] });
 
     await useResultsStore.getState().clearFilters();
 
@@ -492,11 +545,15 @@ describe('useResultsStore month and search filters', () => {
       dateFilter: 'all',
       monthFilter: 'all',
       searchQuery: '',
+      matchingIds: [],
       records: snapshot.records,
       drawDates: snapshot.drawDates,
       drawMonths: snapshot.drawMonths,
       totalCount: snapshot.totalCount,
     });
+    expect(syncRefresh).not.toHaveBeenCalled();
+    expect(syncLoadOlder).not.toHaveBeenCalled();
+    expect(syncYesterdayCorrections).not.toHaveBeenCalled();
   });
 
   it('preserves active filters when refresh reloads SQLite', async () => {
@@ -513,7 +570,7 @@ describe('useResultsStore month and search filters', () => {
       expect.objectContaining({
         date: '2026-11-27',
         month: '2026-11',
-        query: '037',
+        searchQuery: '037',
       })
     );
   });

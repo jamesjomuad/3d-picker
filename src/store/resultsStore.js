@@ -1,6 +1,7 @@
 import { create } from 'zustand';
 
 import {
+  getMatchingResultIds,
   getResultsPage,
   getResultsSnapshot,
   setDisplayLimit,
@@ -38,10 +39,10 @@ function resultFilters(state, overrides = {}) {
   const month = overrides.month !== undefined
     ? overrides.month
     : state.monthFilter !== FILTER_ALL ? state.monthFilter : null;
-  const query = overrides.query !== undefined
-    ? overrides.query
+  const searchQuery = overrides.searchQuery !== undefined
+    ? overrides.searchQuery
     : state.searchQuery || null;
-  return { date, month, query };
+  return { date, month, searchQuery };
 }
 
 function nextFilterGeneration() {
@@ -109,6 +110,9 @@ export const useResultsStore = create((set, get) => ({
   /** @type {string} Active cached-results search query */
   searchQuery: '',
 
+  /** @type {string[]} IDs of rows matching the active digit search */
+  matchingIds: [],
+
   /** @type {boolean} Whether SQLite has been read */
   isLoaded: false,
 
@@ -160,6 +164,7 @@ export const useResultsStore = create((set, get) => ({
       rememberCursors(snapshot.historyCursors);
       set({
         ...snapshot,
+        matchingIds: snapshot.matchingIds ?? [],
         drawMonths: snapshot.drawMonths ?? [],
         displayLimit: snapshot.displayLimit ?? get().displayLimit,
         dateFilter: FILTER_ALL,
@@ -187,6 +192,7 @@ export const useResultsStore = create((set, get) => ({
       dateFilter: FILTER_ALL,
       monthFilter: FILTER_ALL,
       searchQuery: '',
+      matchingIds: [],
       isLoaded: true,
       isRefreshing: false,
       isLoadingMore: false,
@@ -217,14 +223,22 @@ export const useResultsStore = create((set, get) => ({
     set({ dateFilter, error: null, olderError: null, emptyOlderPage: false });
 
     try {
-      const records = await getResultsPage({
-        ...resultFilters(get(), {
-          date: dateFilter === FILTER_ALL ? null : dateFilter,
-        }),
-        limit: RESULTS_PAGE_SIZE,
+      const filters = resultFilters(get(), {
+        date: dateFilter === FILTER_ALL ? null : dateFilter,
       });
+      const [records, matchingIds] = await Promise.all([
+        getResultsPage({
+          date: filters.date,
+          month: filters.month,
+          limit: RESULTS_PAGE_SIZE,
+        }),
+        getMatchingResultIds(filters.searchQuery, {
+          date: filters.date,
+          month: filters.month,
+        }),
+      ]);
       if (!isCurrent()) return;
-      set({ records });
+      set({ records, matchingIds });
     } catch (error) {
       if (!isCurrent()) return;
       console.warn('Failed to filter saved draw results:', error);
@@ -265,6 +279,7 @@ export const useResultsStore = create((set, get) => ({
         records: snapshot.records ?? [],
         drawDates: snapshot.drawDates ?? [],
         drawMonths: snapshot.drawMonths ?? get().drawMonths,
+        matchingIds: snapshot.matchingIds ?? [],
         totalCount: snapshot.totalCount ?? get().totalCount,
       });
     } catch (error) {
@@ -287,13 +302,14 @@ export const useResultsStore = create((set, get) => ({
 
     try {
       const snapshot = await getResultsSnapshot(resultFilters(get(), {
-        query: searchQuery || null,
+        searchQuery: searchQuery || null,
       }));
       if (!isCurrent()) return;
       set({
         records: snapshot.records ?? [],
         drawDates: snapshot.drawDates ?? [],
         drawMonths: snapshot.drawMonths ?? get().drawMonths,
+        matchingIds: snapshot.matchingIds ?? [],
         totalCount: snapshot.totalCount ?? get().totalCount,
       });
     } catch (error) {
@@ -311,6 +327,7 @@ export const useResultsStore = create((set, get) => ({
       dateFilter: FILTER_ALL,
       monthFilter: FILTER_ALL,
       searchQuery: '',
+      matchingIds: [],
       error: null,
       olderError: null,
       emptyOlderPage: false,
@@ -321,6 +338,7 @@ export const useResultsStore = create((set, get) => ({
       if (!isCurrent()) return;
       set({
         ...snapshot,
+        matchingIds: snapshot.matchingIds ?? [],
         displayLimit: snapshot.displayLimit ?? get().displayLimit,
       });
     } catch (error) {
@@ -339,6 +357,7 @@ export const useResultsStore = create((set, get) => ({
     const snapshot = await getResultsSnapshot(resultFilters(get()));
     set({
       ...snapshot,
+      matchingIds: snapshot.matchingIds ?? [],
       drawMonths: snapshot.drawMonths ?? get().drawMonths,
       displayLimit: snapshot.displayLimit ?? get().displayLimit,
       ...updates,
