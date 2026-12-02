@@ -10,7 +10,7 @@ import {
 /**
  * App Settings store
  *
- * Holds the user's persisted theme preference. Like the basket, the data
+ * Holds the user's persisted preferences. Like the basket, the data
  * lives here and through
  * `@/services/settings-storage`; everything else reads it. Only settings
  * with real effects are stored — an unknown value is refused rather than
@@ -19,6 +19,9 @@ import {
 export const useSettingsStore = create((set, get) => ({
   /** 'system' | 'light' | 'dark' */
   themeMode: DEFAULT_SETTINGS.themeMode,
+
+  /** @type {boolean} Whether results sync automatically on reconnect */
+  backgroundSync: DEFAULT_SETTINGS.backgroundSync,
 
   /** @type {boolean} Whether the saved settings have been loaded */
   isLoaded: false,
@@ -50,6 +53,16 @@ export const useSettingsStore = create((set, get) => ({
   },
 
   /**
+   * Turns automatic background sync on or off.
+   * @param {boolean} enabled
+   */
+  setBackgroundSync: (enabled) => {
+    if (typeof enabled !== 'boolean') return;
+    set({ backgroundSync: enabled });
+    get()._persist();
+  },
+
+  /**
    * Returns preferences to defaults after app data was wiped. Deliberately
    * does not persist — storage was just cleared and defaults are what an
    * empty store would load anyway.
@@ -65,8 +78,8 @@ export const useSettingsStore = create((set, get) => ({
    */
   _persist: async () => {
     try {
-      const { themeMode } = get();
-      await saveSettings({ themeMode });
+      const { themeMode, backgroundSync } = get();
+      await saveSettings({ themeMode, backgroundSync });
     } catch (error) {
       console.error('Failed to save settings:', error);
     }

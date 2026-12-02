@@ -202,11 +202,14 @@ export default function ResultsScreen() {
     setSearchDraft(value);
   }, []);
 
+  // One clear control resets search, month, day and date together from
+  // SQLite. No API request runs here.
   const handleClearSearch = useCallback(() => {
+    setDatePage(0);
     setSearchDraft('');
     lastAppliedSearchRef.current = '';
-    setSearchQuery('');
-  }, [setSearchQuery]);
+    clearFilters();
+  }, [clearFilters]);
 
   const handleToggleDay = useCallback((day) => {
     const nextDays = selectedDays.includes(day)
@@ -214,13 +217,6 @@ export default function ResultsScreen() {
       : [...selectedDays, day].sort((a, b) => a - b);
     setDayFilter(nextDays);
   }, [selectedDays, setDayFilter]);
-
-  const handleClearFilters = useCallback(() => {
-    setDatePage(0);
-    setSearchDraft('');
-    lastAppliedSearchRef.current = '';
-    clearFilters();
-  }, [clearFilters]);
 
   const handleScroll = useCallback((event) => {
     const offset = event?.nativeEvent?.contentOffset?.y ?? 0;
@@ -292,7 +288,7 @@ export default function ResultsScreen() {
             },
           ]}
         />
-        {Boolean(searchDraft) && (
+        {(Boolean(searchDraft) || hasActiveFilter) && (
           <Pressable
             onPress={handleClearSearch}
             accessibilityRole="button"
@@ -305,20 +301,6 @@ export default function ResultsScreen() {
           </Pressable>
         )}
       </View>
-
-      {hasActiveFilter && (
-        <View style={styles.filterRow}>
-          <Pressable
-            onPress={handleClearFilters}
-            accessibilityRole="button"
-            style={({ pressed }) => [styles.clearFilter, pressed && styles.pressed]}>
-            <AppIcon name="xmark.circle" size="small" tone="primary" />
-            <Text style={[styles.clearFilterText, { color: theme.primary }]}>
-              Clear all filters
-            </Text>
-          </Pressable>
-        </View>
-      )}
 
       <View style={styles.dateFilterBlock}>
         {dates.length > 0 && (
@@ -537,8 +519,8 @@ export default function ResultsScreen() {
   ) : visibleRows.length === 0 && hasActiveFilter ? (
     <View style={[styles.emptyState, { width: contentWidth }]}>
       <ThemedText themeColor="textSecondary">No draws match this filter.</ThemedText>
-      <Button variant="outline" size="sm" onPress={handleClearFilters}>
-        Clear all filters
+      <Button variant="outline" size="sm" onPress={handleClearSearch}>
+        Clear search
       </Button>
     </View>
   ) : records.length === 0 && drawDates.length === 0 ? (
@@ -553,8 +535,8 @@ export default function ResultsScreen() {
   ) : records.length === 0 ? (
     <View style={[styles.emptyState, { width: contentWidth }]}>
       <ThemedText themeColor="textSecondary">No draws match this date.</ThemedText>
-      <Button variant="outline" size="sm" onPress={handleClearFilters}>
-        Clear all filters
+      <Button variant="outline" size="sm" onPress={handleClearSearch}>
+        Clear search
       </Button>
     </View>
   ) : null;
@@ -653,11 +635,6 @@ const styles = StyleSheet.create({
     borderRadius: BorderRadius.md,
     paddingHorizontal: Spacing.two,
     fontSize: Typography.size.body,
-  },
-  filterRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: Spacing.one,
   },
   filterScroll: {
     gap: Spacing.one,

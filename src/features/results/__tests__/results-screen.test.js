@@ -312,7 +312,7 @@ describe('Results screen SQLite integration', () => {
       root.update(React.createElement(ResultsScreen));
     });
 
-    const clearChip = findPressableByLabel(root, 'Clear all filters');
+    const clearChip = findPressableByLabel(root, 'Clear search');
     act(() => clearChip.props.onPress());
     expect(mockState.clearFilters).toHaveBeenCalledTimes(1);
   });
@@ -547,12 +547,60 @@ describe('Results screen SQLite integration', () => {
       .toBe(true);
   });
 
-  it('includes days in Clear all filters', () => {
-    mockState = makeState({ selectedDays: [15] });
+  it('clears search, month and days together through Clear search', () => {
+    mockState = makeState({
+      selectedDays: [15],
+      monthFilter: '2026-11',
+      searchQuery: '037',
+    });
+    const root = renderScreen();
+    mockState.refresh.mockClear();
+    mockState.loadOlder.mockClear();
+
+    act(() => findPressableByLabel(root, 'Clear search').props.onPress());
+
+    expect(mockState.clearFilters).toHaveBeenCalledTimes(1);
+    expect(mockState.refresh).not.toHaveBeenCalled();
+    expect(mockState.loadOlder).not.toHaveBeenCalled();
+    expect(findPressableByLabel(root, 'Clear all filters')).toBeUndefined();
+  });
+
+  it('shows Clear search when filters are active but the query is empty', () => {
+    mockState = makeState({
+      monthFilter: '2026-11',
+      selectedDays: [15],
+      searchQuery: '',
+    });
+    const root = renderScreen();
+    mockState.refresh.mockClear();
+    mockState.loadOlder.mockClear();
+
+    const clear = findPressableByLabel(root, 'Clear search');
+    expect(clear).toBeDefined();
+
+    act(() => clear.props.onPress());
+    expect(mockState.clearFilters).toHaveBeenCalledTimes(1);
+    expect(mockState.refresh).not.toHaveBeenCalled();
+    expect(mockState.loadOlder).not.toHaveBeenCalled();
+    expect(mockState.setSearchQuery).not.toHaveBeenCalled();
+  });
+
+  it('hides Clear search when the query and filters are all inactive', () => {
     const root = renderScreen();
 
-    act(() => findPressableByLabel(root, 'Clear all filters').props.onPress());
+    expect(findPressableByLabel(root, 'Clear search')).toBeUndefined();
+    expect(findPressableByLabel(root, 'Clear all filters')).toBeUndefined();
+  });
 
+  it('empties the search input when Clear search is pressed', () => {
+    const root = renderScreen();
+    const input = root.root.findByType(TextInput);
+
+    act(() => input.props.onChangeText('037'));
+    expect(root.root.findByType(TextInput).props.value).toBe('037');
+
+    act(() => findPressableByLabel(root, 'Clear search').props.onPress());
+    expect(root.root.findByType(TextInput).props.value).toBe('');
     expect(mockState.clearFilters).toHaveBeenCalledTimes(1);
   });
 

@@ -642,6 +642,35 @@ describe('useResultsStore month and search filters', () => {
     expect(syncYesterdayCorrections).not.toHaveBeenCalled();
   });
 
+  it('clears filters when the search query is already empty', async () => {
+    useResultsStore.setState({
+      dateFilter: 'all',
+      monthFilter: '2026-11',
+      selectedDays: [1, 15],
+      searchQuery: '',
+      matchingIds: [],
+    });
+    getResultsSnapshot.mockResolvedValueOnce({ ...snapshot, matchingIds: [] });
+
+    await useResultsStore.getState().clearFilters();
+
+    expect(getResultsSnapshot).toHaveBeenCalledWith();
+    expect(useResultsStore.getState()).toMatchObject({
+      dateFilter: 'all',
+      monthFilter: 'all',
+      selectedDays: [],
+      searchQuery: '',
+      matchingIds: [],
+      records: snapshot.records,
+      drawDates: snapshot.drawDates,
+      drawMonths: snapshot.drawMonths,
+      totalCount: snapshot.totalCount,
+    });
+    expect(syncRefresh).not.toHaveBeenCalled();
+    expect(syncLoadOlder).not.toHaveBeenCalled();
+    expect(syncYesterdayCorrections).not.toHaveBeenCalled();
+  });
+
   it('preserves active filters when refresh reloads SQLite', async () => {
     useResultsStore.setState({
       isLoaded: true,
