@@ -38,16 +38,19 @@ beforeEach(() => {
 });
 
 describe('collection repository', () => {
-  it('creates the shared schema at version 3 with Collection tables and indexes', async () => {
+  it('creates the shared schema at version 4 with Collection tables and indexes', async () => {
     await getCollectionSnapshot();
 
-    expect(__dbState.userVersion).toBe(3);
+    expect(__dbState.userVersion).toBe(4);
     expect(CREATE_COLLECTION_TABLE_SQL).toContain('CREATE TABLE IF NOT EXISTS collection_items');
     expect(COLLECTION_MIGRATION_STATEMENTS.join('\n')).toContain(
       'idx_collection_favorite_added_at'
     );
     expect(__database.execAsync.mock.calls.map(([statement]) => statement).join('\n')).toContain(
       'ALTER TABLE collection_items ADD COLUMN source_json TEXT'
+    );
+    expect(__database.execAsync.mock.calls.map(([statement]) => statement).join('\n')).toContain(
+      'ALTER TABLE collection_items ADD COLUMN matched_result_id TEXT'
     );
   });
 

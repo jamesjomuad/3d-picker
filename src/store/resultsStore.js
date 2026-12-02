@@ -16,6 +16,7 @@ import {
   syncYesterdayCorrections,
 } from '@/features/results/database/results-sync';
 import { getMonthBounds, normalizeSelectedDays } from '@/utils/results-history';
+import { flushMatchNotification } from '@/store/collectionMatchStore';
 
 /**
  * Draw results store
@@ -411,6 +412,8 @@ export const useResultsStore = create((set, get) => ({
       displayLimit: snapshot.displayLimit ?? get().displayLimit,
       ...updates,
     });
+    // Release any queued Collection match toast only after the reload succeeded.
+    flushMatchNotification();
   },
 
   /**

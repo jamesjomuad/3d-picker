@@ -46,7 +46,7 @@ const FAVORITE_HIT_SLOP = Math.max(0, (TouchTarget - FAVORITE_ICON_SIZE) / 2);
  * every row. The row stays mounted throughout.
  *
  * @param {Object} props
- * @param {{id?: string, digits: string, path: Array, addedAt?: string|number, isFavorite?: boolean}} props.entry
+ * @param {{id?: string, digits: string, path: Array, addedAt?: string|number, isFavorite?: boolean, match?: {resultId: string, drawDate?: string, gameCode?: string|null, at?: string|null}}} props.entry
  * @param {boolean} [props.selected=false] - detail sheet target
  * @param {boolean} [props.showDivider=false]
  * @param {number} [props.width]
@@ -69,6 +69,8 @@ export const CollectionRow = memo(function CollectionRow({
   const { digits } = entry;
   const entryId = entry.id ?? digits;
   const isFavorite = entry.isFavorite === true;
+  const match = entry.match ?? null;
+  const isMatched = Boolean(match);
   const rowRef = useRef(null);
   const checked = useCollectionSelectionStore((state) => state.selectedIds.has(entryId));
   const time = useMemo(() => formatAddedTime(entry.addedAt), [entry.addedAt]);
@@ -125,13 +127,26 @@ export const CollectionRow = memo(function CollectionRow({
       {
         backgroundColor: highlighted
           ? theme.backgroundSelected
-          : theme.backgroundElement,
+          : isMatched
+            ? theme.successSurface
+            : theme.backgroundElement,
       },
     ],
-    [highlighted, theme.backgroundElement, theme.backgroundSelected]
+    [
+      highlighted,
+      isMatched,
+      theme.backgroundElement,
+      theme.backgroundSelected,
+      theme.successSurface,
+    ]
   );
 
-  const browseLabel = `Open details for ${digits}, at ${coordinates}, added ${time}`;
+  const matchedSuffix = match
+    ? match.drawDate
+      ? `, matched ${match.drawDate}`
+      : ', matched'
+    : '';
+  const browseLabel = `Open details for ${digits}, at ${coordinates}, added ${time}${matchedSuffix}`;
   const selectLabel = `Select ${digits}, at ${coordinates}, added ${time}`;
 
   // Browse mode collapses the checkbox entirely. Animating width and spacing
@@ -203,9 +218,24 @@ export const CollectionRow = memo(function CollectionRow({
         />
       </Animated.View>
       <View style={styles.primary}>
-        <ThemedText numberOfLines={1} style={styles.digits}>
-          {digits}
-        </ThemedText>
+        <View style={styles.digitsLine}>
+          <ThemedText numberOfLines={1} style={styles.digits}>
+            {digits}
+          </ThemedText>
+          {isMatched ? (
+            <View
+              style={[
+                styles.matchBadge,
+                { backgroundColor: theme.successSurface, borderColor: theme.success },
+              ]}>
+              <ThemedText
+                numberOfLines={1}
+                style={[styles.matchBadgeText, { color: theme.success }]}>
+                MATCHED
+              </ThemedText>
+            </View>
+          ) : null}
+        </View>
         <ThemedText
           numberOfLines={1}
           style={[styles.coordinates, { color: theme.textSecondary }]}>
@@ -294,6 +324,26 @@ const styles = StyleSheet.create({
     fontWeight: Typography.weight.semibold,
     fontFamily: Fonts.mono,
     fontVariant: ['tabular-nums'],
+    flexShrink: 1,
+  },
+  digitsLine: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    flexShrink: 1,
+    gap: Spacing.one,
+  },
+  matchBadge: {
+    flexShrink: 0,
+    borderWidth: 1,
+    borderRadius: BorderRadius.sm,
+    paddingHorizontal: Spacing.one,
+    paddingVertical: Spacing.half / 2,
+  },
+  matchBadgeText: {
+    fontSize: Typography.size.caption,
+    lineHeight: Typography.lineHeight.caption,
+    fontWeight: Typography.weight.semibold,
+    letterSpacing: 0.4,
   },
   coordinates: {
     fontSize: Typography.size.caption,

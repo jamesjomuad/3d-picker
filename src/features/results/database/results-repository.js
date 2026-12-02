@@ -17,6 +17,11 @@ import {
   RESULTS_PAGE_SIZE,
   parseDisplayLimit,
 } from './results-schema';
+import {
+  evaluateInsertedResults,
+  reconcileMatchesForUpdatedResults,
+} from '../../collection/database/collection-repository';
+import { queueMatchNotification } from '@/store/collectionMatchStore';
 
 /**
  * Results repository.
@@ -306,6 +311,8 @@ function mergeForStorage(existing, incoming) {
 
 async function upsertRecordsInTransaction(db, records, stats, options = {}) {
   const { allowedDrawDate = null, skipUnchanged = false } = options;
+  const insertedCollector = options.insertedRecords;
+  const updatedCollector = options.updatedRecords;
 
   for (const record of Array.isArray(records) ? records : []) {
     if (allowedDrawDate && record.drawDate !== allowedDrawDate) {
@@ -332,12 +339,20 @@ async function upsertRecordsInTransaction(db, records, stats, options = {}) {
     }
 
     const values = rowValues(nextRecord, identity);
+    const writeOutcome = {
+      id: identity,
+      numbers: formatCombination(nextRecord.result),
+      drawDate: nextRecord.drawDate ?? '',
+      gameCode: nextRecord.gameCode ?? null,
+    };
     if (existing) {
       await db.runAsync(UPDATE_RESULT_SQL, [...values.slice(1), identity]);
       stats.updated += 1;
+      updatedCollector?.push(writeOutcome);
     } else {
       await db.runAsync(INSERT_RESULT_SQL, values);
       stats.inserted += 1;
+      insertedCollector?.push(writeOutcome);
     }
   }
 
@@ -365,22 +380,57 @@ function emptyUpsertStats() {
   return { inserted: 0, updated: 0, skipped: 0, unchanged: 0 };
 }
 
+/**
+ * Post-transaction Collection match evaluation. Runs only after the results
+ * transaction committed, so a failed write never queues a notification.
+ * Failures here are logged and never break synchronization.
+ */
+async function runCollectionMatchEvaluation({ insertedRecords = [], updatedRecords = [] } = {}) {
+  if (insertedRecords.length === 0 && updatedRecords.length === 0) return;
+  try {
+    if (insertedRecords.length > 0) {
+      const outcome = await evaluateInsertedResults(insertedRecords);
+      if (outcome.matchedCount > 0) {
+        queueMatchNotification(outcome.matchedCount);
+      }
+    }
+    if (updatedRecords.length > 0) {
+      await reconcileMatchesForUpdatedResults(updatedRecords);
+    }
+  } catch (error) {
+    console.warn('Collection match evaluation failed', error);
+  }
+}
+
 /** Inserts or updates records atomically. Conflicting digits are never replaced. */
 export async function upsertRecords(records, options = {}) {
   const db = await getResultsDatabase();
-  return db.withExclusiveTransactionAsync(async (txn) =>
-    upsertRecordsInTransaction(txn, records, emptyUpsertStats(), options)
+  const matchInput = { insertedRecords: [], updatedRecords: [] };
+  const stats = await db.withExclusiveTransactionAsync(async (txn) =>
+    upsertRecordsInTransaction(txn, records, emptyUpsertStats(), {
+      ...options,
+      ...matchInput,
+    })
   );
+  await runCollectionMatchEvaluation(matchInput);
+  return stats;
 }
 
 /** Persists normalized records and their sync metadata in one transaction. */
 export async function persistSyncResult({ records, metadata } = {}) {
   const db = await getResultsDatabase();
+  const matchInput = { insertedRecords: [], updatedRecords: [] };
+  let stats;
   try {
-    return await db.withExclusiveTransactionAsync(async (txn) => {
-      const stats = await upsertRecordsInTransaction(txn, records, emptyUpsertStats());
+    stats = await db.withExclusiveTransactionAsync(async (txn) => {
+      const result = await upsertRecordsInTransaction(
+        txn,
+        records,
+        emptyUpsertStats(),
+        matchInput
+      );
       await writeMetadataInTransaction(txn, metadata);
-      return stats;
+      return result;
     });
   } catch (error) {
     await saveSyncState({
@@ -388,6 +438,8 @@ export async function persistSyncResult({ records, metadata } = {}) {
     }).catch(() => {});
     throw error;
   }
+  await runCollectionMatchEvaluation(matchInput);
+  return stats;
 }
 
 export async function saveSyncState(metadata) {

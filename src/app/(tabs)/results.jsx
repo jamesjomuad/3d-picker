@@ -21,6 +21,7 @@ import {
 import { OptionSheet } from '@/components/settings/option-sheet';
 import { AppIcon } from '@/components/ui/app-icon';
 import { Button } from '@/components/ui/button';
+import { Toast } from '@/components/ui/toast';
 import { ThemedText } from '@/components/themed-text';
 import {
   BorderRadius,
@@ -32,6 +33,10 @@ import { useDebouncedValue } from '@/hooks/use-debounced-value';
 import { useScreenInsets } from '@/hooks/use-screen-insets';
 import { useTheme } from '@/hooks/use-theme';
 import { cancelResultsRequests, useResultsStore } from '@/store/resultsStore';
+import {
+  dismissMatchToast,
+  useCollectionMatchStore,
+} from '@/store/collectionMatchStore';
 import {
   DRAW_SESSIONS,
   formatDateFilterLabel,
@@ -69,6 +74,7 @@ export default function ResultsScreen() {
   const error = useResultsStore((state) => state.error);
   const olderError = useResultsStore((state) => state.olderError);
   const emptyOlderPage = useResultsStore((state) => state.emptyOlderPage);
+  const matchToast = useCollectionMatchStore((state) => state.toast);
   const load = useResultsStore((state) => state.load);
   const setDateFilter = useResultsStore((state) => state.setDateFilter);
   const setMonthFilter = useResultsStore((state) => state.setMonthFilter);
@@ -594,6 +600,14 @@ export default function ResultsScreen() {
         onSelect={setMonthFilter}
         onClose={() => setMonthSheetVisible(false)}
       />
+
+      {matchToast ? (
+        <Toast
+          key={matchToast.id}
+          message={matchToast.message}
+          onHide={dismissMatchToast}
+        />
+      ) : null}
     </View>
   );
 }

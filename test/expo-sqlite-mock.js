@@ -309,6 +309,10 @@ function applyImplementations() {
         added_at: row.added_at,
         is_favorite: row.is_favorite,
         source_json: row.source_json,
+        matched_result_id: row.matched_result_id ?? null,
+        matched_draw_date: row.matched_draw_date ?? null,
+        matched_game_code: row.matched_game_code ?? null,
+        matched_at: row.matched_at ?? null,
       }));
     }
 
@@ -366,6 +370,21 @@ function applyImplementations() {
     }
 
     if (/UPDATE collection_items/i.test(sql)) {
+      const isMatchUpdate = /SET matched_result_id = \?/i.test(sql);
+      if (isMatchUpdate) {
+        const [resultId, drawDate, gameCode, at, id] = params;
+        const existing = state.collectionRows.get(id);
+        if (!existing) return { rowsAffected: 0 };
+        state.collectionRows.set(id, {
+          ...existing,
+          matched_result_id: resultId ?? null,
+          matched_draw_date: drawDate ?? null,
+          matched_game_code: gameCode ?? null,
+          matched_at: at ?? null,
+        });
+        return { rowsAffected: 1 };
+      }
+
       const isEdit = /SET combination = \?, coordinates = \?, search_text = \?, updated_at = \?/i.test(sql);
       if (isEdit) {
         const id = params[4];

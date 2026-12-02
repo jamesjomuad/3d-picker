@@ -84,6 +84,13 @@ export function BasketEntrySheet({
                   </ThemedText>
                 ) : null}
               </View>
+              {entry.match?.drawDate ? (
+                <ThemedText themeColor="textSecondary" style={styles.matchedText}>
+                  {`Matched ${entry.match.drawDate}${
+                    entry.match.gameCode ? ` · ${entry.match.gameCode}` : ''
+                  }`}
+                </ThemedText>
+              ) : null}
             </View>
 
             {preview ? (
@@ -206,6 +213,11 @@ const styles = StyleSheet.create({
   addedAt: {
     flexShrink: 1,
     textAlign: 'right',
+    fontSize: Typography.size.caption,
+    lineHeight: Typography.lineHeight.caption,
+  },
+  matchedText: {
+    marginTop: Spacing.half,
     fontSize: Typography.size.caption,
     lineHeight: Typography.lineHeight.caption,
   },

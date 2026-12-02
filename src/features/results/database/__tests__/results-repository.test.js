@@ -92,10 +92,11 @@ describe('results database initialization', () => {
     expect(sql).toContain('idx_results_game_code');
     expect(sql).toContain('idx_results_slot');
     expect(sql).toContain('CREATE UNIQUE INDEX IF NOT EXISTS idx_results_source_id');
-    expect(__dbState.userVersion).toBe(3);
+    expect(__dbState.userVersion).toBe(4);
     expect(sql).toContain('CREATE TABLE IF NOT EXISTS collection_items');
     expect(sql).toContain('idx_collection_favorite_added_at');
     expect(sql).toContain('ALTER TABLE collection_items ADD COLUMN source_json TEXT');
+    expect(sql).toContain('ALTER TABLE collection_items ADD COLUMN matched_result_id TEXT');
 
     await getResultsDatabase();
     expect(__dbState.openedNames).toHaveLength(1);

@@ -69,3 +69,20 @@ export const ADD_COLLECTION_SOURCE_SQL =
 export const COLLECTION_SOURCE_MIGRATION_STATEMENTS = Object.freeze([
   ADD_COLLECTION_SOURCE_SQL,
 ]);
+
+/**
+ * Match columns live outside COLLECTION_TABLE_COLUMNS so the backup format
+ * stays frozen for existing backups. Fresh restores leave them NULL.
+ */
+export const COLLECTION_MATCH_COLUMNS = Object.freeze([
+  'matched_result_id',
+  'matched_draw_date',
+  'matched_game_code',
+  'matched_at',
+]);
+
+export const COLLECTION_MATCH_MIGRATION_STATEMENTS = Object.freeze(
+  COLLECTION_MATCH_COLUMNS.map(
+    (column) => `ALTER TABLE collection_items ADD COLUMN ${column} TEXT;`
+  ),
+);

@@ -1,0 +1,296 @@
+import { loadBasket } from '@/services/basket-storage';
+
+import {
+  clearCollection,
+  getCollectionSnapshot,
+  reconcileMatchesForUpdatedResults,
+  removeCollectionEntry,
+  resetCollectionMigrationForTests,
+  saveCollectionEntry,
+} from '@/features/collection/database/collection-repository';
+import {
+  persistSyncResult,
+  upsertRecords,
+} from '@/features/results/database/results-repository';
+import { resetResultsDatabaseForTests } from '@/features/results/database/results-database';
+import {
+  COLLECTION_MATCH_TOAST_MESSAGE,
+  flushMatchNotification,
+  resetCollectionMatchStoreForTests,
+  useCollectionMatchStore,
+} from '@/store/collectionMatchStore';
+import { __dbState, __resetSqliteMock } from '../../../../../test/expo-sqlite-mock';
+
+const path = [{ row: 4, column: 3 }];
+let mockLegacyEntries = [];
+
+jest.mock('@/services/basket-storage', () => ({
+  loadBasket: jest.fn(async () => mockLegacyEntries),
+  saveBasket: jest.fn(async () => {}),
+}));
+
+jest.mock('@/services/lottery-storage', () => ({
+  loadDrawResults: jest.fn(async () => ({ records: [] })),
+}));
+
+function makeRecord(overrides = {}) {
+  return {
+    id: 'v2-source-1001',
+    sourceId: '1001',
+    gameCode: '3d_lotto_2pm',
+    gameName: '3D Lotto 2PM',
+    drawDate: '2026-11-27',
+    drawTime: '14:00:00',
+    slot: '2PM',
+    result: ['0', '3', '7'],
+    lottery: '3DL',
+    drawNumber: '2PM',
+    jackpot: '150000',
+    currency: 'PHP',
+    totalWinners: 4,
+    winnersStatus: 'final',
+    provisional: false,
+    lastVerifiedAt: '2026-11-27T06:30:00.000Z',
+    lastSuccessfulCaptureAt: '2026-11-27T06:30:00.000Z',
+    collectedAt: '2026-11-27T06:30:00.000Z',
+    serverTime: '2026-11-27T06:30:00.000Z',
+    fetchedAt: '2026-11-27T06:30:00.000Z',
+    sources: ['latest'],
+    conflict: false,
+    conflictSnapshots: [],
+    timezone: 'Asia/Manila',
+    ...overrides,
+  };
+}
+
+function pendingCount() {
+  return useCollectionMatchStore.getState().pendingCount;
+}
+
+async function seedEntry(overrides = {}) {
+  return saveCollectionEntry({
+    id: 'item-a',
+    digits: '037',
+    path,
+    addedAt: '2026-01-02T00:00:00.000Z',
+    ...overrides,
+  });
+}
+
+beforeEach(() => {
+  __resetSqliteMock();
+  resetResultsDatabaseForTests();
+  resetCollectionMigrationForTests();
+  resetCollectionMatchStoreForTests();
+  mockLegacyEntries = [];
+  loadBasket.mockClear();
+  loadBasket.mockImplementation(async () => mockLegacyEntries);
+});
+
+describe('collection match detection', () => {
+  it('persists a match and queues one toast when a new result is inserted', async () => {
+    await seedEntry();
+
+    const stats = await upsertRecords([makeRecord()]);
+    expect(stats).toEqual({ inserted: 1, updated: 0, skipped: 0, unchanged: 0 });
+    expect(pendingCount()).toBe(1);
+
+    const { entries } = await getCollectionSnapshot();
+    expect(entries[0].match).toMatchObject({
+      resultId: 'v2-source-1001',
+      drawDate: '2026-11-27',
+      gameCode: '3d_lotto_2pm',
+    });
+    expect(entries[0].match.at).toEqual(expect.any(String));
+
+    const toast = flushMatchNotification();
+    expect(toast).toMatchObject({ id: 1, message: COLLECTION_MATCH_TOAST_MESSAGE });
+    expect(pendingCount()).toBe(0);
+  });
+
+  it('does not queue for unchanged re-syncs of the same record', async () => {
+    await seedEntry();
+    await upsertRecords([makeRecord()]);
+    flushMatchNotification();
+
+    const stats = await upsertRecords([makeRecord()], { skipUnchanged: true });
+    expect(stats).toEqual({ inserted: 0, updated: 0, skipped: 0, unchanged: 1 });
+    expect(pendingCount()).toBe(0);
+    expect(flushMatchNotification()).toBeNull();
+  });
+
+  it('clears a match that a corrected result invalidates', async () => {
+    await seedEntry();
+    await upsertRecords([makeRecord()]);
+    flushMatchNotification();
+
+    // Published digits are frozen by mergeRecords, so drive the reconcile
+    // path with the corrected payload it would receive if numbers changed.
+    const { cleared } = await reconcileMatchesForUpdatedResults([
+      { id: 'v2-source-1001', numbers: '888', drawDate: '2026-11-27', gameCode: '3d_lotto_2pm' },
+    ]);
+    expect(cleared).toBe(1);
+
+    const { entries } = await getCollectionSnapshot();
+    expect(entries[0].match).toBeUndefined();
+    expect(pendingCount()).toBe(0);
+    expect(flushMatchNotification()).toBeNull();
+  });
+
+  it('keeps a match when a correction preserves the stored digits', async () => {
+    await seedEntry();
+    await upsertRecords([makeRecord()]);
+    flushMatchNotification();
+
+    // A conflicting correction never replaces published digits (first-seen
+    // wins), so the stored numbers still match and the match must stand.
+    await upsertRecords([
+      makeRecord({ result: ['8', '8', '8'], lastVerifiedAt: '2026-11-27T09:00:00.000Z' }),
+    ]);
+
+    const { entries } = await getCollectionSnapshot();
+    expect(entries[0].match).toMatchObject({
+      resultId: 'v2-source-1001',
+      drawDate: '2026-11-27',
+    });
+    expect(pendingCount()).toBe(0);
+  });
+
+  it('queues once across repeated synchronization of the same batch', async () => {
+    await seedEntry();
+    await upsertRecords([makeRecord()]);
+    expect(pendingCount()).toBe(1);
+    flushMatchNotification();
+
+    await upsertRecords([makeRecord()]);
+    await upsertRecords([makeRecord()], { skipUnchanged: true });
+    expect(pendingCount()).toBe(0);
+  });
+
+  it('does not duplicate notifications when a pagination batch is re-persisted', async () => {
+    await seedEntry();
+    const batch = [makeRecord()];
+
+    const first = await persistSyncResult({ records: batch, metadata: {} });
+    expect(first).toEqual({ inserted: 1, updated: 0, skipped: 0, unchanged: 0 });
+    expect(pendingCount()).toBe(1);
+    flushMatchNotification();
+
+    const second = await persistSyncResult({ records: batch, metadata: {} });
+    expect(second).toEqual({ inserted: 0, updated: 1, skipped: 0, unchanged: 0 });
+    expect(pendingCount()).toBe(0);
+    expect(flushMatchNotification()).toBeNull();
+  });
+
+  it('queues every matched entry but releases a single toast per batch', async () => {
+    await seedEntry({ id: 'item-a', digits: '037' });
+    await seedEntry({ id: 'item-b', digits: '730', addedAt: '2026-01-01T00:00:00.000Z' });
+
+    await upsertRecords([makeRecord()]);
+    expect(pendingCount()).toBe(2);
+
+    const toast = flushMatchNotification();
+    expect(toast.id).toBe(1);
+    expect(useCollectionMatchStore.getState().toast).toBe(toast);
+    expect(flushMatchNotification()).toBeNull();
+  });
+
+  it('keeps match information after the database connection restarts', async () => {
+    await seedEntry();
+    await upsertRecords([makeRecord()]);
+
+    resetResultsDatabaseForTests();
+
+    const { entries } = await getCollectionSnapshot();
+    expect(entries[0].match).toMatchObject({
+      resultId: 'v2-source-1001',
+      drawDate: '2026-11-27',
+    });
+  });
+
+  it('stores the latest matching draw when several results match', async () => {
+    await seedEntry();
+    const newer = makeRecord();
+    const older = makeRecord({
+      id: 'v2-source-1002',
+      sourceId: '1002',
+      drawDate: '2026-11-20',
+      result: ['7', '3', '0'],
+    });
+
+    await upsertRecords([newer]);
+    await upsertRecords([older]);
+
+    const { entries } = await getCollectionSnapshot();
+    expect(entries[0].match).toMatchObject({
+      resultId: 'v2-source-1001',
+      drawDate: '2026-11-27',
+    });
+    expect(pendingCount()).toBe(2);
+  });
+
+  it('upgrades an older stored match when a newer draw arrives later', async () => {
+    await seedEntry();
+    const older = makeRecord({
+      id: 'v2-source-1002',
+      sourceId: '1002',
+      drawDate: '2026-11-20',
+      result: ['7', '3', '0'],
+    });
+
+    await upsertRecords([older]);
+    let { entries } = await getCollectionSnapshot();
+    expect(entries[0].match.resultId).toBe('v2-source-1002');
+
+    await upsertRecords([makeRecord()]);
+    ({ entries } = await getCollectionSnapshot());
+    expect(entries[0].match).toMatchObject({
+      resultId: 'v2-source-1001',
+      drawDate: '2026-11-27',
+    });
+  });
+
+  it('removes match data with its collection item', async () => {
+    await seedEntry();
+    await upsertRecords([makeRecord()]);
+
+    await removeCollectionEntry('item-a');
+    expect(__dbState.collectionRows.size).toBe(0);
+
+    const { entries, totalCount } = await getCollectionSnapshot();
+    expect(entries).toHaveLength(0);
+    expect(totalCount).toBe(0);
+  });
+
+  it('clears the whole collection without orphaned match rows', async () => {
+    await seedEntry();
+    await seedEntry({ id: 'item-b', digits: '999', addedAt: '2026-01-01T00:00:00.000Z' });
+    await upsertRecords([makeRecord()]);
+
+    await clearCollection();
+    expect(__dbState.collectionRows.size).toBe(0);
+    expect((await getCollectionSnapshot()).entries).toHaveLength(0);
+  });
+
+  it('stays quiet when no saved combination matches', async () => {
+    await seedEntry({ digits: '999' });
+
+    await upsertRecords([makeRecord()]);
+    expect(pendingCount()).toBe(0);
+    expect(flushMatchNotification()).toBeNull();
+
+    const { entries } = await getCollectionSnapshot();
+    expect(entries[0].match).toBeUndefined();
+  });
+
+  it('stays quiet with an empty collection and an empty batch', async () => {
+    expect(await upsertRecords([])).toEqual({
+      inserted: 0,
+      updated: 0,
+      skipped: 0,
+      unchanged: 0,
+    });
+    expect(pendingCount()).toBe(0);
+    expect(flushMatchNotification()).toBeNull();
+  });
+});

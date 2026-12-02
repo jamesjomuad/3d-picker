@@ -10,11 +10,17 @@ import { getResultsDatabase } from '../../results/database/results-database';
 import { loadBasket } from '../../../services/basket-storage';
 import { getPathReference } from '../../../utils/cell-reference';
 import {
+  combinationsMatch,
+  isAtLeastAsNew,
+  pickLatestMatch,
+} from '../../../utils/collection-match';
+import {
   COLLECTION_METADATA_KEYS,
   COLLECTION_TABLE_NAME,
 } from './collection-schema';
 
-const SELECT_COLUMNS = 'id, combination, coordinates, added_at, is_favorite, source_json';
+const SELECT_COLUMNS =
+  'id, combination, coordinates, added_at, is_favorite, source_json, matched_result_id, matched_draw_date, matched_game_code, matched_at';
 const SOURCE_KEYS = Object.freeze([
   'drawDate',
   'drawTime',
@@ -155,6 +161,14 @@ function rowToEntry(row) {
   }
   if (!normalizePath(path)) path = [];
   const source = parseCollectionSource(row.source_json);
+  const match = row.matched_result_id
+    ? {
+        resultId: row.matched_result_id,
+        drawDate: typeof row.matched_draw_date === 'string' ? row.matched_draw_date : '',
+        gameCode: typeof row.matched_game_code === 'string' ? row.matched_game_code : null,
+        at: typeof row.matched_at === 'string' ? row.matched_at : null,
+      }
+    : undefined;
 
   return {
     id: row.id,
@@ -165,6 +179,7 @@ function rowToEntry(row) {
       : undefined,
     isFavorite: Number(row.is_favorite) === 1,
     ...(source ? { source } : {}),
+    ...(match ? { match } : {}),
   };
 }
 
@@ -519,4 +534,113 @@ export async function replaceCollectionEntries(entries) {
     await markLegacyImported(txn);
   });
   return getCollectionSnapshot();
+}
+
+const MATCH_UPDATE_SQL = `UPDATE ${COLLECTION_TABLE_NAME}
+   SET matched_result_id = ?, matched_draw_date = ?, matched_game_code = ?, matched_at = ?
+   WHERE id = ?`;
+
+async function writeMatch(db, entryId, match) {
+  await db.runAsync(MATCH_UPDATE_SQL, [
+    match?.resultId ?? null,
+    match?.drawDate ?? null,
+    match?.gameCode ?? null,
+    match?.at ?? null,
+    entryId,
+  ]);
+}
+
+function normalizeResultRecords(records) {
+  if (!Array.isArray(records)) return [];
+  return records.filter(
+    (record) =>
+      record &&
+      typeof record.id === 'string' &&
+      record.id.length > 0 &&
+      typeof record.numbers === 'string'
+  );
+}
+
+/**
+ * Evaluate one batch of genuinely inserted Results against every saved
+ * Collection entry. Writes the newest matching draw per entry and returns how
+ * many entries matched (used to queue a single notification). Never clears an
+ * existing match: corrections go through `reconcileMatchesForUpdatedResults`.
+ */
+export async function evaluateInsertedResults(insertedRecords) {
+  const records = normalizeResultRecords(insertedRecords);
+  if (records.length === 0) return { matchedCount: 0 };
+
+  const db = await readyDatabase();
+  const entries = await queryEntries(db);
+  if (entries.length === 0) return { matchedCount: 0 };
+
+  let matchedCount = 0;
+  for (const entry of entries) {
+    const candidates = records.filter((record) =>
+      combinationsMatch(entry.digits, record.numbers)
+    );
+    const best = pickLatestMatch(candidates);
+    if (!best) continue;
+    matchedCount += 1;
+
+    const current = entry.match
+      ? { id: entry.match.resultId, drawDate: entry.match.drawDate }
+      : null;
+    const candidate = { id: best.id, drawDate: best.drawDate ?? '' };
+    if (current && !isAtLeastAsNew(current, candidate)) continue;
+    if (current && current.id === candidate.id) continue;
+
+    await writeMatch(db, entry.id, {
+      resultId: best.id,
+      drawDate: best.drawDate ?? '',
+      gameCode: best.gameCode ?? null,
+      at: new Date().toISOString(),
+    });
+  }
+
+  return { matchedCount };
+}
+
+/**
+ * Reconcile stored matches after Results updates/corrections. A stored match
+ * whose result still matches the entry is kept; one invalidated by a
+ * correction is cleared. Never notifies.
+ */
+export async function reconcileMatchesForUpdatedResults(updatedRecords) {
+  const records = normalizeResultRecords(updatedRecords);
+  if (records.length === 0) return { cleared: 0 };
+
+  const db = await readyDatabase();
+  const entries = await queryEntries(db);
+  const byId = new Map(records.map((record) => [record.id, record]));
+
+  let cleared = 0;
+  for (const entry of entries) {
+    if (!entry.match) continue;
+    const record = byId.get(entry.match.resultId);
+    if (!record) continue;
+
+    if (combinationsMatch(entry.digits, record.numbers)) {
+      const drawDate = record.drawDate ?? '';
+      const gameCode = record.gameCode ?? null;
+      const drifted =
+        (entry.match.drawDate ?? '') !== drawDate ||
+        (entry.match.gameCode ?? null) !== gameCode;
+      if (drifted) {
+        await writeMatch(db, entry.id, {
+          resultId: entry.match.resultId,
+          drawDate,
+          gameCode,
+          at: entry.match.at ?? new Date().toISOString(),
+        });
+      }
+      continue;
+    }
+
+    await writeMatch(db, entry.id, null);
+    cleared += 1;
+  }
+
+  return { cleared };
 }
