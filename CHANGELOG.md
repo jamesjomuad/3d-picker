@@ -3,6 +3,24 @@
 All notable changes to 3D Picker are documented in this file.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project adheres to [semantic versioning](https://semver.org/).
 
+## [2.4.0] - 2026-12-03
+
+### Added
+- **Share selected combinations** — share only selected Collection entries, preserving leading zeros and including saved coordinates when available.
+
+### Changed
+- Collection and Results detail sheets keep their actions visible while longer content scrolls independently.
+- Settings option sheets adapt to the available screen height and Android safe-area inset.
+- Updated the Android app icon.
+
+### Fixed
+- Bottom actions no longer get clipped by sheet height limits or system navigation areas.
+
+## [2.3.0] - 2026-12-02
+
+### Added
+- **Collection draw match detection** — saved combinations can show their matching Results draw.
+
 ## [2.2.0] - 2026-11-30
 
 ### Added
@@ -150,6 +168,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - **Board library** — editable grids, board creation, persistence on-device, boards screen.
 - Reusable UI primitives (button, input, text, confirm dialog) with light/dark theming.
 
+[2.4.0]: https://github.com/jamesjomuad/3d-picker/releases/tag/v2.4.0
+[2.3.0]: https://github.com/jamesjomuad/3d-picker/releases/tag/v2.3.0
 [2.2.0]: https://github.com/jamesjomuad/3d-picker/releases/tag/v2.2.0
 [2.1.0]: https://github.com/jamesjomuad/3d-picker/releases/tag/v2.1.0
 [2.0.0]: https://github.com/jamesjomuad/3d-picker/releases/tag/v2.0.0

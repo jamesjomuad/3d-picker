@@ -2,6 +2,19 @@ import { InfoLink, InfoScreen } from '@/components/info/info-screen';
 
 const SECTIONS = [
   {
+    title: 'Version 2.4.0 — December 3, 2026',
+    items: [
+      'Share only selected Collection combinations, keeping leading zeros and saved coordinates',
+      'Collection and Results detail actions stay visible while long content scrolls',
+      'Settings option sheets adapt to short screens and Android system navigation insets',
+      'Updated Android app icon',
+    ],
+  },
+  {
+    title: 'Version 2.3.0 — December 2, 2026',
+    items: ['Collection entries show when their combination matches a Results draw'],
+  },
+  {
     title: 'Version 2.2.0 — November 30, 2026',
     items: [
       'Results search accepts comma-separated digit terms in any order',
@@ -151,11 +164,11 @@ export default function ChangelogScreen() {
       sections={SECTIONS}
       footer={
         <>
-          <InfoLink href="https://github.com/jamesjomuad/3d-picker/releases/tag/v2.2.0">
-            View v2.2.0 release notes
+          <InfoLink href="https://github.com/jamesjomuad/3d-picker/releases/tag/v2.4.0">
+            View v2.4.0 release notes
           </InfoLink>
-          <InfoLink href="https://expo.dev/artifacts/eas/MfqEqFaHhC8NhXnTxX9l9ax5o_OJy708Ai9Sq4cgr_Y.apk">
-            Download v2.2.0 APK
+          <InfoLink href="https://expo.dev/artifacts/eas/N5AoYVIlGmLgkq1S-QMZsLSnLI2lkAG1UNpzxyIoRiU.apk">
+            Download latest available APK (v2.3.0)
           </InfoLink>
           <InfoLink href="https://github.com/jamesjomuad/3d-picker/releases">
             View all releases
