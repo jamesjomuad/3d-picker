@@ -1,3 +1,5 @@
+import { getCellReference } from '@/utils/cell-reference';
+
 /**
  * Selection Basket formatting
  *
@@ -112,5 +114,48 @@ export function buildBasketShareText(entries) {
     ...blocks,
     '',
     'Generated using 3D Picker.',
+  ].join('\n');
+}
+
+/**
+ * Plain-text share format for the Collection's temporary selection.
+ *
+ * The caller supplies only entries whose stable IDs are selected. This helper
+ * preserves the supplied Collection display order and adds coordinates only
+ * when a complete saved path is available.
+ *
+ * @param {Array<{ digits: string, path?: Array }>} entries
+ * @returns {string}
+ */
+export function buildSelectedBasketShareText(entries) {
+  const blocks = entries.map((entry, index) => {
+    const lines = [`${index + 1}. ${entry.digits}`];
+    const path = Array.isArray(entry.path) ? entry.path : [];
+    const hasValidPath =
+      path.length > 0 &&
+      path.every(
+        (cell) =>
+          cell &&
+          Number.isInteger(cell.row) &&
+          cell.row >= 0 &&
+          Number.isInteger(cell.column ?? cell.col) &&
+          (cell.column ?? cell.col) >= 0
+      );
+
+    if (hasValidPath) {
+      const coordinates = path
+        .map((cell) => getCellReference(cell.row, cell.column ?? cell.col))
+        .join(', ');
+      lines.push(`   Coordinates: ${coordinates}`);
+    }
+
+    return lines.join('\n');
+  });
+
+  return [
+    '3D Picker',
+    `Selected Combinations: ${entries.length}`,
+    '',
+    ...blocks,
   ].join('\n');
 }

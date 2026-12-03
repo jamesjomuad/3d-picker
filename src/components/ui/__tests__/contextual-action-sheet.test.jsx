@@ -129,6 +129,12 @@ const actions = [
     onPress: jest.fn(),
   },
   {
+    id: 'share-selected',
+    label: 'Share Selected',
+    icon: 'square.and.arrow.up',
+    onPress: jest.fn(),
+  },
+  {
     id: 'remove-selected',
     label: 'Remove Selected',
     icon: 'trash',
@@ -163,7 +169,13 @@ describe('ContextualActionSheet', () => {
     });
 
     expect(textValues(tree)).toContain('2 picks selected');
-    expect(buttonLabels(tree)).toEqual(['Select All', 'Remove Selected', 'Disabled Action', 'Cancel']);
+    expect(buttonLabels(tree)).toEqual([
+      'Select All',
+      'Share Selected',
+      'Remove Selected',
+      'Disabled Action',
+      'Cancel',
+    ]);
 
     const root = tree.root.findByProps({ testID: 'contextual-action-sheet-root' });
     const rootStyle = StyleSheet.flatten(root.props.style);
@@ -176,7 +188,7 @@ describe('ContextualActionSheet', () => {
     const containerStyle = StyleSheet.flatten(container.props.style);
     expect(containerStyle.maxHeight).toBe(360);
     expect(containerStyle.height).toBeUndefined();
-    expect(tree.root.findAllByType(ScrollView)).toHaveLength(0);
+    expect(tree.root.findAllByType(ScrollView)).toHaveLength(1);
 
     act(() => tree.unmount());
   });

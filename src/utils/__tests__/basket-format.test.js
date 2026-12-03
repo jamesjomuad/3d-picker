@@ -2,7 +2,12 @@
  * Tests for the Selection Basket display/share formatting
  */
 
-import { buildBasketShareText, formatAddedAt, formatAddedTime } from '@/utils/basket-format';
+import {
+  buildBasketShareText,
+  buildSelectedBasketShareText,
+  formatAddedAt,
+  formatAddedTime,
+} from '@/utils/basket-format';
 
 describe('formatAddedAt', () => {
   it('formats an ISO timestamp in local time', () => {
@@ -93,5 +98,46 @@ describe('buildBasketShareText', () => {
     expect(text).toContain('1. 952');
     expect(text).not.toContain('Added');
     expect(text).not.toContain('J10');
+  });
+});
+
+describe('buildSelectedBasketShareText', () => {
+  it('shares one leading-zero combination with its coordinates', () => {
+    const text = buildSelectedBasketShareText([
+      {
+        digits: '007',
+        path: [
+          { row: 0, column: 0 },
+          { row: 1, column: 1 },
+          { row: 2, column: 2 },
+        ],
+      },
+    ]);
+
+    expect(text).toBe(
+      ['3D Picker', 'Selected Combinations: 1', '', '1. 007', '   Coordinates: A1, B2, C3'].join(
+        '\n'
+      )
+    );
+  });
+
+  it('shares only supplied entries in display order and omits missing coordinates', () => {
+    const text = buildSelectedBasketShareText([
+      {
+        digits: '123',
+        path: [
+          { row: 0, column: 0 },
+          { row: 1, column: 1 },
+          { row: 2, column: 2 },
+        ],
+      },
+      { digits: '074', path: [] },
+    ]);
+
+    expect(text).toContain('Selected Combinations: 2');
+    expect(text).toContain('1. 123');
+    expect(text).toContain('Coordinates: A1, B2, C3');
+    expect(text).toContain('2. 074');
+    expect(text).not.toContain('2. 074\n   Coordinates');
   });
 });

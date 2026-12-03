@@ -22,7 +22,7 @@ import { useBasketStore } from '@/store/basketStore';
 import { useCollectionSelectionStore } from '@/store/collectionSelectionStore';
 import { useContextualSheetStore } from '@/store/contextualSheetStore';
 import { useLibraryStore } from '@/store/libraryStore';
-import { buildBasketShareText } from '@/utils/basket-format';
+import { buildBasketShareText, buildSelectedBasketShareText } from '@/utils/basket-format';
 import { groupBasketEntries } from '@/utils/basket-grouping';
 import { areAllVisibleSelected } from '@/utils/basket-selection';
 import { buildPlotHighlights } from '@/utils/plot-highlights';
@@ -109,6 +109,7 @@ export default function CollectionScreen() {
   const [toast, setToast] = useState(null);
   const submittingManualRef = useRef(false);
   const submittingEditRef = useRef(false);
+  const sharingSelectedRef = useRef(false);
 
   const sections = useMemo(() => groupBasketEntries(entries), [entries]);
   const visibleIds = useMemo(() => entries.map((entry) => entry.id), [entries]);
@@ -349,6 +350,31 @@ export default function CollectionScreen() {
     store.selectVisible(visibleIds);
   }, [allVisibleSelected, visibleIds]);
 
+  const handleShareSelected = useCallback(() => {
+    if (sharingSelectedRef.current) return;
+    const { selectedIds } = useCollectionSelectionStore.getState();
+    if (selectedIds.size === 0) return;
+
+    closeOpenSwipes();
+    sharingSelectedRef.current = true;
+    void (async () => {
+      try {
+        const selectedEntries = entries.filter((entry) => selectedIds.has(entry.id));
+        if (selectedEntries.length === 0) return;
+        await Share.share({
+          title: '3D Picker – Selected Combinations',
+          message: buildSelectedBasketShareText(selectedEntries),
+        });
+      } catch (error) {
+        // Android sharing can reject when cancelled or unavailable. Selection
+        // and persisted Collection records remain unchanged in every case.
+        console.warn('Selected combinations share dismissed or failed:', error);
+      } finally {
+        sharingSelectedRef.current = false;
+      }
+    })();
+  }, [closeOpenSwipes, entries]);
+
   const handleOpenBulkRemove = useCallback(() => {
     if (selectedCount === 0) return;
     closeOpenSwipes();
@@ -378,6 +404,13 @@ export default function CollectionScreen() {
         disabled: visibleIds.length === 0,
       },
       {
+        id: 'share-selected',
+        label: 'Share Selected',
+        icon: 'square.and.arrow.up',
+        onPress: handleShareSelected,
+        disabled: selectedCount === 0,
+      },
+      {
         id: 'remove-selected',
         label: 'Remove Selected',
         icon: 'trash',
@@ -390,6 +423,7 @@ export default function CollectionScreen() {
       allVisibleSelected,
       handleOpenBulkRemove,
       handleSelectAll,
+      handleShareSelected,
       selectedCount,
       visibleIds.length,
     ]
