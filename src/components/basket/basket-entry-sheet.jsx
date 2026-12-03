@@ -1,4 +1,13 @@
-import { Modal, Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
+import {
+  Modal,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  View,
+  useWindowDimensions,
+} from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { AngleBoard } from '@/components/angle-board';
 import { ThemedText } from '@/components/themed-text';
@@ -46,7 +55,8 @@ export function BasketEntrySheet({
   onRemove,
 }) {
   const theme = useTheme();
-  const { width, height } = useWindowDimensions();
+  const insets = useSafeAreaInsets();
+  const { width } = useWindowDimensions();
 
   if (!entry) return null;
 
@@ -59,8 +69,6 @@ export function BasketEntrySheet({
   const boardWidth = preview
     ? Math.min(getBoardSize(preview.grid.length, totalCols, fittedCellSize).width, availableBoardWidth)
     : 0;
-  // A 10x10 preview fits, but keep the sheet scrollable on short screens.
-  const maxContentHeight = Math.max(320, Math.round(height * 0.76));
 
   return (
     <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
@@ -70,11 +78,20 @@ export function BasketEntrySheet({
         accessibilityRole="button"
         accessibilityLabel="Close pick details">
         <View
-          style={[styles.sheet, { backgroundColor: theme.backgroundElement }]}
+          style={[
+            styles.sheet,
+            {
+              backgroundColor: theme.backgroundElement,
+              paddingBottom: insets.bottom + Spacing.two,
+            },
+          ]}
           // Bubble phase: the sheet content wins its own touches, while taps on
           // the sheet's padding stay here instead of hitting the backdrop.
           onStartShouldSetResponder={() => true}>
-          <ScrollView style={{ maxHeight: maxContentHeight }} contentContainerStyle={styles.content}>
+          <ScrollView
+            style={styles.previewScroll}
+            contentContainerStyle={styles.content}
+            showsVerticalScrollIndicator={false}>
             <View style={styles.header}>
               <View style={styles.titleRow}>
                 <ThemedText style={styles.digits}>{entry.digits}</ThemedText>
@@ -122,7 +139,8 @@ export function BasketEntrySheet({
                 {plotError}
               </ThemedText>
             ) : null}
-
+          </ScrollView>
+          <View style={styles.actionArea}>
             <View style={[styles.divider, { backgroundColor: theme.border }]} />
             <View style={styles.actionRow}>
               <SheetAction label="Plot on Active Board" icon="swap" onPress={onPlot} theme={theme} />
@@ -143,7 +161,7 @@ export function BasketEntrySheet({
               />
               <SheetAction label="Close" icon="xmark" onPress={onClose} theme={theme} />
             </View>
-          </ScrollView>
+          </View>
         </View>
       </Pressable>
     </Modal>
@@ -185,13 +203,22 @@ const styles = StyleSheet.create({
     backgroundColor: 'rgba(0,0,0,0.5)',
   },
   sheet: {
+    maxHeight: '90%',
+    flexShrink: 1,
     paddingTop: Spacing.three,
-    paddingBottom: Spacing.five,
     paddingHorizontal: Spacing.two,
     borderTopLeftRadius: BorderRadius.lg,
     borderTopRightRadius: BorderRadius.lg,
   },
+  previewScroll: {
+    flexShrink: 1,
+    minHeight: 0,
+  },
   content: {
+    gap: Spacing.one,
+  },
+  actionArea: {
+    flexShrink: 0,
     gap: Spacing.one,
   },
   header: {

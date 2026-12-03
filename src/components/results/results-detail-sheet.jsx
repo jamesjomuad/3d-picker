@@ -5,9 +5,9 @@ import {
   StyleSheet,
   Text,
   View,
-  useWindowDimensions,
 } from 'react-native';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { LotteryCombination } from '@/components/results/lottery-combination';
 import { ThemedText } from '@/components/themed-text';
@@ -61,7 +61,7 @@ function DetailSection({ title, theme, children }) {
  */
 export function ResultsDetailSheet({ visible, record, onClose }) {
   const theme = useTheme();
-  const { height } = useWindowDimensions();
+  const insets = useSafeAreaInsets();
   const addToCollection = useBasketStore((state) => state.add);
   const [savedEntry, setSavedEntry] = useState(null);
   const [isSaving, setIsSaving] = useState(false);
@@ -143,13 +143,13 @@ export function ResultsDetailSheet({ visible, record, onClose }) {
             styles.sheet,
             {
               backgroundColor: theme.backgroundElement,
-              paddingBottom: Spacing.five,
+              paddingBottom: insets.bottom + Spacing.two,
             },
           ]}
           onStartShouldSetResponder={() => true}>
           <View style={[styles.dragHandle, { backgroundColor: theme.border }]} />
           <ScrollView
-            style={{ maxHeight: Math.max(320, Math.round(height * 0.76)) }}
+            style={styles.detailsScroll}
             contentContainerStyle={styles.sheetContent}>
             <View style={styles.heroHeader}>
               <ThemedText type="smallBold" themeColor="textSecondary" style={styles.eyebrow}>
@@ -271,10 +271,16 @@ const styles = StyleSheet.create({
     backgroundColor: 'rgba(0,0,0,0.5)',
   },
   sheet: {
+    maxHeight: '90%',
+    flexShrink: 1,
     borderTopLeftRadius: BorderRadius.lg,
     borderTopRightRadius: BorderRadius.lg,
     paddingTop: Spacing.two,
     paddingHorizontal: Spacing.three,
+  },
+  detailsScroll: {
+    flexShrink: 1,
+    minHeight: 0,
   },
   dragHandle: {
     alignSelf: 'center',

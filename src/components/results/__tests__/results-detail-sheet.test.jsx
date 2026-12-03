@@ -1,7 +1,8 @@
 import { act, create } from 'react-test-renderer';
-import { Text } from 'react-native';
+import { ScrollView, Text } from 'react-native';
 
 import { ResultsDetailSheet } from '@/components/results/results-detail-sheet';
+import { Spacing } from '@/constants/theme';
 
 const mockAdd = jest.fn();
 const mockGetCollectionEntryByDigits = jest.fn(async () => null);
@@ -24,6 +25,10 @@ jest.mock('@/hooks/use-theme', () => ({
     text: '#111111',
     textSecondary: '#666666',
   }),
+}));
+
+jest.mock('react-native-safe-area-context', () => ({
+  useSafeAreaInsets: () => ({ top: 0, right: 0, bottom: 24, left: 0 }),
 }));
 
 jest.mock('@/components/ui/app-icon', () => {
@@ -101,6 +106,21 @@ beforeEach(() => {
 });
 
 describe('ResultsDetailSheet add to Collection', () => {
+  it('keeps detail content scrollable and actions visible above the safe area', () => {
+    const tree = renderSheet();
+    const scrollView = tree.root.findByType(ScrollView);
+
+    expect(scrollView.findAllByProps({ accessibilityLabel: 'Add to Collection' })).toHaveLength(0);
+
+    const sheet = tree.root.find(
+      (node) =>
+        Array.isArray(node.props.style) &&
+        node.props.style.some((style) => style?.maxHeight === '90%')
+    );
+    expect(sheet.props.style[0].maxHeight).toBe('90%');
+    expect(sheet.props.style[1].paddingBottom).toBe(24 + Spacing.two);
+  });
+
   it('adds the exact winning digits and Results source metadata', async () => {
     const tree = renderSheet();
     const button = findAction(tree);

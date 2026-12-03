@@ -1,5 +1,6 @@
 import { SymbolView } from 'expo-symbols';
 import { Modal, Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { ThemedText } from '@/components/themed-text';
 import { BorderRadius, Spacing, Typography } from '@/constants/theme';
@@ -26,6 +27,7 @@ import { useTheme } from '@/hooks/use-theme';
  */
 export function OptionSheet({ visible, title, options, value, onSelect, onClose }) {
   const theme = useTheme();
+  const insets = useSafeAreaInsets();
 
   const pick = (option) => () => {
     onClose();
@@ -41,7 +43,13 @@ export function OptionSheet({ visible, title, options, value, onSelect, onClose 
         onPress={onClose}
         accessibilityLabel={`Dismiss ${title} options`}>
         <View
-          style={[styles.sheet, { backgroundColor: theme.backgroundElement }]}
+          style={[
+            styles.sheet,
+            {
+              backgroundColor: theme.backgroundElement,
+              paddingBottom: insets.bottom + Spacing.two,
+            },
+          ]}
           // Bubble phase, not capture: a capture handler here would claim the
           // touch before any row beneath it and leave the whole sheet inert.
           onStartShouldSetResponder={() => true}>
@@ -103,8 +111,9 @@ const styles = StyleSheet.create({
     backgroundColor: 'rgba(0,0,0,0.5)',
   },
   sheet: {
+    maxHeight: '90%',
+    flexShrink: 1,
     paddingTop: Spacing.four,
-    paddingBottom: Spacing.five,
     paddingHorizontal: Spacing.two,
     borderTopLeftRadius: BorderRadius.lg,
     borderTopRightRadius: BorderRadius.lg,
@@ -118,7 +127,8 @@ const styles = StyleSheet.create({
     opacity: 0.7,
   },
   list: {
-    maxHeight: 340,
+    flexShrink: 1,
+    minHeight: 0,
   },
   row: {
     minHeight: 50,
