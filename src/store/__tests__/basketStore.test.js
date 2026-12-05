@@ -88,6 +88,8 @@ function resetStore() {
     favoriteEntries: [],
     trashedEntries: [],
     isLoaded: false,
+    isLoading: false,
+    loadError: null,
     filter: 'all',
     query: '',
     totalCount: 0,
@@ -136,6 +138,60 @@ describe('basketStore', () => {
     await useBasketStore.getState().load();
     expect(getCollectionSnapshot).toHaveBeenCalledTimes(1);
     expect(getCollectionSnapshot).toHaveBeenCalledWith({ includeTrashed: true });
+  });
+
+  it('exposes loading while the initial SQLite snapshot is pending', async () => {
+    let resolveSnapshot;
+    getCollectionSnapshot.mockImplementationOnce(
+      () => new Promise((resolve) => {
+        resolveSnapshot = resolve;
+      })
+    );
+
+    const loading = useBasketStore.getState().load();
+    expect(useBasketStore.getState()).toMatchObject({
+      isLoaded: false,
+      isLoading: true,
+      loadError: null,
+    });
+
+    resolveSnapshot({ entries: [], totalCount: 0, favoriteCount: 0, trashCount: 0 });
+    await loading;
+
+    expect(useBasketStore.getState()).toMatchObject({
+      isLoaded: true,
+      isLoading: false,
+      loadError: null,
+    });
+  });
+
+  it('keeps initial loading separate from empty and recovers after a failed load', async () => {
+    const errorSpy = jest.spyOn(console, 'error').mockImplementation(() => {});
+    getCollectionSnapshot
+      .mockRejectedValueOnce(new Error('database unavailable'))
+      .mockResolvedValueOnce({
+        entries: [{ id: 'entry-1', ...combination('074') }],
+        totalCount: 1,
+        favoriteCount: 0,
+        trashCount: 0,
+      });
+
+    expect(await useBasketStore.getState().load()).toBe(false);
+    expect(useBasketStore.getState()).toMatchObject({
+      isLoaded: false,
+      isLoading: false,
+      loadError: expect.any(Error),
+      entries: [],
+    });
+
+    expect(await useBasketStore.getState().load()).toBe(true);
+    expect(useBasketStore.getState()).toMatchObject({
+      isLoaded: true,
+      isLoading: false,
+      loadError: null,
+      entries: [expect.objectContaining({ id: 'entry-1' })],
+    });
+    errorSpy.mockRestore();
   });
 
   it('reloads if a Collection update arrives while the initial snapshot is loading', async () => {

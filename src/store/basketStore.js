@@ -206,16 +206,19 @@ export const useBasketStore = create((set, get) => {
         set({
           ...snapshotState(snapshot, state.filter, state.query),
           isLoaded: true,
+          isLoading: false,
+          loadError: null,
         });
         return true;
       } catch (error) {
         console.error('Failed to load selection basket:', error);
-        set({ isLoaded: true });
+        set({ isLoading: false, loadError: error });
         return false;
       }
     })();
 
     reloadPromise = promise;
+    set({ isLoading: true, loadError: null });
     try {
       return await promise;
     } finally {
@@ -238,6 +241,12 @@ export const useBasketStore = create((set, get) => {
 
     /** @type {boolean} Whether the full SQLite dataset has loaded */
     isLoaded: false,
+
+    /** @type {boolean} Whether the initial load or a reload is in progress */
+    isLoading: false,
+
+    /** @type {Error|null} Most recent load error, if any */
+    loadError: null,
 
     /** @type {'all' | 'favorites' | 'trash'} Current Collection view */
     filter: 'all',
@@ -540,6 +549,8 @@ export const useBasketStore = create((set, get) => {
         favoriteCount: 0,
         trashCount: 0,
         isLoaded: true,
+        isLoading: false,
+        loadError: null,
       });
     },
 
@@ -571,6 +582,8 @@ export const useBasketStore = create((set, get) => {
         set({
           ...snapshotState(snapshot, state.filter, state.query),
           isLoaded: true,
+          isLoading: false,
+          loadError: null,
         });
       } catch (error) {
         console.error('Failed to restore selection basket:', error);

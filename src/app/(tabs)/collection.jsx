@@ -1,21 +1,21 @@
 import * as Clipboard from 'expo-clipboard';
 import { router } from 'expo-router';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Alert, FlatList, Pressable, Share, StyleSheet, View } from 'react-native';
+import { Alert, FlatList, Share, StyleSheet, View } from 'react-native';
 
 import { BasketEntrySheet } from '@/components/basket/basket-entry-sheet';
+import { CollectionEmptyState } from '@/components/basket/collection-empty-state';
 import { CollectionGroupCard } from '@/components/basket/collection-group-card';
-import { CollectionSearchField } from '@/components/basket/collection-search-field';
+import { CollectionToolbar } from '@/components/basket/collection-toolbar';
 import {
   CombinationFormDialog,
   ManualCombinationDialog,
 } from '@/components/basket/manual-combination-dialog';
-import { ThemedText } from '@/components/themed-text';
 import { Button } from '@/components/ui/button';
 import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import { Toast } from '@/components/ui/toast';
 import { closeAllSwipeActions } from '@/components/ui/swipe-action-row';
-import { BorderRadius, Spacing, Typography } from '@/constants/theme';
+import { Spacing } from '@/constants/theme';
 import { useColorScheme } from '@/hooks/use-color-scheme';
 import { useScreenInsets } from '@/hooks/use-screen-insets';
 import { useTheme } from '@/hooks/use-theme';
@@ -99,12 +99,15 @@ export default function CollectionScreen() {
         : state.activeEntries
   );
   const isLoaded = useBasketStore((state) => state.isLoaded);
+  const isLoading = useBasketStore((state) => state.isLoading);
+  const loadError = useBasketStore((state) => state.loadError);
   const filter = useBasketStore((state) => state.filter);
   const query = useBasketStore((state) => state.query);
   const totalCount = useBasketStore((state) => state.totalCount);
   const favoriteCount = useBasketStore((state) => state.favoriteCount);
   const trashCount = useBasketStore((state) => state.trashCount);
   const load = useBasketStore((state) => state.load);
+  const reload = useBasketStore((state) => state.reload);
   const getAllEntries = useBasketStore((state) => state.getAllEntries);
   const setFilter = useBasketStore((state) => state.setFilter);
   const setQuery = useBasketStore((state) => state.setQuery);
@@ -812,199 +815,28 @@ export default function CollectionScreen() {
     ]
   );
 
-  const headerPadding = {
-    paddingTop: contentPadding.paddingTop,
-    paddingLeft: contentPadding.paddingLeft,
-    paddingRight: contentPadding.paddingRight,
-  };
   const listPadding = {
-    paddingTop: 2,
+    paddingTop: Spacing.half,
     paddingBottom: contentPadding.paddingBottom,
   };
 
-  const header = (
-    <View
-      style={[
-        styles.header,
-        headerPadding,
-        { backgroundColor: theme.background, borderBottomColor: theme.border },
-      ]}>
-      <View style={[styles.headerInner, { width: contentWidth }]}>
-        <View style={styles.headerTop}>
-          <View style={styles.headerTitle}>
-            <ThemedText type="default" style={styles.headerTitleText}>
-              Collection
-            </ThemedText>
-            <ThemedText themeColor="textSecondary" style={styles.countText}>
-              {selectionMode
-                ? `${selectedCount} selected`
-                : isTrash
-                  ? `${trashCount} ${trashCount === 1 ? 'pick' : 'picks'} in Trash`
-                  : `${totalCount} ${totalCount === 1 ? 'pick' : 'picks'} saved`}
-            </ThemedText>
-          </View>
-          {selectionMode ? (
-            <View style={styles.headerActions}>
-              <Button
-                size="sm"
-                variant="secondary"
-                style={styles.touchTarget}
-                onPress={handleCancelSelection}
-                accessibilityLabel="Cancel selection"
-                icon="xmark">
-                Cancel
-              </Button>
-            </View>
-          ) : isTrash ? (
-            <View style={styles.headerActions}>
-              {visibleIds.length > 0 && (
-                <Button
-                  size="sm"
-                  variant="secondary"
-                  style={styles.touchTarget}
-                  onPress={handleStartSelection}
-                  icon="checkmark">
-                  Select
-                </Button>
-              )}
-            </View>
-          ) : (
-            <View style={styles.headerActions}>
-              <Button
-                size="sm"
-                variant="secondary"
-                style={styles.touchTarget}
-                onPress={handleOpenManual}
-                accessibilityLabel="Add combination"
-                icon="plus">
-                Add
-              </Button>
-              {visibleIds.length > 0 && (
-                <Button
-                  size="sm"
-                  variant="secondary"
-                  style={styles.touchTarget}
-                  onPress={handleStartSelection}
-                  icon="checkmark">
-                  Select
-                </Button>
-              )}
-              {totalCount > 0 && (
-                <Button
-                  size="sm"
-                  style={styles.touchTarget}
-                  onPress={handleShare}
-                  icon="square.and.arrow.up">
-                  Share
-                </Button>
-              )}
-            </View>
-          )}
-        </View>
-        <CollectionSearchField
-          value={query}
-          onChangeText={handleQueryChange}
-          onClear={handleClearQuery}
-        />
-        <View style={styles.filterRow}>
-          {[
-            { value: 'all', label: `All (${totalCount})`, labelText: 'Show all saved picks' },
-            { value: 'favorites', label: `Favorites (${favoriteCount})`, labelText: 'Show favorite picks only' },
-            { value: 'trash', label: `Trash (${trashCount})`, labelText: 'Show deleted picks in Trash' },
-          ].map((option) => {
-            const isActive = filter === option.value;
-            return (
-              <Pressable
-                key={option.value}
-                onPress={() => handleFilterChange(option.value)}
-                accessibilityRole="button"
-                accessibilityLabel={option.labelText}
-                accessibilityState={{ selected: isActive }}
-                style={({ pressed }) => [
-                  styles.filterChip,
-                  {
-                    backgroundColor: isActive ? theme.primary : theme.backgroundElement,
-                    borderColor: isActive ? theme.primary : theme.border,
-                  },
-                  pressed && styles.pressed,
-                ]}>
-                <ThemedText
-                  style={[
-                    styles.filterChipText,
-                    { color: isActive ? theme.primaryText : theme.text },
-                  ]}>
-                  {option.label}
-                </ThemedText>
-              </Pressable>
-            );
-          })}
-        </View>
-      </View>
-    </View>
-  );
-
   const hasQuery = query.trim().length > 0;
   const hasFavoritesFilter = filter === 'favorites';
-  const emptyState = isLoaded ? (
-    <View style={[styles.column, styles.emptyState, { width: contentWidth }]}>
-      {hasQuery ? (
-        <>
-          <ThemedText themeColor="textSecondary" style={styles.emptyText}>
-            No {isTrash ? 'trashed ' : ''}picks match that search. Try a shorter digit
-            sequence or a cell reference like A1.
-          </ThemedText>
-          <Button
-            size="sm"
-            style={styles.touchTarget}
-            onPress={handleClearQuery}
-            icon="xmark.circle">
-            Clear search
-          </Button>
-        </>
-      ) : isTrash ? (
-        <>
-          <ThemedText themeColor="textSecondary" style={styles.emptyText}>
-            Trash is empty. Removed picks appear here until you restore them or delete
-            them permanently.
-          </ThemedText>
-          <Button
-            size="sm"
-            style={styles.touchTarget}
-            onPress={() => handleFilterChange('all')}
-            icon="arrow.clockwise">
-            Show all picks
-          </Button>
-        </>
-      ) : hasFavoritesFilter ? (
-        <>
-          <ThemedText themeColor="textSecondary" style={styles.emptyText}>
-            No favorites yet. Tap a star on any saved pick to keep it here.
-          </ThemedText>
-          <Button
-            size="sm"
-            style={styles.touchTarget}
-            onPress={() => handleFilterChange('all')}
-            icon="star.slash">
-            Show all picks
-          </Button>
-        </>
-      ) : (
-        <>
-          <ThemedText themeColor="textSecondary" style={styles.emptyText}>
-            The basket is empty. Generate combinations in Fun Pick and tap Add on the
-            ones worth keeping — they collect here and stay saved.
-          </ThemedText>
-          <Button
-            size="sm"
-            style={styles.touchTarget}
-            onPress={() => router.navigate('/')}
-            icon="sparkles">
-            Go to Fun Pick
-          </Button>
-        </>
-      )}
-    </View>
-  ) : null;
+  const emptyState = (
+    <CollectionEmptyState
+      isLoaded={isLoaded}
+      isLoading={isLoading}
+      loadError={loadError}
+      width={contentWidth}
+      hasQuery={hasQuery}
+      isTrash={isTrash}
+      hasFavoritesFilter={hasFavoritesFilter}
+      onRetry={reload}
+      onClearQuery={handleClearQuery}
+      onShowAll={() => handleFilterChange('all')}
+      onGoToPicker={() => router.navigate('/')}
+    />
+  );
 
   const footer = isTrash ? (
     trashCount > 0 ? (
@@ -1035,7 +867,26 @@ export default function CollectionScreen() {
     <View
       style={[styles.screen, { backgroundColor: theme.background }]}
       onTouchStart={closeOpenSwipes}>
-      {header}
+      <CollectionToolbar
+        contentPadding={contentPadding}
+        contentWidth={contentWidth}
+        filter={filter}
+        query={query}
+        selectionMode={selectionMode}
+        selectedCount={selectedCount}
+        totalCount={totalCount}
+        favoriteCount={favoriteCount}
+        trashCount={trashCount}
+        visibleCount={visibleIds.length}
+        isTrash={isTrash}
+        onCancelSelection={handleCancelSelection}
+        onOpenManual={handleOpenManual}
+        onStartSelection={handleStartSelection}
+        onShare={handleShare}
+        onFilterChange={handleFilterChange}
+        onQueryChange={handleQueryChange}
+        onClearQuery={handleClearQuery}
+      />
       <FlatList
         ref={listRef}
         style={styles.list}
@@ -1179,57 +1030,6 @@ const styles = StyleSheet.create({
   screen: {
     flex: 1,
   },
-  header: {
-    borderBottomWidth: StyleSheet.hairlineWidth,
-  },
-  headerInner: {
-    alignSelf: 'center',
-    paddingBottom: Spacing.two,
-  },
-  headerTop: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'flex-end',
-    gap: Spacing.two,
-  },
-  headerTitle: {
-    flexShrink: 1,
-    gap: Spacing.half,
-  },
-  headerTitleText: {
-    fontSize: Typography.size.title,
-    lineHeight: Typography.lineHeight.title,
-    fontWeight: Typography.weight.semibold,
-  },
-  countText: {
-    fontSize: Typography.size.body,
-  },
-  headerActions: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: Spacing.two,
-  },
-  filterRow: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: Spacing.two,
-    marginTop: Spacing.two,
-  },
-  filterChip: {
-    minHeight: 40,
-    paddingHorizontal: Spacing.three,
-    borderRadius: BorderRadius.full,
-    borderWidth: StyleSheet.hairlineWidth,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  filterChipText: {
-    fontSize: Typography.size.body,
-    fontWeight: Typography.weight.semibold,
-  },
-  pressed: {
-    opacity: 0.7,
-  },
   list: {
     flex: 1,
   },
@@ -1240,24 +1040,11 @@ const styles = StyleSheet.create({
   column: {
     flexShrink: 1,
   },
-  // Scoped to this screen: the shared Button's `sm` size is 32dp tall, but
-  // every Collection control needs the project's minimum touch target.
   touchTarget: {
-    minHeight: 44,
     minWidth: 44,
     paddingVertical: Spacing.two,
   },
   actions: {
     marginTop: Spacing.three,
-  },
-  emptyState: {
-    padding: Spacing.four,
-    alignItems: 'center',
-    gap: Spacing.three,
-  },
-  emptyText: {
-    textAlign: 'center',
-    fontSize: Typography.size.body,
-    lineHeight: Typography.lineHeight.body,
   },
 });
