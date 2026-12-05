@@ -39,6 +39,9 @@ const RESULT_COLUMNS = Object.freeze([
   'draw_date',
   'slot',
   'numbers',
+  'original_combination',
+  'corrected_combination',
+  'is_manually_corrected',
   'extra_numbers',
   'prize_amount',
   'currency',
@@ -130,20 +133,33 @@ export function getStorageIdentity(record) {
   return recordId.startsWith('v2-') ? recordId : `v2-${recordId}`;
 }
 
+function digitsFromText(value) {
+  return typeof value === 'string' && /^\d{3}$/.test(value) ? value.split('') : null;
+}
+
 function parseStoredRecord(row) {
   if (!row?.record_json) return null;
   try {
     const parsed = JSON.parse(row.record_json);
     if (!parsed || typeof parsed !== 'object') return null;
 
-    const digits = typeof row.numbers === 'string' && /^\d{3}$/.test(row.numbers)
-      ? row.numbers.split('')
-      : parsed.result;
+    // `numbers` is the effective displayed combination: the manual correction
+    // when one is active, otherwise the latest API value.
+    const effectiveDigits = digitsFromText(row.numbers) ?? parsed.result;
+    const originalDigits =
+      digitsFromText(row.original_combination) ??
+      (Array.isArray(parsed.result) ? parsed.result.map(String) : null) ??
+      (Array.isArray(effectiveDigits) ? effectiveDigits.map(String) : []);
+    const correctedDigits = digitsFromText(row.corrected_combination);
+    const isManuallyCorrected = Boolean(correctedDigits) && row.is_manually_corrected === 1;
 
     return {
       ...parsed,
       id: row.id ?? parsed.id,
-      result: Array.isArray(digits) ? digits.map(String) : [],
+      result: Array.isArray(effectiveDigits) ? effectiveDigits.map(String) : [],
+      originalResult: Array.isArray(originalDigits) ? originalDigits.map(String) : [],
+      correctedResult: isManuallyCorrected ? correctedDigits.map(String) : null,
+      isManuallyCorrected,
       sources: Array.isArray(parsed.sources) ? parsed.sources : [],
       conflictSnapshots: Array.isArray(parsed.conflictSnapshots)
         ? parsed.conflictSnapshots
@@ -157,6 +173,13 @@ function parseStoredRecord(row) {
 function rowValues(record, identity) {
   const now = new Date().toISOString();
   const nextRecord = { ...record, id: identity };
+  const {
+    originalResult,
+    correctedResult,
+    isManuallyCorrected,
+    ...storedRecord
+  } = nextRecord;
+  const originalCombination = formatCombination(originalResult ?? nextRecord.result);
   const valueByColumn = {
     id: identity,
     source_id: nullableValue(nextRecord.sourceId),
@@ -165,6 +188,11 @@ function rowValues(record, identity) {
     draw_date: nullableValue(nextRecord.drawDate) ?? '',
     slot: nullableValue(nextRecord.slot ?? nextRecord.drawNumber),
     numbers: formatCombination(nextRecord.result),
+    original_combination: originalCombination || null,
+    corrected_combination: isManuallyCorrected && Array.isArray(correctedResult)
+      ? formatCombination(correctedResult)
+      : null,
+    is_manually_corrected: isManuallyCorrected ? 1 : 0,
     extra_numbers: nullableValue(nextRecord.extraNumbers),
     prize_amount: nullableValue(nextRecord.jackpot),
     currency: nullableValue(nextRecord.currency),
@@ -173,7 +201,12 @@ function rowValues(record, identity) {
     server_time: nullableValue(nextRecord.serverTime),
     fetched_at: timestampValue(nextRecord.fetchedAt) ?? now,
     updated_at: now,
-    record_json: JSON.stringify(nextRecord),
+    // The JSON copy stays API-owned. Manual corrections live only in their
+    // dedicated columns, so the API value and the displayed value never mix.
+    record_json: JSON.stringify({
+      ...storedRecord,
+      result: Array.isArray(originalResult) ? originalResult : nextRecord.result,
+    }),
   };
 
   return RESULT_COLUMNS.map((column) => valueByColumn[column] ?? null);
@@ -327,21 +360,67 @@ async function upsertRecordsInTransaction(db, records, stats, options = {}) {
     }
 
     const previousRow = await db.getFirstAsync(
-      'SELECT record_json FROM lotto_results WHERE id = ?',
+      'SELECT * FROM lotto_results WHERE id = ?',
       [identity]
     );
     const existing = previousRow ? parseStoredRecord(previousRow) : null;
-    const nextRecord = mergeForStorage(existing, { ...record, id: identity });
 
-    if (skipUnchanged && existing && apiFingerprint(existing) === apiFingerprint(nextRecord)) {
+    // Merge against the API-side digits, never the manual correction. An API
+    // update therefore compares original-to-original and still lands while a
+    // correction is active.
+    const apiExisting = existing
+      ? {
+          ...existing,
+          result: Array.isArray(existing.originalResult)
+            ? existing.originalResult
+            : existing.result,
+        }
+      : null;
+    const mergedApi = mergeForStorage(apiExisting, { ...record, id: identity });
+
+    const hasActiveCorrection = Boolean(
+      existing?.isManuallyCorrected && existing.correctedResult
+    );
+    // mergeRecords freezes a conflicting API digit change. With an active
+    // correction that freeze must not hide the new API value, so compare the
+    // published digits separately before deciding the row is unchanged.
+    const originalDigitsChanged =
+      hasActiveCorrection &&
+      hasPublishedDigits(record.result) &&
+      formatCombination(record.result) !== formatCombination(apiExisting?.result ?? []);
+
+    if (
+      skipUnchanged &&
+      apiExisting &&
+      !originalDigitsChanged &&
+      apiFingerprint(apiExisting) === apiFingerprint(mergedApi)
+    ) {
       stats.unchanged += 1;
       continue;
     }
 
+    // The latest API value always replaces the stored original. If the API
+    // supplied no new published digits, the previously stored original stays.
+    const originalResult =
+      hasActiveCorrection && hasPublishedDigits(record.result)
+        ? record.result.map(String)
+        : mergedApi.result;
+    const effectiveResult = hasActiveCorrection
+      ? existing.correctedResult
+      : originalResult;
+    const nextRecord = {
+      ...mergedApi,
+      id: identity,
+      result: effectiveResult,
+      originalResult: Array.isArray(originalResult) ? originalResult : [],
+      correctedResult: hasActiveCorrection ? existing.correctedResult : null,
+      isManuallyCorrected: hasActiveCorrection,
+    };
+
     const values = rowValues(nextRecord, identity);
     const writeOutcome = {
       id: identity,
-      numbers: formatCombination(nextRecord.result),
+      numbers: formatCombination(effectiveResult),
       drawDate: nextRecord.drawDate ?? '',
       gameCode: nextRecord.gameCode ?? null,
     };
@@ -414,6 +493,117 @@ export async function upsertRecords(records, options = {}) {
   );
   await runCollectionMatchEvaluation(matchInput);
   return stats;
+}
+
+/** Reads one draw by its stored identity. */
+export async function getResultById(id) {
+  const db = await getResultsDatabase();
+  const row = await db.getFirstAsync(
+    'SELECT * FROM lotto_results WHERE id = ?',
+    [id]
+  );
+  return row ? parseStoredRecord(row) : null;
+}
+
+function correctionMatchOutcome(record, numbers) {
+  return {
+    id: record.id,
+    numbers,
+    drawDate: record.drawDate ?? '',
+    gameCode: record.gameCode ?? null,
+  };
+}
+
+/**
+ * Applies a manual correction without touching the API-owned original.
+ *
+ * Only the displayed combination and the correction columns change. The
+ * stored record id and every draw metadata field stay as they were.
+ */
+export async function applyResultCorrection({ id, correctedDigits } = {}) {
+  const digitsText = typeof correctedDigits === 'string'
+    ? correctedDigits.trim()
+    : '';
+  if (!/^\d{3}$/.test(digitsText)) {
+    throw new Error('A corrected combination must be exactly three digits');
+  }
+
+  const db = await getResultsDatabase();
+  const outcome = await db.withExclusiveTransactionAsync(async (txn) => {
+    const row = await txn.getFirstAsync(
+      'SELECT * FROM lotto_results WHERE id = ?',
+      [id]
+    );
+    if (!row) throw new Error('Draw result not found');
+
+    const record = parseStoredRecord(row);
+    if (!record) throw new Error('Draw result not found');
+
+    const correctedResult = digitsText.split('');
+    await txn.runAsync(
+      `UPDATE lotto_results
+       SET corrected_combination = ?, is_manually_corrected = 1,
+           numbers = ?, updated_at = ?
+       WHERE id = ?`,
+      [digitsText, digitsText, new Date().toISOString(), id]
+    );
+
+    return {
+      record: {
+        ...record,
+        result: correctedResult,
+        correctedResult,
+        isManuallyCorrected: true,
+      },
+      matchOutcome: correctionMatchOutcome(record, digitsText),
+    };
+  });
+
+  // Corrections are not new API results, so only existing matches are
+  // reconciled. No Collection notification is queued.
+  await runCollectionMatchEvaluation({ updatedRecords: [outcome.matchOutcome] });
+  return outcome.record;
+}
+
+/** Clears a manual correction and displays the latest API combination. */
+export async function restoreOriginalResult(id) {
+  const db = await getResultsDatabase();
+  const outcome = await db.withExclusiveTransactionAsync(async (txn) => {
+    const row = await txn.getFirstAsync(
+      'SELECT * FROM lotto_results WHERE id = ?',
+      [id]
+    );
+    if (!row) throw new Error('Draw result not found');
+
+    const record = parseStoredRecord(row);
+    if (!record) throw new Error('Draw result not found');
+
+    const originalDigits = Array.isArray(record.originalResult)
+      ? record.originalResult
+      : [];
+    const originalText = formatCombination(originalDigits);
+
+    await txn.runAsync(
+      `UPDATE lotto_results
+       SET corrected_combination = NULL, is_manually_corrected = 0,
+           numbers = ?, updated_at = ?
+       WHERE id = ?`,
+      [originalText, new Date().toISOString(), id]
+    );
+
+    return {
+      record: {
+        ...record,
+        result: originalDigits,
+        correctedResult: null,
+        isManuallyCorrected: false,
+      },
+      matchOutcome: correctionMatchOutcome(record, originalText),
+    };
+  });
+
+  await runCollectionMatchEvaluation({ updatedRecords: [outcome.matchOutcome] });
+  return outcome.record;
 }
 
 /** Persists normalized records and their sync metadata in one transaction. */
@@ -573,7 +763,7 @@ export async function getResultsPage({
   const { where, params: filterParams } = buildResultFilters({ date, month, days, query });
   const whereSql = where ? `WHERE ${where} ` : '';
   const rows = await db.getAllAsync(
-    `SELECT record_json FROM lotto_results ${whereSql}ORDER BY draw_date DESC, id DESC LIMIT ?`,
+    `SELECT * FROM lotto_results ${whereSql}ORDER BY draw_date DESC, id DESC LIMIT ?`,
     [...filterParams, pageSize]
   );
   return (rows ?? []).map(parseStoredRecord).filter(Boolean);

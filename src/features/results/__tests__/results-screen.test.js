@@ -110,6 +110,10 @@ jest.mock('@/hooks/use-screen-insets', () => ({
   useScreenInsets: () => ({ contentPadding: {}, contentWidth: 360 }),
 }));
 
+jest.mock('react-native-safe-area-context', () => ({
+  useSafeAreaInsets: () => ({ top: 0, right: 0, bottom: 24, left: 0 }),
+}));
+
 function makeRecord(id, drawDate, gameCode, digits) {
   return {
     id,

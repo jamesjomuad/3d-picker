@@ -12,7 +12,7 @@ import {
 } from '../../collection/database/collection-schema';
 
 export const RESULTS_DATABASE_NAME = 'results.db';
-export const RESULTS_SCHEMA_VERSION = 4;
+export const RESULTS_SCHEMA_VERSION = 5;
 export const RESULTS_PAGE_SIZE = 200;
 
 /** Column order for full-row backup export and restore. Keep in schema order. */
@@ -24,6 +24,9 @@ export const RESULTS_TABLE_COLUMNS = Object.freeze([
   'draw_date',
   'slot',
   'numbers',
+  'original_combination',
+  'corrected_combination',
+  'is_manually_corrected',
   'extra_numbers',
   'prize_amount',
   'currency',
@@ -100,6 +103,19 @@ CREATE TABLE IF NOT EXISTS results_sync_metadata (
 );
 `;
 
+/**
+ * Manual correction columns are added by migration 5 rather than in the
+ * version-1 CREATE, so a fresh database and an upgraded one run the exact
+ * same ALTER statements. Keeping the CREATE at its original shape avoids a
+ * duplicate-column failure when the migration chain runs from zero.
+ */
+const RESULTS_CORRECTION_MIGRATION_STATEMENTS = Object.freeze([
+  'ALTER TABLE lotto_results ADD COLUMN original_combination TEXT;',
+  'ALTER TABLE lotto_results ADD COLUMN corrected_combination TEXT;',
+  'ALTER TABLE lotto_results ADD COLUMN is_manually_corrected INTEGER NOT NULL DEFAULT 0;',
+  'UPDATE lotto_results SET original_combination = numbers WHERE original_combination IS NULL;',
+]);
+
 const MIGRATIONS = Object.freeze({
   1: [
     CREATE_RESULTS_TABLE_SQL,
@@ -109,6 +125,7 @@ const MIGRATIONS = Object.freeze({
   2: COLLECTION_MIGRATION_STATEMENTS,
   3: COLLECTION_SOURCE_MIGRATION_STATEMENTS,
   4: COLLECTION_MATCH_MIGRATION_STATEMENTS,
+  5: RESULTS_CORRECTION_MIGRATION_STATEMENTS,
 });
 
 /** Every migration for one schema version. Unknown versions are no-ops. */

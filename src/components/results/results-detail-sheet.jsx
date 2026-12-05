@@ -58,8 +58,9 @@ function DetailSection({ title, theme, children }) {
  * @param {boolean} props.visible
  * @param {Object|null} props.record - normalized draw record
  * @param {() => void} props.onClose
+ * @param {(record: Object) => void} [props.onEdit] - Opens the correction dialog
  */
-export function ResultsDetailSheet({ visible, record, onClose }) {
+export function ResultsDetailSheet({ visible, record, onClose, onEdit }) {
   const theme = useTheme();
   const insets = useSafeAreaInsets();
   const addToCollection = useBasketStore((state) => state.add);
@@ -179,6 +180,11 @@ export function ResultsDetailSheet({ visible, record, onClose }) {
                 {record.drawDate}
               </Text>
             </View>
+            {record.isManuallyCorrected ? (
+              <Text style={[styles.editedNote, { color: theme.textSecondary }]}>
+                Edited manually · Original {formatCombination(record.originalResult)}
+              </Text>
+            ) : null}
 
             {hasAnyValue([
               record.drawNumber,
@@ -205,6 +211,22 @@ export function ResultsDetailSheet({ visible, record, onClose }) {
           </ScrollView>
 
           <View style={styles.actionGroup}>
+            {onEdit && formatCombination(record.result).length === 3 ? (
+              <Pressable
+                onPress={() => onEdit(record)}
+                accessibilityRole="button"
+                accessibilityLabel="Edit winning combination"
+                style={({ pressed }) => [
+                  styles.editButton,
+                  { borderColor: theme.border },
+                  pressed && styles.pressed,
+                ]}>
+                <AppIcon name="square.and.pencil" size="small" tone="text" />
+                <Text style={[styles.editButtonText, { color: theme.text }]}>
+                  Edit Combination
+                </Text>
+              </Pressable>
+            ) : null}
             <Pressable
               onPress={handleAddToCollection}
               disabled={isActionDisabled}
@@ -335,6 +357,11 @@ const styles = StyleSheet.create({
     textAlign: 'right',
     fontVariant: ['tabular-nums'],
   },
+  editedNote: {
+    fontSize: Typography.size.caption,
+    lineHeight: Typography.lineHeight.caption,
+    fontWeight: Typography.weight.medium,
+  },
   section: {
     gap: Spacing.half,
   },
@@ -367,6 +394,19 @@ const styles = StyleSheet.create({
   actionGroup: {
     gap: Spacing.one,
     marginTop: Spacing.one,
+  },
+  editButton: {
+    minHeight: 48,
+    borderRadius: BorderRadius.md,
+    borderWidth: StyleSheet.hairlineWidth,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: Spacing.two,
+  },
+  editButtonText: {
+    fontSize: Typography.size.bodyLarge,
+    fontWeight: Typography.weight.semibold,
   },
   collectionButton: {
     minHeight: 48,

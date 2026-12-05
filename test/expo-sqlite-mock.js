@@ -9,6 +9,9 @@ const RESULT_COLUMNS = [
   'draw_date',
   'slot',
   'numbers',
+  'original_combination',
+  'corrected_combination',
+  'is_manually_corrected',
   'extra_numbers',
   'prize_amount',
   'currency',
@@ -167,6 +170,13 @@ function applyImplementations() {
     if (/PRAGMA user_version/i.test(sql)) {
       return { user_version: state.userVersion };
     }
+    if (/SELECT \* FROM lotto_results WHERE id = \?/i.test(sql)) {
+      const row = state.rows.get(params[0]);
+      if (!row) return null;
+      return Object.fromEntries(
+        RESULT_COLUMNS.map((column) => [column, row[column] === undefined ? null : row[column]])
+      );
+    }
     if (/SELECT record_json FROM lotto_results WHERE id = \?/i.test(sql)) {
       const row = state.rows.get(params[0]);
       return row ? { record_json: row.record_json } : null;
@@ -253,6 +263,20 @@ function applyImplementations() {
         .map(({ id, numbers, draw_date: drawDate }) => ({ id, numbers, draw_date: drawDate }));
     }
 
+    if (/SELECT \* FROM lotto_results/i.test(sql)) {
+      const rows = [...state.rows.values()]
+        .filter((row) => rowMatchesFilters(row, sql, params));
+
+      rows.sort(
+        (a, b) =>
+          String(b.draw_date ?? '').localeCompare(String(a.draw_date ?? '')) ||
+          String(b.id).localeCompare(String(a.id))
+      );
+      return rows.slice(0, matchLimit(params)).map((row) => Object.fromEntries(
+        RESULT_COLUMNS.map((column) => [column, row[column] === undefined ? null : row[column]])
+      ));
+    }
+
     if (/SELECT record_json FROM lotto_results/i.test(sql)) {
       const rows = [...state.rows.values()]
         .filter((row) => rowMatchesFilters(row, sql, params));
@@ -335,6 +359,24 @@ function applyImplementations() {
     }
 
     if (/UPDATE lotto_results/i.test(sql)) {
+      const isCorrection = /SET corrected_combination = \?, is_manually_corrected = 1,/i.test(sql);
+      const isRestore = /SET corrected_combination = NULL, is_manually_corrected = 0,/i.test(sql);
+      if (isCorrection || isRestore) {
+        const [corrected, numbers, updatedAt, id] = isRestore
+          ? [null, ...params]
+          : params;
+        const existing = state.rows.get(id);
+        if (!existing) return { rowsAffected: 0 };
+        state.rows.set(id, {
+          ...existing,
+          corrected_combination: isRestore ? null : corrected,
+          is_manually_corrected: isRestore ? 0 : 1,
+          numbers,
+          updated_at: updatedAt,
+        });
+        return { rowsAffected: 1 };
+      }
+
       const id = params[params.length - 1];
       const existing = state.rows.get(id);
       if (!existing) return { rowsAffected: 0 };

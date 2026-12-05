@@ -58,7 +58,7 @@ function digitColors(node) {
     .map(({ style }) => style.color);
 }
 
-function makeRecord(id, gameCode, result) {
+function makeRecord(id, gameCode, result, extra = {}) {
   return {
     id,
     sourceId: id,
@@ -67,6 +67,7 @@ function makeRecord(id, gameCode, result) {
     gameName: '3D Lotto',
     result,
     sources: ['history'],
+    ...extra,
   };
 }
 
@@ -181,3 +182,98 @@ describe('Results search highlighting', () => {
       .toBe(theme.lotteryBall);
   });
 });
+
+describe('Results manual correction affordances', () => {
+  it('shows an Edited label without changing the yellow balls', () => {
+    const group = groupRecordsByDrawDate([
+      makeRecord('corrected', '3d_lotto_2pm', ['0', '0', '7'], {
+        isManuallyCorrected: true,
+        originalResult: ['0', '3', '7'],
+        correctedResult: ['0', '0', '7'],
+      }),
+    ])[0];
+
+    const root = render(<ResultsHistoryRow group={group} width={360} />);
+    const cell = sessionCell(root, '2PM');
+
+    expect(ballStyles(cell)[0].backgroundColor).toBe(theme.lotteryBall);
+    expect(textContent(cell)).toContain('Edited');
+    expect(cell.props.accessibilityLabel).toContain('manually corrected');
+  });
+
+  it('keeps the Edited label visible while search greys the row', () => {
+    const group = groupRecordsByDrawDate([
+      makeRecord('corrected', '3d_lotto_2pm', ['0', '0', '7'], {
+        isManuallyCorrected: true,
+        originalResult: ['0', '3', '7'],
+        correctedResult: ['0', '0', '7'],
+      }),
+    ])[0];
+
+    const root = render(
+      <ResultsHistoryRow
+        group={group}
+        width={360}
+        matchingRecordIds={new Set()}
+        isSearching
+      />
+    );
+    const cell = sessionCell(root, '2PM');
+
+    expect(ballStyles(cell)[0].backgroundColor).toBe(theme.lotteryBallMuted);
+    expect(textContent(cell)).toContain('Edited');
+  });
+
+  it('opens the correction dialog from an available session', () => {
+    const onEditRecord = jest.fn();
+    const root = render(
+      <ResultsHistoryRow
+        group={makeGroup()}
+        width={360}
+        onEditRecord={onEditRecord}
+      />
+    );
+    const editButton = searchable(root)
+      .findAll((node) => node.props?.accessibilityLabel?.startsWith('Edit 2PM'))
+      .find((node) => typeof node.props.accessibilityRole === 'string');
+
+    act(() => {
+      editButton.props.onPress();
+    });
+
+    expect(onEditRecord).toHaveBeenCalledWith(
+      expect.objectContaining({ id: 'match-1', result: ['1', '2', '3'] })
+    );
+  });
+
+  it('offers no edit action for a pending session', () => {
+    const root = render(
+      <ResultsHistoryRow
+        group={makeGroup()}
+        width={360}
+        onEditRecord={jest.fn()}
+      />
+    );
+
+    const editLabels = [
+      ...new Set(
+        searchable(root)
+          .findAll((node) => node.props?.accessibilityLabel?.startsWith('Edit '))
+          .map((node) => node.props.accessibilityLabel)
+      ),
+    ];
+
+    expect(editLabels).toHaveLength(2);
+    expect(editLabels.join(' ')).not.toContain('9PM');
+  });
+});
+
+function textContent(node) {
+  return searchable(node)
+    .findAllByType(Text)
+    .map((candidate) => {
+      const value = candidate.props.children;
+      return Array.isArray(value) ? value.join('') : String(value ?? '');
+    })
+    .join(' ');
+}

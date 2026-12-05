@@ -1,11 +1,15 @@
 import { create } from 'zustand';
 
 import {
+  applyResultCorrection,
   getMatchingResultIds,
   getResultsPage,
   getResultsSnapshot,
+  restoreOriginalResult,
   setDisplayLimit,
 } from '@/features/results/database/results-repository';
+import { formatCombination } from '@/services/lottery-normalize';
+import { combinationMatchesSearchQuery } from '@/utils/results-search';
 import {
   RESULTS_DISPLAY_LIMIT_STEP,
   RESULTS_PAGE_SIZE,
@@ -75,6 +79,32 @@ function messageForOlder(result) {
     return 'Could not save older results locally. Saved results are unchanged.';
   }
   return 'Could not load older results. Saved results are unchanged.';
+}
+
+/**
+ * Replaces one row in place after a manual correction.
+ *
+ * Scroll position and every active filter are preserved: only the affected
+ * record and, when searching, its match membership change.
+ */
+function patchRecordLocally(state, updated) {
+  const records = state.records.map((record) =>
+    record.id === updated.id ? updated : record
+  );
+
+  let matchingIds = state.matchingIds;
+  if (state.searchQuery) {
+    const matches = combinationMatchesSearchQuery(
+      formatCombination(updated.result),
+      state.searchQuery
+    );
+    const ids = new Set(state.matchingIds);
+    if (matches) ids.add(updated.id);
+    else ids.delete(updated.id);
+    matchingIds = [...ids];
+  }
+
+  return { records, matchingIds };
 }
 
 /** Cancel in-flight Results requests. Safe to call on blur, background or unmount. */
@@ -593,6 +623,40 @@ export const useResultsStore = create((set, get) => ({
     }
 
     return { success: true };
+  },
+
+  /**
+   * Saves a manual correction and patches only the affected row.
+   * @param {{ id: string, correctedDigits: string }} correction
+   * @returns {Promise<{ success: boolean, record?: Object }>}
+   */
+  applyCorrection: async ({ id, correctedDigits }) => {
+    try {
+      const updated = await applyResultCorrection({ id, correctedDigits });
+      set({ ...patchRecordLocally(get(), updated), error: null });
+      return { success: true, record: updated };
+    } catch (error) {
+      console.warn('Failed to save the corrected draw result:', error);
+      set({ error: 'Could not save the corrected combination.' });
+      return { success: false, error: 'Could not save the corrected combination.' };
+    }
+  },
+
+  /**
+   * Clears a manual correction and shows the latest API combination.
+   * @param {string} id
+   * @returns {Promise<{ success: boolean, record?: Object }>}
+   */
+  restoreOriginal: async (id) => {
+    try {
+      const updated = await restoreOriginalResult(id);
+      set({ ...patchRecordLocally(get(), updated), error: null });
+      return { success: true, record: updated };
+    } catch (error) {
+      console.warn('Failed to restore the original draw result:', error);
+      set({ error: 'Could not restore the original combination.' });
+      return { success: false, error: 'Could not restore the original combination.' };
+    }
   },
 
   /**

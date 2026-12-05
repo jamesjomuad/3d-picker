@@ -1,6 +1,7 @@
 import { memo } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
+import { AppIcon } from '@/components/ui/app-icon';
 import { LotteryCombination } from '@/components/results/lottery-combination';
 import {
   Interaction,
@@ -57,6 +58,7 @@ export const ResultsHistoryRow = memo(function ResultsHistoryRow({
   group,
   width,
   onSelectRecord,
+  onEditRecord,
   hideDerivedStatus = false,
   matchingRecordIds = null,
   isSearching = false,
@@ -98,7 +100,7 @@ export const ResultsHistoryRow = memo(function ResultsHistoryRow({
           DRAW_STATE_LABELS[state] ??
           DRAW_STATE_LABELS[DRAW_DISPLAY_STATES.UNKNOWN];
         const detail = isAvailable
-          ? `winning combination ${combinationLabel(record.result)}${isMuted ? ', no match' : ''}`
+          ? `winning combination ${combinationLabel(record.result)}${isMuted ? ', no match' : ''}${record.isManuallyCorrected ? ', manually corrected' : ''}`
           : stateLabel;
         const cellLabel = `${fullDate}, ${session.label} draw, ${detail}`;
         const statusColor =
@@ -119,15 +121,43 @@ export const ResultsHistoryRow = memo(function ResultsHistoryRow({
               pressed && record && styles.pressed,
             ]}>
             {isAvailable ? (
-              <LotteryCombination
-                result={record.result}
-                size={20}
-                gap={2}
-                muted={isMuted}
-                accessibilityLabel={`${session.label}: ${combinationLabel(
-                  record.result
-                )}`}
-              />
+              <View style={styles.combinationBlock}>
+                <LotteryCombination
+                  result={record.result}
+                  size={20}
+                  gap={2}
+                  muted={isMuted}
+                  accessibilityLabel={`${session.label}: ${combinationLabel(
+                    record.result
+                  )}`}
+                />
+                <View style={styles.cellFooter}>
+                  {record.isManuallyCorrected ? (
+                    <Text
+                      maxFontSizeMultiplier={1.2}
+                      style={[styles.editedLabel, { color: theme.primary }]}>
+                      Edited
+                    </Text>
+                  ) : null}
+                  {onEditRecord ? (
+                    <Pressable
+                      onPress={() => onEditRecord(record)}
+                      hitSlop={8}
+                      accessibilityRole="button"
+                      accessibilityLabel={`Edit ${session.label} combination for ${fullDate}`}
+                      style={({ pressed }) => [
+                        styles.editButton,
+                        pressed && styles.pressed,
+                      ]}>
+                      <AppIcon
+                        name="square.and.pencil"
+                        size="inline"
+                        tone={theme.textSecondary}
+                      />
+                    </Pressable>
+                  ) : null}
+                </View>
+              </View>
             ) : (
               <Text
                 maxFontSizeMultiplier={1.2}
@@ -170,6 +200,28 @@ const styles = StyleSheet.create({
   },
   sessionCell: {
     minHeight: TouchTarget - Spacing.two,
+  },
+  combinationBlock: {
+    alignItems: 'center',
+    gap: Spacing.half,
+  },
+  cellFooter: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: Spacing.one,
+    minHeight: 16,
+  },
+  editedLabel: {
+    fontSize: Typography.size.caption,
+    lineHeight: Typography.lineHeight.caption,
+    fontWeight: Typography.weight.semibold,
+  },
+  editButton: {
+    alignItems: 'center',
+    justifyContent: 'center',
+    minWidth: 20,
+    minHeight: 16,
   },
   headerText: {
     fontSize: Typography.size.caption,

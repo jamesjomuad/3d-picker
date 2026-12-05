@@ -1,7 +1,9 @@
 import {
+  applyResultCorrection,
   getMatchingResultIds,
   getResultsPage,
   getResultsSnapshot,
+  restoreOriginalResult,
   setDisplayLimit,
 } from '@/features/results/database/results-repository';
 import {
@@ -16,9 +18,11 @@ import {
 } from '@/store/resultsStore';
 
 jest.mock('@/features/results/database/results-repository', () => ({
+  applyResultCorrection: jest.fn(),
   getMatchingResultIds: jest.fn(),
   getResultsPage: jest.fn(),
   getResultsSnapshot: jest.fn(),
+  restoreOriginalResult: jest.fn(),
   setDisplayLimit: jest.fn(),
 }));
 
@@ -731,5 +735,102 @@ describe('useResultsStore month and search filters', () => {
       .resolves.toEqual({ success: false });
     expect(setDisplayLimit).not.toHaveBeenCalled();
     expect(getResultsSnapshot).not.toHaveBeenCalled();
+  });
+});
+
+describe('useResultsStore manual corrections', () => {
+  const correctedRecord = {
+    ...record('1', '2026-11-27'),
+    result: ['9', '9', '9'],
+    originalResult: ['0', '3', '7'],
+    correctedResult: ['9', '9', '9'],
+    isManuallyCorrected: true,
+  };
+
+  it('patches only the corrected row and keeps the active search in step', async () => {
+    const untouched = record('2', '2026-11-26');
+    useResultsStore.setState({
+      records: [record('1', '2026-11-27'), untouched],
+      searchQuery: '999',
+      matchingIds: [],
+    });
+    applyResultCorrection.mockResolvedValue(correctedRecord);
+
+    const result = await useResultsStore.getState().applyCorrection({
+      id: 'v2-1',
+      correctedDigits: '999',
+    });
+
+    expect(applyResultCorrection).toHaveBeenCalledWith({
+      id: 'v2-1',
+      correctedDigits: '999',
+    });
+    expect(result).toEqual({ success: true, record: correctedRecord });
+    expect(useResultsStore.getState().records).toEqual([
+      correctedRecord,
+      untouched,
+    ]);
+    expect(useResultsStore.getState().matchingIds).toEqual(['v2-1']);
+    expect(getResultsSnapshot).not.toHaveBeenCalled();
+  });
+
+  it('keeps the record unchanged when the correction cannot be saved', async () => {
+    const warn = jest.spyOn(console, 'warn').mockImplementation(() => {});
+    const original = record('1', '2026-11-27');
+    useResultsStore.setState({ records: [original] });
+    applyResultCorrection.mockRejectedValueOnce(new Error('sqlite unavailable'));
+
+    const result = await useResultsStore.getState().applyCorrection({
+      id: 'v2-1',
+      correctedDigits: '999',
+    });
+
+    expect(result).toEqual({
+      success: false,
+      error: 'Could not save the corrected combination.',
+    });
+    expect(useResultsStore.getState().records).toEqual([original]);
+    expect(useResultsStore.getState().error)
+      .toBe('Could not save the corrected combination.');
+    warn.mockRestore();
+  });
+
+  it('removes a restored row from the active search results', async () => {
+    useResultsStore.setState({
+      records: [correctedRecord],
+      searchQuery: '999',
+      matchingIds: ['v2-1'],
+    });
+    const restored = {
+      ...record('1', '2026-11-27'),
+      originalResult: ['0', '3', '7'],
+      correctedResult: null,
+      isManuallyCorrected: false,
+    };
+    restoreOriginalResult.mockResolvedValue(restored);
+
+    const result = await useResultsStore.getState().restoreOriginal('v2-1');
+
+    expect(result).toEqual({ success: true, record: restored });
+    expect(useResultsStore.getState().records).toEqual([restored]);
+    expect(useResultsStore.getState().matchingIds).toEqual([]);
+    expect(getResultsSnapshot).not.toHaveBeenCalled();
+  });
+
+  it('reports a restore failure without touching the corrected row', async () => {
+    const warn = jest.spyOn(console, 'warn').mockImplementation(() => {});
+    useResultsStore.setState({ records: [correctedRecord] });
+    restoreOriginalResult.mockRejectedValueOnce(new Error('sqlite unavailable'));
+
+    const result = await useResultsStore.getState().restoreOriginal('v2-1');
+
+    expect(result).toEqual({
+      success: false,
+      error: 'Could not restore the original combination.',
+    });
+    expect(useResultsStore.getState().records).toEqual([correctedRecord]);
+    expect(useResultsStore.getState().error)
+      .toBe('Could not restore the original combination.');
+    warn.mockRestore();
   });
 });

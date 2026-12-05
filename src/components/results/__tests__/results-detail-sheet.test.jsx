@@ -76,10 +76,17 @@ const record = {
   conflictSnapshots: [],
 };
 
-function renderSheet(visible = true) {
+function renderSheet(visible = true, props = {}) {
   let tree;
   act(() => {
-    tree = create(<ResultsDetailSheet visible={visible} record={record} onClose={jest.fn()} />);
+    tree = create(
+      <ResultsDetailSheet
+        visible={visible}
+        record={props.record ?? record}
+        onClose={jest.fn()}
+        onEdit={props.onEdit}
+      />
+    );
   });
   return tree;
 }
@@ -213,5 +220,55 @@ describe('ResultsDetailSheet add to Collection', () => {
       resolveAdd({ status: 'added', entry: { id: 'saved-007', digits: '007' } });
     });
     expect(mockAdd).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('ResultsDetailSheet manual correction', () => {
+  it('opens the edit dialog for an available combination', () => {
+    const onEdit = jest.fn();
+    const tree = renderSheet(true, { onEdit });
+    const editAction = findAction(tree, 'Edit winning combination');
+
+    act(() => {
+      editAction.props.onPress();
+    });
+
+    expect(onEdit).toHaveBeenCalledWith(record);
+  });
+
+  it('hides the edit action when no handler is provided', () => {
+    const tree = renderSheet();
+
+    expect(findAction(tree, 'Edit winning combination')).toBeUndefined();
+  });
+
+  it('shows the original API value for a corrected result', () => {
+    const tree = renderSheet(true, {
+      onEdit: jest.fn(),
+      record: {
+        ...record,
+        result: ['0', '0', '7'],
+        originalResult: ['0', '3', '7'],
+        correctedResult: ['0', '0', '7'],
+        isManuallyCorrected: true,
+      },
+    });
+
+    expect(textContent(tree)).toContain('Edited manually · Original 037');
+  });
+
+  it('does not label an uncorrected result as edited', () => {
+    const tree = renderSheet();
+
+    expect(textContent(tree)).not.toContain('Edited manually');
+  });
+
+  it('hides the edit action when the combination is unavailable', () => {
+    const tree = renderSheet(true, {
+      onEdit: jest.fn(),
+      record: { ...record, result: [] },
+    });
+
+    expect(findAction(tree, 'Edit winning combination')).toBeUndefined();
   });
 });

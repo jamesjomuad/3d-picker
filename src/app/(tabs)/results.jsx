@@ -14,6 +14,7 @@ import {
 import { useFocusEffect } from 'expo-router';
 
 import { ResultsDetailSheet } from '@/components/results/results-detail-sheet';
+import { ResultsEditDialog } from '@/components/results/results-edit-dialog';
 import {
   ResultsHistoryHeader,
   ResultsHistoryRow,
@@ -21,6 +22,7 @@ import {
 import { OptionSheet } from '@/components/settings/option-sheet';
 import { AppIcon } from '@/components/ui/app-icon';
 import { Button } from '@/components/ui/button';
+import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import { Toast } from '@/components/ui/toast';
 import { ThemedText } from '@/components/themed-text';
 import {
@@ -84,6 +86,8 @@ export default function ResultsScreen() {
   const refresh = useResultsStore((state) => state.refresh);
   const loadOlder = useResultsStore((state) => state.loadOlder);
   const showMoreLocal = useResultsStore((state) => state.showMoreLocal);
+  const applyCorrection = useResultsStore((state) => state.applyCorrection);
+  const restoreOriginal = useResultsStore((state) => state.restoreOriginal);
 
   const dates = drawDates;
   const [selectedRecord, setSelectedRecord] = useState(null);
@@ -91,10 +95,16 @@ export default function ResultsScreen() {
   const [datePage, setDatePage] = useState(0);
   const [searchDraft, setSearchDraft] = useState(searchQuery);
   const [showBackToTop, setShowBackToTop] = useState(false);
+  const [editingRecord, setEditingRecord] = useState(null);
+  const [restoreTarget, setRestoreTarget] = useState(null);
+  const [correctionError, setCorrectionError] = useState(null);
+  const [isSavingCorrection, setIsSavingCorrection] = useState(false);
+  const [toast, setToast] = useState(null);
   const debouncedSearchQuery = useDebouncedValue(searchDraft, 250);
   const listRef = useRef(null);
   const hasAutoRefreshed = useRef(false);
   const lastAppliedSearchRef = useRef(searchQuery);
+  const savingCorrectionRef = useRef(false);
 
   const hasActiveFilter = Boolean(
     dateFilter !== FILTER_ALL
@@ -239,18 +249,96 @@ export default function ResultsScreen() {
     handleLoadOlderPress();
   }, [emptyOlderPage, handleLoadOlderPress]);
 
+  const showToast = useCallback((message) => {
+    setToast({ id: Date.now() + Math.random(), message });
+  }, []);
+
+  const handleOpenEdit = useCallback((record) => {
+    setCorrectionError(null);
+    setEditingRecord(record);
+  }, []);
+
+  const handleCancelEdit = useCallback(() => {
+    if (savingCorrectionRef.current) return;
+    setCorrectionError(null);
+    setEditingRecord(null);
+  }, []);
+
+  const handleSaveCorrection = useCallback(
+    async (digits) => {
+      if (!editingRecord || savingCorrectionRef.current) return;
+      savingCorrectionRef.current = true;
+      setIsSavingCorrection(true);
+      setCorrectionError(null);
+      try {
+        const result = await applyCorrection({
+          id: editingRecord.id,
+          correctedDigits: digits,
+        });
+        if (!result.success) {
+          setCorrectionError(result.error);
+          return;
+        }
+        setEditingRecord(null);
+        setSelectedRecord((current) =>
+          current?.id === result.record.id ? result.record : current
+        );
+        showToast('Winning combination updated.');
+      } finally {
+        savingCorrectionRef.current = false;
+        setIsSavingCorrection(false);
+      }
+    },
+    [applyCorrection, editingRecord, showToast]
+  );
+
+  const handleRequestRestore = useCallback(() => {
+    if (!editingRecord) return;
+    setRestoreTarget(editingRecord);
+  }, [editingRecord]);
+
+  const handleConfirmRestore = useCallback(async () => {
+    if (!restoreTarget || savingCorrectionRef.current) return;
+    savingCorrectionRef.current = true;
+    setIsSavingCorrection(true);
+    try {
+      const result = await restoreOriginal(restoreTarget.id);
+      setRestoreTarget(null);
+      if (!result.success) {
+        setCorrectionError(result.error);
+        return;
+      }
+      setEditingRecord(null);
+      setCorrectionError(null);
+      setSelectedRecord((current) =>
+        current?.id === result.record.id ? result.record : current
+      );
+      showToast('Original combination restored.');
+    } finally {
+      savingCorrectionRef.current = false;
+      setIsSavingCorrection(false);
+    }
+  }, [restoreOriginal, restoreTarget, showToast]);
+
   const renderItem = useCallback(
     ({ item }) => (
       <ResultsHistoryRow
         group={item}
         width={contentWidth}
         onSelectRecord={setSelectedRecord}
+        onEditRecord={handleOpenEdit}
         hideDerivedStatus={hideDerivedStatus}
         matchingRecordIds={matchingRecordIds}
         isSearching={isSearching}
       />
     ),
-    [contentWidth, hideDerivedStatus, isSearching, matchingRecordIds]
+    [
+      contentWidth,
+      handleOpenEdit,
+      hideDerivedStatus,
+      isSearching,
+      matchingRecordIds,
+    ]
   );
 
   const keyExtractor = useCallback((item) => item.date, []);
@@ -590,6 +678,32 @@ export default function ResultsScreen() {
         visible={!!selectedRecord}
         record={selectedRecord}
         onClose={() => setSelectedRecord(null)}
+        onEdit={handleOpenEdit}
+      />
+
+      <ResultsEditDialog
+        visible={!!editingRecord}
+        record={editingRecord}
+        submitting={isSavingCorrection}
+        error={correctionError}
+        onCancel={handleCancelEdit}
+        onSubmit={handleSaveCorrection}
+        onRestore={handleRequestRestore}
+        onClearError={() => setCorrectionError(null)}
+      />
+
+      <ConfirmDialog
+        visible={!!restoreTarget}
+        title="Restore original combination?"
+        message={
+          restoreTarget
+            ? `The manual correction will be removed and the latest API combination ${restoreTarget.originalResult?.join('') ?? ''} will be shown.`
+            : ''
+        }
+        confirmLabel="Restore"
+        confirmDisabled={isSavingCorrection}
+        onConfirm={handleConfirmRestore}
+        onCancel={() => setRestoreTarget(null)}
       />
 
       <OptionSheet
@@ -601,7 +715,13 @@ export default function ResultsScreen() {
         onClose={() => setMonthSheetVisible(false)}
       />
 
-      {matchToast ? (
+      {toast ? (
+        <Toast
+          key={toast.id}
+          message={toast.message}
+          onHide={() => setToast(null)}
+        />
+      ) : matchToast ? (
         <Toast
           key={matchToast.id}
           message={matchToast.message}

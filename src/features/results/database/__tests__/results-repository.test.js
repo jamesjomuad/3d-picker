@@ -2,20 +2,24 @@ import { __database, __dbState, __resetSqliteMock } from '../../../../../test/ex
 
 import {
   getCollectionSnapshot,
+  getAllCollectionEntries,
   resetCollectionMigrationForTests,
   saveCollectionEntries,
 } from '@/features/collection/database/collection-repository';
 import {
+  applyResultCorrection,
   getDrawDates,
   getDrawMonths,
   getMatchingResultIds,
   getRecordCount,
+  getResultById,
   getResultsPage,
   getResultsSnapshot,
   getStorageIdentity,
   getSyncMetadata,
   importLegacyCacheIfEmpty,
   persistSyncResult,
+  restoreOriginalResult,
   searchResults,
   setDisplayLimit,
   upsertRecords,
@@ -92,7 +96,11 @@ describe('results database initialization', () => {
     expect(sql).toContain('idx_results_game_code');
     expect(sql).toContain('idx_results_slot');
     expect(sql).toContain('CREATE UNIQUE INDEX IF NOT EXISTS idx_results_source_id');
-    expect(__dbState.userVersion).toBe(4);
+    expect(__dbState.userVersion).toBe(5);
+    expect(sql).toContain('ALTER TABLE lotto_results ADD COLUMN original_combination TEXT');
+    expect(sql).toContain('ALTER TABLE lotto_results ADD COLUMN corrected_combination TEXT');
+    expect(sql).toContain('ALTER TABLE lotto_results ADD COLUMN is_manually_corrected INTEGER NOT NULL DEFAULT 0');
+    expect(sql).toContain('UPDATE lotto_results SET original_combination = numbers WHERE original_combination IS NULL');
     expect(sql).toContain('CREATE TABLE IF NOT EXISTS collection_items');
     expect(sql).toContain('idx_collection_favorite_added_at');
     expect(sql).toContain('ALTER TABLE collection_items ADD COLUMN source_json TEXT');
@@ -103,12 +111,12 @@ describe('results database initialization', () => {
   });
 
   it('does not downgrade a newer schema', async () => {
-    __dbState.userVersion = 4;
+    __dbState.userVersion = 5;
     await getResultsDatabase();
 
     const sql = __database.execAsync.mock.calls.map(([statement]) => statement).join('\n');
     expect(sql).not.toContain('CREATE TABLE IF NOT EXISTS lotto_results');
-    expect(__dbState.userVersion).toBe(4);
+    expect(__dbState.userVersion).toBe(5);
   });
 });
 
@@ -760,5 +768,126 @@ describe('results repository', () => {
 
     const rows = await getResultsPage({ date: yesterday });
     expect(rows.map((item) => item.result)).toEqual([['1', '0', '5'], ['0', '0', '5']]);
+  });
+
+  describe('manual correction', () => {
+    it('stores the correction separately and displays it immediately', async () => {
+      await upsertRecords([makeRecord()]);
+
+      const before = await getResultById('v2-source-1001');
+      expect(before.result).toEqual(['0', '3', '7']);
+      expect(before.originalResult).toEqual(['0', '3', '7']);
+      expect(before.isManuallyCorrected).toBe(false);
+
+      const updated = await applyResultCorrection({
+        id: 'v2-source-1001',
+        correctedDigits: '007',
+      });
+      expect(updated.result).toEqual(['0', '0', '7']);
+      expect(updated.originalResult).toEqual(['0', '3', '7']);
+      expect(updated.correctedResult).toEqual(['0', '0', '7']);
+      expect(updated.isManuallyCorrected).toBe(true);
+
+      const [row] = await getResultsPage();
+      expect(row.id).toBe('v2-source-1001');
+      expect(row.result).toEqual(['0', '0', '7']);
+      expect(row.jackpot).toBe('150000');
+      expect(row.drawDate).toBe('2026-11-27');
+      expect(await getRecordCount()).toBe(1);
+    });
+
+    it('searches the corrected value instead of the API value', async () => {
+      await upsertRecords([makeRecord()]);
+      await applyResultCorrection({
+        id: 'v2-source-1001',
+        correctedDigits: '007',
+      });
+
+      expect(await getMatchingResultIds('007')).toEqual(['v2-source-1001']);
+      expect(await getMatchingResultIds('037')).toEqual([]);
+      expect((await searchResults('007')).map((record) => record.id))
+        .toEqual(['v2-source-1001']);
+    });
+
+    it('keeps a correction while an API update replaces the original', async () => {
+      await upsertRecords([makeRecord()]);
+      await applyResultCorrection({
+        id: 'v2-source-1001',
+        correctedDigits: '999',
+      });
+
+      await upsertRecords([
+        makeRecord({
+          result: ['1', '2', '3'],
+          jackpot: '200000',
+          winnersStatus: 'final',
+        }),
+      ]);
+
+      const [row] = await getResultsPage();
+      expect(row.id).toBe('v2-source-1001');
+      expect(row.result).toEqual(['9', '9', '9']);
+      expect(row.correctedResult).toEqual(['9', '9', '9']);
+      expect(row.originalResult).toEqual(['1', '2', '3']);
+      expect(row.isManuallyCorrected).toBe(true);
+      expect(row.jackpot).toBe('200000');
+      expect(await getRecordCount()).toBe(1);
+    });
+
+    it('restores the latest API combination and clears the flag', async () => {
+      await upsertRecords([makeRecord()]);
+      await applyResultCorrection({
+        id: 'v2-source-1001',
+        correctedDigits: '999',
+      });
+      await upsertRecords([makeRecord({ result: ['1', '2', '3'] })]);
+
+      const restored = await restoreOriginalResult('v2-source-1001');
+      expect(restored.result).toEqual(['1', '2', '3']);
+      expect(restored.originalResult).toEqual(['1', '2', '3']);
+      expect(restored.correctedResult).toBeNull();
+      expect(restored.isManuallyCorrected).toBe(false);
+
+      const [row] = await getResultsPage();
+      expect(row.id).toBe('v2-source-1001');
+      expect(row.result).toEqual(['1', '2', '3']);
+      expect(row.isManuallyCorrected).toBe(false);
+      expect(await getRecordCount()).toBe(1);
+    });
+
+    it('skips an unchanged sync without losing the correction', async () => {
+      await upsertRecords([makeRecord()]);
+      await applyResultCorrection({
+        id: 'v2-source-1001',
+        correctedDigits: '999',
+      });
+
+      const stats = await upsertRecords(
+        [makeRecord()],
+        { skipUnchanged: true }
+      );
+      expect(stats).toEqual({ inserted: 0, updated: 0, skipped: 0, unchanged: 1 });
+
+      const [row] = await getResultsPage();
+      expect(row.result).toEqual(['9', '9', '9']);
+      expect(row.originalResult).toEqual(['0', '3', '7']);
+      expect(row.isManuallyCorrected).toBe(true);
+    });
+
+    it('reconciles an existing Collection match when the value is corrected', async () => {
+      await saveCollectionEntries([{ digits: '037', path: [{ row: 4, column: 3 }] }]);
+      await upsertRecords([makeRecord()]);
+
+      let [entry] = await getAllCollectionEntries();
+      expect(entry.match?.resultId).toBe('v2-source-1001');
+
+      await applyResultCorrection({
+        id: 'v2-source-1001',
+        correctedDigits: '999',
+      });
+
+      [entry] = await getAllCollectionEntries();
+      expect(entry.match).toBeUndefined();
+    });
   });
 });
