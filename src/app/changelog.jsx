@@ -2,6 +2,15 @@ import { InfoLink, InfoScreen } from '@/components/info/info-screen';
 
 const SECTIONS = [
   {
+    title: 'Version 2.4.1 — December 5, 2026',
+    items: [
+      'Collection All, Favorites and Trash switch without reloading SQLite',
+      'Unchanged Collection views and date groups are reused, with per-tab scroll positions preserved',
+      'Collection entries and counts stay synchronized after changes and Results match updates',
+      'Fun Pick checks all active Collection entries for duplicates regardless of the current view',
+    ],
+  },
+  {
     title: 'Version 2.4.0 — December 3, 2026',
     items: [
       'Share only selected Collection combinations, keeping leading zeros and saved coordinates',
@@ -164,11 +173,11 @@ export default function ChangelogScreen() {
       sections={SECTIONS}
       footer={
         <>
-          <InfoLink href="https://github.com/jamesjomuad/3d-picker/releases/tag/v2.4.0">
-            View v2.4.0 release notes
+          <InfoLink href="https://github.com/jamesjomuad/3d-picker/releases/tag/v2.4.1">
+            View v2.4.1 release notes
           </InfoLink>
-          <InfoLink href="https://expo.dev/artifacts/eas/N5AoYVIlGmLgkq1S-QMZsLSnLI2lkAG1UNpzxyIoRiU.apk">
-            Download latest available APK (v2.3.0)
+          <InfoLink href="https://expo.dev/artifacts/eas/HPySMEnNa8sOzLoI29mul0U05GTjb-yxGGjCt7J5IkQ.apk">
+            Download latest available APK (v2.4.0)
           </InfoLink>
           <InfoLink href="https://github.com/jamesjomuad/3d-picker/releases">
             View all releases

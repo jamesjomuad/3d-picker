@@ -93,7 +93,7 @@ Zustand holds shared UI state, split by domain:
 
 - `angleBoardStore.js` — active board selection state
 - `libraryStore.js` — boards, active board, save state, serialized writes
-- `basketStore.js` — visible Collection entries, filters, counts
+- `basketStore.js` — loaded active and trashed Collection entries, filtered views and counts
 - `resultsStore.js` — Results pages, filters, loading state
 - `settingsStore.js` — appearance and app preferences
 - `collectionSelectionStore.js` — multi-select state

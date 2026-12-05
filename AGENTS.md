@@ -61,7 +61,7 @@ The Angle Board is **NOT** a historical lottery draw result. It is an independen
 ### State Management
 
 - **Zustand** for shared application state.
-- **SQLite** is the local source of truth for Results data; Zustand holds only the active page and UI state.
+- **SQLite** is the persistent source of truth for Results and Collection data. Zustand keeps the loaded active and trashed Collection entries in memory for filtering, alongside shared UI state.
 - Keep temporary UI state (e.g., animations, focus) local to components.
 - Keep persistent board data separate from ephemeral interaction state.
 
@@ -102,6 +102,8 @@ src/
 │   ├── search/           # Combination search UI (search bar, results card)
 │   └── ui/               # Generic UI primitives (Button, Text, etc.)
 ├── features/             # Feature-specific logic
+│   ├── collection/       # Collection persistence and repository tests
+│   │   └── database/     # SQLite repository and schema
 │   └── results/          # Results database, repository, sync, and tests
 │       └── database/     # SQLite schema, connection, repository, sync
 ├── store/                # Zustand stores
@@ -117,8 +119,9 @@ src/
 - **Screens (`src/app/`):** Route definitions and screen composition. Import components and hooks; contain minimal logic.
 - **Components (`src/components/`):** Reusable, self-contained UI elements. Accept data via props; do not access stores directly unless they are clearly "connected" container components.
 - **State (`src/store/`):** Zustand stores for shared application state. One store per domain (`angleBoardStore.js` for selection, `libraryStore.js` for saved boards). Keep stores focused: selection logic lives in `src/utils/selection.js`, not in the store.
+- The Collection store may hold the full loaded active and trashed dataset in memory; SQLite remains persistent source of truth, and tab/search changes must not reload it.
 - **Data (`data/`):** Static JSON data files.
-- **Features (`src/features/`):** Feature-scoped persistence and sync modules. Results SQLite access lives in `src/features/results/database/`.
+- **Features (`src/features/`):** Feature-scoped persistence and sync modules. Collection and Results SQLite access live in their respective `database/` folders.
 - **Services (`src/services/`):** Data loading, parsing, and transformation logic.
 - **Utils (`src/utils/`):** Pure functions — validation, formatting, math. No side effects.
 - **Constants (`src/constants/`):** Design tokens (colors, spacing, typography), configuration values, enumerations.
@@ -347,7 +350,7 @@ Do not overwrite existing configuration without understanding its purpose.
 - **No backend.**
 - **No authentication.**
 - **No cloud synchronization.**
-- **Local SQLite database** for cached Results data. No server database.
+- **Local SQLite database** for Results and Collection data. No server database.
 - **JSON** is the initial Angle Board data source.
 
 ### Future Features
