@@ -4,6 +4,7 @@
 
 import {
   areAllVisibleSelected,
+  getGroupSelectionState,
   pruneSelectedIds,
   removeSelectedIds,
   selectVisibleIds,
@@ -58,5 +59,17 @@ describe('basket selection helpers', () => {
     expect(areAllVisibleSelected(['074', '638'], ['074', '638'])).toBe(true);
     expect(areAllVisibleSelected(new Set(['074']), ['074', '638'])).toBe(false);
     expect(areAllVisibleSelected(new Set(['074']), [])).toBe(false);
+  });
+
+  it('derives unchecked, indeterminate and checked group states', () => {
+    const ids = ['074', '638', '129'];
+
+    expect(getGroupSelectionState(new Set(), ids)).toBe('none');
+    expect(getGroupSelectionState(new Set(['hidden']), ids)).toBe('none');
+    expect(getGroupSelectionState(new Set(['074']), ids)).toBe('some');
+    expect(getGroupSelectionState(new Set(['074', '638']), ids)).toBe('some');
+    expect(getGroupSelectionState(new Set(ids), ids)).toBe('all');
+    expect(getGroupSelectionState(['074', '638', '129', 'hidden'], ids)).toBe('all');
+    expect(getGroupSelectionState(new Set(ids), [])).toBe('none');
   });
 });

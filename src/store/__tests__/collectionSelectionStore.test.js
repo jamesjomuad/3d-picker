@@ -132,6 +132,45 @@ describe('collectionSelectionStore', () => {
     expect(useCollectionSelectionStore.getState().selectedIds).toBe(before);
   });
 
+  it('toggles a whole date group without touching hidden selections', () => {
+    useCollectionSelectionStore.getState().startSelection();
+    useCollectionSelectionStore.getState().toggleSelected('hidden');
+
+    useCollectionSelectionStore.getState().toggleGroup(['074', '638']);
+    expect([...useCollectionSelectionStore.getState().selectedIds]).toEqual([
+      'hidden',
+      '074',
+      '638',
+    ]);
+
+    useCollectionSelectionStore.getState().toggleGroup(['074', '638']);
+    expect([...useCollectionSelectionStore.getState().selectedIds]).toEqual(['hidden']);
+  });
+
+  it('completes a partially selected date group', () => {
+    useCollectionSelectionStore.getState().startSelection();
+    useCollectionSelectionStore.getState().toggleSelected('074');
+
+    useCollectionSelectionStore.getState().toggleGroup(['074', '638', '129']);
+    expect([...useCollectionSelectionStore.getState().selectedIds]).toEqual([
+      '074',
+      '638',
+      '129',
+    ]);
+  });
+
+  it('ignores group toggles outside selection mode or with no IDs', () => {
+    const before = useCollectionSelectionStore.getState().selectedIds;
+
+    useCollectionSelectionStore.getState().toggleGroup(['074']);
+    expect(useCollectionSelectionStore.getState().selectedIds).toBe(before);
+
+    useCollectionSelectionStore.getState().startSelection();
+    const empty = useCollectionSelectionStore.getState().selectedIds;
+    useCollectionSelectionStore.getState().toggleGroup([]);
+    expect(useCollectionSelectionStore.getState().selectedIds).toBe(empty);
+  });
+
   it('clears the Set without leaving selection mode and no-ops when empty', () => {
     useCollectionSelectionStore.getState().startSelection();
     useCollectionSelectionStore.getState().selectVisible(['074']);

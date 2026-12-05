@@ -1,3 +1,4 @@
+import * as Clipboard from 'expo-clipboard';
 import { router } from 'expo-router';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Alert, FlatList, Pressable, Share, StyleSheet, View } from 'react-native';
@@ -22,7 +23,7 @@ import { useBasketStore } from '@/store/basketStore';
 import { useCollectionSelectionStore } from '@/store/collectionSelectionStore';
 import { useContextualSheetStore } from '@/store/contextualSheetStore';
 import { useLibraryStore } from '@/store/libraryStore';
-import { buildBasketShareText, buildSelectedBasketShareText } from '@/utils/basket-format';
+import { buildBasketCopyText, buildBasketShareText, buildSelectedBasketShareText } from '@/utils/basket-format';
 import { groupBasketEntries } from '@/utils/basket-grouping';
 import { areAllVisibleSelected } from '@/utils/basket-selection';
 import { buildPlotHighlights } from '@/utils/plot-highlights';
@@ -31,6 +32,8 @@ import {
   serializePlotRequest,
   validatePlotRequest,
 } from '@/utils/plot-combination';
+
+const COPY_FEEDBACK_MS = 1600;
 
 /**
  * Collection tab — the Selection Basket
@@ -107,9 +110,12 @@ export default function CollectionScreen() {
   const [isSavingEdit, setIsSavingEdit] = useState(false);
   const [editError, setEditError] = useState(null);
   const [toast, setToast] = useState(null);
+  const [copyStatus, setCopyStatus] = useState('idle');
   const submittingManualRef = useRef(false);
   const submittingEditRef = useRef(false);
   const sharingSelectedRef = useRef(false);
+  const copyingSelectedRef = useRef(false);
+  const copyFeedbackTimerRef = useRef(null);
 
   const sections = useMemo(() => groupBasketEntries(entries), [entries]);
   const visibleIds = useMemo(() => entries.map((entry) => entry.id), [entries]);
@@ -158,6 +164,13 @@ export default function CollectionScreen() {
   useEffect(() => {
     loadLibrary();
   }, [loadLibrary]);
+
+  useEffect(
+    () => () => {
+      if (copyFeedbackTimerRef.current) clearTimeout(copyFeedbackTimerRef.current);
+    },
+    []
+  );
 
   useEffect(() => {
     useCollectionSelectionStore
@@ -264,6 +277,7 @@ export default function CollectionScreen() {
     closeOpenSwipes();
     try {
       const allEntries = await getAllEntries();
+      if (!allEntries || allEntries.length === 0) return;
       await Share.share({
         title: '3D Picker – Selection Basket',
         message: buildBasketShareText(allEntries),
@@ -350,6 +364,12 @@ export default function CollectionScreen() {
     store.selectVisible(visibleIds);
   }, [allVisibleSelected, visibleIds]);
 
+  // Each date-group header passes only its visible entries, so a group toggle
+  // never selects entries hidden by the active search or filter.
+  const handleToggleGroup = useCallback((ids) => {
+    useCollectionSelectionStore.getState().toggleGroup(ids);
+  }, []);
+
   const handleShareSelected = useCallback(() => {
     if (sharingSelectedRef.current) return;
     const { selectedIds } = useCollectionSelectionStore.getState();
@@ -359,7 +379,10 @@ export default function CollectionScreen() {
     sharingSelectedRef.current = true;
     void (async () => {
       try {
-        const selectedEntries = entries.filter((entry) => selectedIds.has(entry.id));
+        // Read the full saved set so selected entries hidden by the active
+        // search or filter are still shared, in Collection display order.
+        const allEntries = await getAllEntries();
+        const selectedEntries = allEntries.filter((entry) => selectedIds.has(entry.id));
         if (selectedEntries.length === 0) return;
         await Share.share({
           title: '3D Picker – Selected Combinations',
@@ -373,7 +396,54 @@ export default function CollectionScreen() {
         sharingSelectedRef.current = false;
       }
     })();
-  }, [closeOpenSwipes, entries]);
+  }, [closeOpenSwipes, getAllEntries]);
+
+  const handleCopySelected = useCallback(() => {
+    if (copyingSelectedRef.current) return;
+    const { selectedIds } = useCollectionSelectionStore.getState();
+    if (selectedIds.size === 0) return;
+
+    closeOpenSwipes();
+    copyingSelectedRef.current = true;
+    void (async () => {
+      try {
+        // Full saved set keeps selection order stable even when a search or
+        // filter hides some selected entries.
+        const allEntries = await getAllEntries();
+        const selectedEntries = allEntries.filter((entry) => selectedIds.has(entry.id));
+        if (selectedEntries.length === 0) return;
+        await Clipboard.setStringAsync(buildBasketCopyText(selectedEntries));
+        setCopyStatus('idle');
+        showToast(
+          `Copied ${selectedEntries.length} ${
+            selectedEntries.length === 1 ? 'combination' : 'combinations'
+          }`
+        );
+        // Close the sheet with its dismiss animation, then leave selection
+        // mode. The copied text is already on the clipboard.
+        requestDismissContextualSheet(() =>
+          useCollectionSelectionStore.getState().cancelSelection()
+        );
+      } catch (error) {
+        // Clipboard access can fail or be unavailable. Selection and persisted
+        // Collection records stay untouched.
+        console.warn('Copy selected combinations failed:', error);
+        setCopyStatus('error');
+      } finally {
+        copyingSelectedRef.current = false;
+        if (copyFeedbackTimerRef.current) clearTimeout(copyFeedbackTimerRef.current);
+        copyFeedbackTimerRef.current = setTimeout(
+          () => setCopyStatus('idle'),
+          COPY_FEEDBACK_MS
+        );
+      }
+    })();
+  }, [
+    closeOpenSwipes,
+    getAllEntries,
+    requestDismissContextualSheet,
+    showToast,
+  ]);
 
   const handleOpenBulkRemove = useCallback(() => {
     if (selectedCount === 0) return;
@@ -404,6 +474,13 @@ export default function CollectionScreen() {
         disabled: visibleIds.length === 0,
       },
       {
+        id: 'copy-selected',
+        label: copyStatus === 'error' ? 'Copy Failed' : 'Copy Selected',
+        icon: 'doc.on.doc',
+        onPress: handleCopySelected,
+        disabled: selectedCount === 0,
+      },
+      {
         id: 'share-selected',
         label: 'Share Selected',
         icon: 'square.and.arrow.up',
@@ -421,6 +498,8 @@ export default function CollectionScreen() {
     ],
     [
       allVisibleSelected,
+      copyStatus,
+      handleCopySelected,
       handleOpenBulkRemove,
       handleSelectAll,
       handleShareSelected,
@@ -438,11 +517,15 @@ export default function CollectionScreen() {
       return;
     }
     showContextualSheet({
-      title: `${selectedCount} ${selectedCount === 1 ? 'pick' : 'picks'} selected`,
+      title:
+        copyStatus === 'error'
+          ? 'Copy failed'
+          : `${selectedCount} ${selectedCount === 1 ? 'pick' : 'picks'} selected`,
       actions: selectionActions,
       onCancel: handleCancelSelection,
     });
   }, [
+    copyStatus,
     handleCancelSelection,
     hideContextualSheet,
     selectionActions,
@@ -487,6 +570,7 @@ export default function CollectionScreen() {
         isFirst={item.index === 0}
         selectedId={selectedId}
         onSelect={handleSelect}
+        onToggleGroup={handleToggleGroup}
         onRequestEdit={handleRequestEdit}
         onRequestRemove={handleRequestRemove}
         onToggleFavorite={handleToggleFavorite}
@@ -496,6 +580,7 @@ export default function CollectionScreen() {
       contentWidth,
       selectedId,
       handleSelect,
+      handleToggleGroup,
       handleRequestEdit,
       handleRequestRemove,
       handleToggleFavorite,
@@ -531,7 +616,19 @@ export default function CollectionScreen() {
                 : `${totalCount} ${totalCount === 1 ? 'pick' : 'picks'} saved`}
             </ThemedText>
           </View>
-          {!selectionMode && (
+          {selectionMode ? (
+            <View style={styles.headerActions}>
+              <Button
+                size="sm"
+                variant="secondary"
+                style={styles.touchTarget}
+                onPress={handleCancelSelection}
+                accessibilityLabel="Cancel selection"
+                icon="xmark">
+                Cancel
+              </Button>
+            </View>
+          ) : (
             <View style={styles.headerActions}>
               <Button
                 size="sm"

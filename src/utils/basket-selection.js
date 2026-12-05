@@ -92,3 +92,22 @@ export function areAllVisibleSelected(selectedIds, visibleIds) {
   const selected = new Set(Array.isArray(selectedIds) ? selectedIds : []);
   return visibleIds.every((id) => selected.has(id));
 }
+
+/**
+ * Checkbox state for a group of visible digit IDs.
+ *
+ * @param {Set<string>|Array<string>} selectedIds
+ * @param {Array<string>} ids
+ * @returns {'none'|'some'|'all'} none = unchecked, some = indeterminate, all = checked
+ */
+export function getGroupSelectionState(selectedIds, ids) {
+  if (!Array.isArray(ids) || ids.length === 0) return 'none';
+  const selected =
+    selectedIds instanceof Set ? selectedIds : new Set(Array.isArray(selectedIds) ? selectedIds : []);
+  let count = 0;
+  for (const id of ids) {
+    if (selected.has(id)) count += 1;
+  }
+  if (count === 0) return 'none';
+  return count === ids.length ? 'all' : 'some';
+}

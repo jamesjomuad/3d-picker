@@ -20,6 +20,7 @@ import { useTheme } from '@/hooks/use-theme';
  * @param {boolean} [props.isFirst=false] - first visible group in the list
  * @param {string|null} props.selectedId - open detail sheet target
  * @param {(id: string) => void} props.onSelect
+ * @param {(ids: Array<string>) => void} [props.onToggleGroup]
  * @param {(id: string) => void} [props.onRequestEdit]
  * @param {(id: string) => void} [props.onRequestRemove]
  * @param {(id: string, isFavorite: boolean) => void} [props.onToggleFavorite]
@@ -30,6 +31,7 @@ export const CollectionGroupCard = memo(function CollectionGroupCard({
   isFirst = false,
   selectedId,
   onSelect,
+  onToggleGroup,
   onRequestEdit,
   onRequestRemove,
   onToggleFavorite,
@@ -39,7 +41,13 @@ export const CollectionGroupCard = memo(function CollectionGroupCard({
 
   return (
     <View style={[styles.group, isFirst && styles.firstGroup, { width }]}>
-      <CollectionSectionHeader title={section.title} count={section.count} width={width} />
+      <CollectionSectionHeader
+        title={section.title}
+        count={section.count}
+        entries={section.data}
+        onToggleGroup={onToggleGroup}
+        width={width}
+      />
       <View
         style={[
           styles.card,

@@ -3,6 +3,7 @@ import { create } from 'zustand';
 import { setSelectionModeVisual } from '@/store/collectionSelectionVisuals';
 import {
   areAllVisibleSelected,
+  getGroupSelectionState,
   pruneSelectedIds,
   removeSelectedIds,
   selectVisibleIds,
@@ -50,6 +51,22 @@ const useCollectionSelectionStore = create((set, get) => ({
     if (!selectionMode || !Array.isArray(visibleIds) || visibleIds.length === 0) return;
     if (areAllVisibleSelected(selectedIds, visibleIds)) return;
     const next = selectVisibleIds(selectedIds, visibleIds);
+    if (next.size === selectedIds.size) return;
+    set({ selectedIds: next });
+  },
+
+  /**
+   * Toggle every visible ID in one date group. A partial group becomes fully
+   * selected; a fully selected group is cleared. Hidden selections are kept.
+   * @param {Array<string>} ids
+   */
+  toggleGroup: (ids) => {
+    const { selectionMode, selectedIds } = get();
+    if (!selectionMode || !Array.isArray(ids) || ids.length === 0) return;
+    const next =
+      getGroupSelectionState(selectedIds, ids) === 'all'
+        ? removeSelectedIds(selectedIds, ids)
+        : selectVisibleIds(selectedIds, ids);
     if (next.size === selectedIds.size) return;
     set({ selectedIds: next });
   },

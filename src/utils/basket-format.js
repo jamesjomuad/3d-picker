@@ -1,5 +1,3 @@
-import { getCellReference } from '@/utils/cell-reference';
-
 /**
  * Selection Basket formatting
  *
@@ -80,82 +78,60 @@ export function formatAddedTime(value) {
 }
 
 /**
- * Share-sheet timestamp: "Nov 25, 2026 8:00AM". Reuses the display formatter
- * but drops its separator and the space before AM/PM for a compact parenthetical.
+ * Local calendar date for the share header, e.g. "Dec 5, 2026".
  *
- * @param {string|number|null|undefined} value
+ * @param {Date} [date] - defaults to now
  * @returns {string}
  */
-function formatShareAddedAt(value) {
-  return formatAddedAt(value).replace(' · ', ' ').replace(/ (AM|PM)$/, '$1');
+export function formatShareDate(date = new Date()) {
+  return `${MONTHS[date.getMonth()]} ${date.getDate()}, ${date.getFullYear()}`;
 }
 
 /**
- * The plain-text list sent through the share sheet: app name,
- * total, one numbered line per pick with its local added date and time,
- * closing credit. Picks without a recorded timestamp (saved before the
- * basket tracked dates) show the digits alone.
+ * The plain-text list sent through the share sheet: a fixed header, the local
+ * share date, then one combination per line in the supplied Collection display
+ * order.
  *
- * @param {Array<{ digits: string, addedAt?: string }>} entries - basket entries
+ * Combinations stay strings so leading zeros survive, and nothing else is
+ * added — no numbering, counts, coordinates, timestamps, favorite status or
+ * decorative text.
+ *
+ * @param {Array<{ digits: string }>} entries - basket entries in display order
+ * @param {Date} [date] - share date, defaults to today
  * @returns {string}
  */
-export function buildBasketShareText(entries) {
-  const blocks = entries.map((entry, index) => {
-    const added = formatShareAddedAt(entry.addedAt);
-    const suffix = added ? ` (Added: ${added})` : '';
-    return `${index + 1}. ${entry.digits}${suffix}`;
-  });
-
+export function buildBasketShareText(entries, date = new Date()) {
   return [
-    '3D Picker – Selection Basket',
-    '',
-    `Total Picks: ${entries.length}`,
-    '',
-    ...blocks,
-    '',
-    'Generated using 3D Picker.',
+    '3D Picker collections',
+    formatShareDate(date),
+    ...entries.map((entry) => entry.digits),
   ].join('\n');
 }
 
 /**
  * Plain-text share format for the Collection's temporary selection.
  *
- * The caller supplies only entries whose stable IDs are selected. This helper
- * preserves the supplied Collection display order and adds coordinates only
- * when a complete saved path is available.
+ * The caller supplies only entries whose stable IDs are selected, in Collection
+ * display order. The format is identical to `buildBasketShareText`.
  *
- * @param {Array<{ digits: string, path?: Array }>} entries
+ * @param {Array<{ digits: string }>} entries
+ * @param {Date} [date] - share date, defaults to today
  * @returns {string}
  */
-export function buildSelectedBasketShareText(entries) {
-  const blocks = entries.map((entry, index) => {
-    const lines = [`${index + 1}. ${entry.digits}`];
-    const path = Array.isArray(entry.path) ? entry.path : [];
-    const hasValidPath =
-      path.length > 0 &&
-      path.every(
-        (cell) =>
-          cell &&
-          Number.isInteger(cell.row) &&
-          cell.row >= 0 &&
-          Number.isInteger(cell.column ?? cell.col) &&
-          (cell.column ?? cell.col) >= 0
-      );
+export function buildSelectedBasketShareText(entries, date = new Date()) {
+  return buildBasketShareText(entries, date);
+}
 
-    if (hasValidPath) {
-      const coordinates = path
-        .map((cell) => getCellReference(cell.row, cell.column ?? cell.col))
-        .join(', ');
-      lines.push(`   Coordinates: ${coordinates}`);
-    }
-
-    return lines.join('\n');
-  });
-
-  return [
-    '3D Picker',
-    `Selected Combinations: ${entries.length}`,
-    '',
-    ...blocks,
-  ].join('\n');
+/**
+ * Plain-text clipboard format for selected Collection entries: one combination
+ * per line, nothing else.
+ *
+ * The caller supplies only selected entries, in Collection display order.
+ * Digits stay strings so leading zeros survive.
+ *
+ * @param {Array<{ digits: string }>} entries
+ * @returns {string}
+ */
+export function buildBasketCopyText(entries) {
+  return entries.map((entry) => entry.digits).join('\n');
 }
