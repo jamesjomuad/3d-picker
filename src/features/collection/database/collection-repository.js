@@ -29,6 +29,24 @@ const SOURCE_KEYS = Object.freeze([
   'gameName',
 ]);
 let legacyMigrationPromise = null;
+const collectionEntryListeners = new Set();
+
+export function subscribeToCollectionEntryUpdates(listener) {
+  if (typeof listener !== 'function') return () => {};
+  collectionEntryListeners.add(listener);
+  return () => collectionEntryListeners.delete(listener);
+}
+
+function publishCollectionEntryUpdates(entries) {
+  if (entries.length === 0) return;
+  for (const listener of collectionEntryListeners) {
+    try {
+      listener(entries);
+    } catch (error) {
+      console.error('Failed to notify Collection entry subscribers:', error);
+    }
+  }
+}
 
 export function resetCollectionMigrationForTests() {
   legacyMigrationPromise = null;
@@ -320,14 +338,17 @@ function appendTokenClause(sql, params, token) {
 async function queryEntries(db, {
   favoritesOnly = false,
   trashedOnly = false,
+  includeTrashed = false,
   query = '',
 } = {}) {
   let sql = `SELECT ${SELECT_COLUMNS} FROM ${COLLECTION_TABLE_NAME} WHERE 1 = 1`;
   let params = [];
 
-  sql = trashedOnly
-    ? `${sql} AND deleted_at IS NOT NULL`
-    : `${sql} AND deleted_at IS NULL`;
+  if (trashedOnly) {
+    sql = `${sql} AND deleted_at IS NOT NULL`;
+  } else if (!includeTrashed) {
+    sql = `${sql} AND deleted_at IS NULL`;
+  }
 
   if (favoritesOnly) {
     sql = `${sql} AND is_favorite = 1`;
@@ -359,7 +380,7 @@ async function getCounts(db) {
   };
 }
 
-/** Load entries matching the active temporary filter and search query. */
+/** Load entries matching the requested view and return current global counts. */
 export async function getCollectionSnapshot(options = {}) {
   const db = await readyDatabase();
   const [entries, counts] = await Promise.all([
@@ -418,13 +439,13 @@ export async function saveCollectionEntries(entries) {
   if (normalized.length === 0) return [];
 
   const db = await readyDatabase();
-  return db.withExclusiveTransactionAsync(async (txn) => {
-    const saved = [];
+  let saved = [];
+  await db.withExclusiveTransactionAsync(async (txn) => {
     for (const entry of normalized) {
       saved.push(await insertEntry(txn, entry));
     }
-    return saved;
   });
+  return saved;
 }
 
 /**
@@ -492,39 +513,37 @@ export async function setCollectionFavorite(id, isFavorite) {
 }
 
 /** Move one active entry to Trash. Trashed rows keep every other field. */
-export async function removeCollectionEntry(id) {
+export async function removeCollectionEntry(id, deletedAt = new Date().toISOString()) {
   if (typeof id !== 'string' || id.length === 0) return 0;
   const db = await readyDatabase();
-  const now = new Date().toISOString();
   const result = await db.runAsync(
     `UPDATE ${COLLECTION_TABLE_NAME}
        SET deleted_at = ?, updated_at = ?
        WHERE id = ? AND deleted_at IS NULL`,
-    [now, now, id]
+    [deletedAt, deletedAt, id]
   );
   return Number(result?.rowsAffected ?? 0);
 }
 
 /** Move several active entries to Trash in one transaction. */
-export async function removeCollectionEntries(ids) {
+export async function removeCollectionEntries(ids, deletedAt = new Date().toISOString()) {
   const cleanIds = Array.isArray(ids) ? ids.filter((id) => typeof id === 'string' && id) : [];
   if (cleanIds.length === 0) return 0;
 
   const db = await readyDatabase();
-  return db.withExclusiveTransactionAsync(async (txn) => {
-    let removed = 0;
-    const now = new Date().toISOString();
+  let removed = 0;
+  await db.withExclusiveTransactionAsync(async (txn) => {
     for (const id of cleanIds) {
       const result = await txn.runAsync(
         `UPDATE ${COLLECTION_TABLE_NAME}
            SET deleted_at = ?, updated_at = ?
            WHERE id = ? AND deleted_at IS NULL`,
-        [now, now, id]
+        [deletedAt, deletedAt, id]
       );
       removed += Number(result?.rowsAffected ?? 0);
     }
-    return removed;
   });
+  return removed;
 }
 
 /** Restore one trashed entry to active. Identity and metadata stay untouched. */
@@ -546,8 +565,8 @@ export async function restoreCollectionEntries(ids) {
   if (cleanIds.length === 0) return 0;
 
   const db = await readyDatabase();
-  return db.withExclusiveTransactionAsync(async (txn) => {
-    let restored = 0;
+  let restored = 0;
+  await db.withExclusiveTransactionAsync(async (txn) => {
     const now = new Date().toISOString();
     for (const id of cleanIds) {
       const result = await txn.runAsync(
@@ -558,8 +577,8 @@ export async function restoreCollectionEntries(ids) {
       );
       restored += Number(result?.rowsAffected ?? 0);
     }
-    return restored;
   });
+  return restored;
 }
 
 /** Permanently delete one entry, but only while it is in Trash. */
@@ -579,8 +598,8 @@ export async function deleteCollectionEntriesPermanently(ids) {
   if (cleanIds.length === 0) return 0;
 
   const db = await readyDatabase();
-  return db.withExclusiveTransactionAsync(async (txn) => {
-    let deleted = 0;
+  let deleted = 0;
+  await db.withExclusiveTransactionAsync(async (txn) => {
     for (const id of cleanIds) {
       const result = await txn.runAsync(
         `DELETE FROM ${COLLECTION_TABLE_NAME} WHERE id = ? AND deleted_at IS NOT NULL`,
@@ -588,8 +607,8 @@ export async function deleteCollectionEntriesPermanently(ids) {
       );
       deleted += Number(result?.rowsAffected ?? 0);
     }
-    return deleted;
   });
+  return deleted;
 }
 
 /** Permanently remove every Trash entry. Active rows are never touched. */
@@ -605,19 +624,20 @@ export async function emptyCollectionTrash() {
  * Move every active pick to Trash. The migration flag stays set so legacy data
  * never returns, and Trash keeps the rows until it is emptied explicitly.
  */
-export async function clearCollection() {
+export async function clearCollection(deletedAt = new Date().toISOString()) {
   const db = await readyDatabase();
-  return db.withExclusiveTransactionAsync(async (txn) => {
-    const now = new Date().toISOString();
+  let removed = 0;
+  await db.withExclusiveTransactionAsync(async (txn) => {
     const result = await txn.runAsync(
       `UPDATE ${COLLECTION_TABLE_NAME}
          SET deleted_at = ?, updated_at = ?
          WHERE deleted_at IS NULL`,
-      [now, now]
+      [deletedAt, deletedAt]
     );
+    removed = Number(result?.rowsAffected ?? 0);
     await markLegacyImported(txn);
-    return Number(result?.rowsAffected ?? 0);
   });
+  return removed;
 }
 
 /** Replace all Collection rows in one transaction. Used by backup restore. */
@@ -646,7 +666,7 @@ export async function replaceCollectionEntries(entries) {
     }
     await markLegacyImported(txn);
   });
-  return getCollectionSnapshot();
+  return getCollectionSnapshot({ includeTrashed: true });
 }
 
 const MATCH_UPDATE_SQL = `UPDATE ${COLLECTION_TABLE_NAME}
@@ -689,6 +709,7 @@ export async function evaluateInsertedResults(insertedRecords) {
   if (entries.length === 0) return { matchedCount: 0 };
 
   let matchedCount = 0;
+  const updatedEntries = [];
   for (const entry of entries) {
     const candidates = records.filter((record) =>
       combinationsMatch(entry.digits, record.numbers)
@@ -704,14 +725,17 @@ export async function evaluateInsertedResults(insertedRecords) {
     if (current && !isAtLeastAsNew(current, candidate)) continue;
     if (current && current.id === candidate.id) continue;
 
-    await writeMatch(db, entry.id, {
+    const match = {
       resultId: best.id,
       drawDate: best.drawDate ?? '',
       gameCode: best.gameCode ?? null,
       at: new Date().toISOString(),
-    });
+    };
+    await writeMatch(db, entry.id, match);
+    updatedEntries.push({ ...entry, match });
   }
 
+  publishCollectionEntryUpdates(updatedEntries);
   return { matchedCount };
 }
 
@@ -729,6 +753,7 @@ export async function reconcileMatchesForUpdatedResults(updatedRecords) {
   const byId = new Map(records.map((record) => [record.id, record]));
 
   let cleared = 0;
+  const updatedEntries = [];
   for (const entry of entries) {
     if (!entry.match) continue;
     const record = byId.get(entry.match.resultId);
@@ -741,19 +766,25 @@ export async function reconcileMatchesForUpdatedResults(updatedRecords) {
         (entry.match.drawDate ?? '') !== drawDate ||
         (entry.match.gameCode ?? null) !== gameCode;
       if (drifted) {
-        await writeMatch(db, entry.id, {
+        const match = {
           resultId: entry.match.resultId,
           drawDate,
           gameCode,
           at: entry.match.at ?? new Date().toISOString(),
-        });
+        };
+        await writeMatch(db, entry.id, match);
+        updatedEntries.push({ ...entry, match });
       }
       continue;
     }
 
     await writeMatch(db, entry.id, null);
     cleared += 1;
+    const updatedEntry = { ...entry };
+    delete updatedEntry.match;
+    updatedEntries.push(updatedEntry);
   }
 
+  publishCollectionEntryUpdates(updatedEntries);
   return { cleared };
 }

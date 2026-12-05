@@ -5,7 +5,6 @@ import {
   deleteCollectionEntriesPermanently,
   deleteCollectionEntryPermanently,
   emptyCollectionTrash,
-  getAllCollectionEntries,
   getCollectionEntryByDigits,
   getCollectionSnapshot,
   removeCollectionEntries,
@@ -16,91 +15,288 @@ import {
   saveCollectionEntries,
   saveCollectionEntry,
   setCollectionFavorite,
+  subscribeToCollectionEntryUpdates,
   updateCollectionEntry,
 } from '@/features/collection/database/collection-repository';
 import { filterBasketEntries } from '@/utils/basket-search';
 
+const entryViewCache = new WeakMap();
+
+function getVisibleEntries(activeEntries, favoriteEntries, trashedEntries, filter, query) {
+  const source = filter === 'trash'
+    ? trashedEntries
+    : filter === 'favorites'
+      ? favoriteEntries
+      : activeEntries;
+  const cached = entryViewCache.get(source);
+  if (cached?.query === query) return cached.entries;
+
+  const entries = filterBasketEntries(source, query);
+  entryViewCache.set(source, { query, entries });
+  return entries;
+}
+
+function compareEntriesByAddedAt(a, b) {
+  const aTime = Date.parse(a?.addedAt ?? '');
+  const bTime = Date.parse(b?.addedAt ?? '');
+  const aValid = Number.isFinite(aTime);
+  const bValid = Number.isFinite(bTime);
+
+  if (aValid !== bValid) return aValid ? -1 : 1;
+  if (aValid && aTime !== bTime) return bTime - aTime;
+  return String(b?.id ?? '').localeCompare(String(a?.id ?? ''));
+}
+
+function insertEntryByAddedAt(entries, entry) {
+  let low = 0;
+  let high = entries.length;
+  while (low < high) {
+    const middle = Math.floor((low + high) / 2);
+    if (compareEntriesByAddedAt(entries[middle], entry) <= 0) low = middle + 1;
+    else high = middle;
+  }
+  entries.splice(low, 0, entry);
+}
+
+function updateEntryList(current, updates, removedIds, includeEntry) {
+  const next = [];
+  const seen = new Set();
+  let changed = false;
+
+  for (const entry of current) {
+    if (removedIds.has(entry.id)) {
+      changed = true;
+      continue;
+    }
+
+    const replacement = updates.get(entry.id);
+    if (!replacement) {
+      next.push(entry);
+      continue;
+    }
+
+    seen.add(entry.id);
+    if (includeEntry(replacement)) {
+      next.push(replacement);
+      changed ||= replacement !== entry;
+    } else {
+      changed = true;
+    }
+  }
+
+  for (const entry of updates.values()) {
+    if (seen.has(entry.id) || removedIds.has(entry.id) || !includeEntry(entry)) continue;
+    insertEntryByAddedAt(next, entry);
+    changed = true;
+  }
+
+  return changed ? next : current;
+}
+
+function snapshotState(snapshot, filter, query) {
+  const entries = Array.isArray(snapshot?.entries) ? snapshot.entries : [];
+  const activeEntries = entries.filter((entry) => !entry.deletedAt);
+  const favoriteEntries = activeEntries.filter((entry) => entry.isFavorite);
+  const trashedEntries = entries.filter((entry) => Boolean(entry.deletedAt));
+
+  return {
+    activeEntries,
+    favoriteEntries,
+    trashedEntries,
+    entries: getVisibleEntries(
+      activeEntries,
+      favoriteEntries,
+      trashedEntries,
+      filter,
+      query
+    ),
+    totalCount: activeEntries.length,
+    favoriteCount: favoriteEntries.length,
+    trashCount: trashedEntries.length,
+  };
+}
+
 /**
  * Selection Basket store.
  *
- * SQLite is the persistent source of truth. This store keeps only the active
- * view: the loaded page, the All/Favorites/Trash filter, the search query and
- * counts. Entries have stable local IDs; digit sequences still define
- * duplicates. Generation, selection mode and removal dialogs stay ephemeral.
+ * SQLite is the persistent source of truth. Zustand keeps the complete loaded
+ * active and trashed datasets, while `entries` is the current in-memory view.
+ * Filter and search changes never query SQLite.
  */
 export const useBasketStore = create((set, get) => {
+  let reloadPromise = null;
+  let changedWhileLoading = false;
+
+  function noteDatabaseMutation() {
+    if (!get().isLoaded || reloadPromise) changedWhileLoading = true;
+  }
+
+  function applyEntryUpdates(changedEntries = [], removedIds = []) {
+    const state = get();
+    noteDatabaseMutation();
+    if (!state.isLoaded) {
+      return;
+    }
+
+    const updates = new Map(
+      changedEntries
+        .filter((entry) => typeof entry?.id === 'string' && entry.id.length > 0)
+        .map((entry) => [entry.id, entry])
+    );
+    const removed = new Set(
+      removedIds.filter((id) => typeof id === 'string' && id.length > 0)
+    );
+
+    const activeEntries = updateEntryList(
+      state.activeEntries,
+      updates,
+      removed,
+      (entry) => !entry.deletedAt
+    );
+    const favoriteEntries = updateEntryList(
+      state.favoriteEntries,
+      updates,
+      removed,
+      (entry) => !entry.deletedAt && entry.isFavorite
+    );
+    const trashedEntries = updateEntryList(
+      state.trashedEntries,
+      updates,
+      removed,
+      (entry) => Boolean(entry.deletedAt)
+    );
+
+    if (
+      activeEntries === state.activeEntries &&
+      favoriteEntries === state.favoriteEntries &&
+      trashedEntries === state.trashedEntries
+    ) {
+      return;
+    }
+
+    set({
+      activeEntries,
+      favoriteEntries,
+      trashedEntries,
+      entries: getVisibleEntries(
+        activeEntries,
+        favoriteEntries,
+        trashedEntries,
+        state.filter,
+        state.query
+      ),
+      totalCount: activeEntries.length,
+      favoriteCount: favoriteEntries.length,
+      trashCount: trashedEntries.length,
+    });
+  }
+
   async function reload() {
-    const { filter, query } = get();
+    if (reloadPromise) return reloadPromise;
+
+    const promise = (async () => {
+      try {
+        let snapshot;
+        do {
+          changedWhileLoading = false;
+          snapshot = await getCollectionSnapshot({ includeTrashed: true });
+        } while (changedWhileLoading);
+
+        const state = get();
+        set({
+          ...snapshotState(snapshot, state.filter, state.query),
+          isLoaded: true,
+        });
+        return true;
+      } catch (error) {
+        console.error('Failed to load selection basket:', error);
+        set({ isLoaded: true });
+        return false;
+      }
+    })();
+
+    reloadPromise = promise;
     try {
-      const snapshot = await getCollectionSnapshot({
-        favoritesOnly: filter === 'favorites',
-        trashedOnly: filter === 'trash',
-        query,
-      });
-      set({
-        entries: snapshot.entries,
-        totalCount: snapshot.totalCount,
-        favoriteCount: snapshot.favoriteCount,
-        trashCount: snapshot.trashCount,
-        isLoaded: true,
-      });
-      return true;
-    } catch (error) {
-      console.error('Failed to load selection basket:', error);
-      set({ isLoaded: true });
-      return false;
+      return await promise;
+    } finally {
+      if (reloadPromise === promise) reloadPromise = null;
     }
   }
 
   return {
-    /** @type {Array<{ id: string, digits: string, path: Array, addedAt?: string, isFavorite: boolean }>} */
+    /** @type {Array<Object>} Current tab/search view */
     entries: [],
 
-    /** @type {boolean} Whether the active SQLite view has loaded */
+    /** @type {Array<Object>} Complete active Collection dataset */
+    activeEntries: [],
+
+    /** @type {Array<Object>} Active favorite entries */
+    favoriteEntries: [],
+
+    /** @type {Array<Object>} Complete Trash dataset */
+    trashedEntries: [],
+
+    /** @type {boolean} Whether the full SQLite dataset has loaded */
     isLoaded: false,
 
-    /** @type {'all' | 'favorites' | 'trash'} Temporary Collection filter */
+    /** @type {'all' | 'favorites' | 'trash'} Current Collection view */
     filter: 'all',
 
-    /** @type {string} Temporary Collection search query */
+    /** @type {string} In-memory Collection search query */
     query: '',
 
     totalCount: 0,
     favoriteCount: 0,
     trashCount: 0,
 
-    /** Loads the active view once. Fun Pick and Collection both call it. */
+    /** Loads the complete active and trashed datasets once. */
     load: async () => {
-      if (get().isLoaded) return;
-      await reload();
+      if (get().isLoaded) return true;
+      return reload();
     },
 
-    /** Force a reload after a backup restore or external SQLite change. */
+    /** Force a refresh after backup restore or external database changes. */
     reload,
 
-    /** Read the full saved set for sharing without changing the active view. */
+    /** Read active entries for sharing without using the current tab/search view. */
     getAllEntries: async () => {
-      try {
-        return await getAllCollectionEntries();
-      } catch (error) {
-        console.error('Failed to read selection basket for sharing:', error);
-        return [];
-      }
+      if (!get().isLoaded) await get().load();
+      return get().activeEntries;
     },
 
-    setFilter: async (filter) => {
+    setFilter: (filter) => {
       const nextFilter =
         filter === 'favorites' || filter === 'trash' ? filter : 'all';
-      if (get().filter === nextFilter) return;
-      set({ filter: nextFilter });
-      await reload();
+      const state = get();
+      if (state.filter === nextFilter) return;
+
+      set({
+        filter: nextFilter,
+        entries: getVisibleEntries(
+          state.activeEntries,
+          state.favoriteEntries,
+          state.trashedEntries,
+          nextFilter,
+          state.query
+        ),
+      });
     },
 
-    setQuery: async (query) => {
+    setQuery: (query) => {
       const nextQuery = typeof query === 'string' ? query : '';
-      if (get().query === nextQuery) return;
-      set({ query: nextQuery });
-      await reload();
+      const state = get();
+      if (state.query === nextQuery) return;
+
+      set({
+        query: nextQuery,
+        entries: getVisibleEntries(
+          state.activeEntries,
+          state.favoriteEntries,
+          state.trashedEntries,
+          state.filter,
+          nextQuery
+        ),
+      });
     },
 
     /** Add one generated or manual combination. Existing digits keep their original row. */
@@ -110,11 +306,14 @@ export const useBasketStore = create((set, get) => {
       }
       try {
         const existing = await getCollectionEntryByDigits(combination.digits);
-        if (existing) return { status: 'duplicate', entry: existing };
+        if (existing) {
+          applyEntryUpdates([existing]);
+          return { status: 'duplicate', entry: existing };
+        }
 
         const addedAt = combination.addedAt ?? new Date().toISOString();
         const saved = await saveCollectionEntry({ ...combination, addedAt });
-        await reload();
+        if (saved) applyEntryUpdates([saved]);
         if (saved && typeof saved.addedAt === 'string' && saved.addedAt !== addedAt) {
           return { status: 'duplicate', entry: saved };
         }
@@ -129,8 +328,8 @@ export const useBasketStore = create((set, get) => {
     addMany: async (combinations) => {
       if (!Array.isArray(combinations) || combinations.length === 0) return;
       try {
-        await saveCollectionEntries(combinations);
-        await reload();
+        const saved = await saveCollectionEntries(combinations);
+        if (Array.isArray(saved)) applyEntryUpdates(saved);
       } catch (error) {
         console.error('Failed to add selection basket entries:', error);
       }
@@ -143,19 +342,17 @@ export const useBasketStore = create((set, get) => {
         const result = await updateCollectionEntry(id, candidate);
         if (result?.status !== 'updated' || !result.entry) return result ?? { status: 'error' };
 
-        const state = get();
-        if (!state.entries.some((entry) => entry.id === id)) return result;
-
-        const matchesFilter =
-          state.filter === 'all' ||
-          (state.filter === 'favorites' && result.entry.isFavorite);
-        const matchesQuery = filterBasketEntries([result.entry], state.query).length > 0;
-        const staysVisible = matchesFilter && matchesQuery;
-        set({
-          entries: state.entries
-            .filter((entry) => entry.id !== id || staysVisible)
-            .map((entry) => (entry.id === id ? result.entry : entry)),
-        });
+        noteDatabaseMutation();
+        const currentEntry = get().activeEntries.find((entry) => entry.id === id);
+        if (currentEntry) {
+          applyEntryUpdates([{
+            ...result.entry,
+            isFavorite: currentEntry.isFavorite,
+            match: currentEntry.match,
+          }]);
+        } else if (get().isLoaded) {
+          await reload();
+        }
         return result;
       } catch (error) {
         console.error('Failed to edit selection basket entry:', error);
@@ -167,8 +364,12 @@ export const useBasketStore = create((set, get) => {
     remove: async (id) => {
       if (typeof id !== 'string') return 0;
       try {
-        const removed = await removeCollectionEntry(id);
-        await reload();
+        const entry = get().activeEntries.find((candidate) => candidate.id === id);
+        const deletedAt = new Date().toISOString();
+        const removed = await removeCollectionEntry(id, deletedAt);
+        if (removed > 0) noteDatabaseMutation();
+        if (removed > 0 && entry) applyEntryUpdates([{ ...entry, deletedAt }]);
+        else if (get().isLoaded && (removed > 0 || !entry)) await reload();
         return removed;
       } catch (error) {
         console.error('Failed to remove selection basket entry:', error);
@@ -180,8 +381,17 @@ export const useBasketStore = create((set, get) => {
     removeMany: async (ids) => {
       if (!Array.isArray(ids) || ids.length === 0) return 0;
       try {
-        const removed = await removeCollectionEntries(ids);
-        await reload();
+        const state = get();
+        const selected = new Set(ids);
+        const entries = state.activeEntries.filter((entry) => selected.has(entry.id));
+        const deletedAt = new Date().toISOString();
+        const removed = await removeCollectionEntries(ids, deletedAt);
+        if (removed > 0) noteDatabaseMutation();
+        if (removed === entries.length) {
+          applyEntryUpdates(entries.map((entry) => ({ ...entry, deletedAt })));
+        } else if (state.isLoaded) {
+          await reload();
+        }
         return removed;
       } catch (error) {
         console.error('Failed to remove selection basket entries:', error);
@@ -193,8 +403,16 @@ export const useBasketStore = create((set, get) => {
     restore: async (id) => {
       if (typeof id !== 'string') return 0;
       try {
+        const entry = get().trashedEntries.find((candidate) => candidate.id === id);
         const restored = await restoreCollectionEntry(id);
-        await reload();
+        if (restored > 0) noteDatabaseMutation();
+        if (restored > 0 && entry) {
+          const restoredEntry = { ...entry };
+          delete restoredEntry.deletedAt;
+          applyEntryUpdates([restoredEntry]);
+        } else if (get().isLoaded && (restored > 0 || !entry)) {
+          await reload();
+        }
         return restored;
       } catch (error) {
         console.error('Failed to restore selection basket entry:', error);
@@ -206,8 +424,20 @@ export const useBasketStore = create((set, get) => {
     restoreMany: async (ids) => {
       if (!Array.isArray(ids) || ids.length === 0) return 0;
       try {
+        const state = get();
+        const selected = new Set(ids);
+        const entries = state.trashedEntries.filter((entry) => selected.has(entry.id));
         const restored = await restoreCollectionEntries(ids);
-        await reload();
+        if (restored > 0) noteDatabaseMutation();
+        if (restored === entries.length) {
+          applyEntryUpdates(entries.map((entry) => {
+            const restoredEntry = { ...entry };
+            delete restoredEntry.deletedAt;
+            return restoredEntry;
+          }));
+        } else if (state.isLoaded) {
+          await reload();
+        }
         return restored;
       } catch (error) {
         console.error('Failed to restore selection basket entries:', error);
@@ -220,7 +450,9 @@ export const useBasketStore = create((set, get) => {
       if (typeof id !== 'string') return 0;
       try {
         const deleted = await deleteCollectionEntryPermanently(id);
-        await reload();
+        if (deleted > 0) noteDatabaseMutation();
+        if (deleted > 0) applyEntryUpdates([], [id]);
+        else if (get().isLoaded) await reload();
         return deleted;
       } catch (error) {
         console.error('Failed to delete selection basket entry permanently:', error);
@@ -232,8 +464,16 @@ export const useBasketStore = create((set, get) => {
     deleteManyPermanently: async (ids) => {
       if (!Array.isArray(ids) || ids.length === 0) return 0;
       try {
+        const state = get();
+        const selected = new Set(ids);
+        const entries = state.trashedEntries.filter((entry) => selected.has(entry.id));
         const deleted = await deleteCollectionEntriesPermanently(ids);
-        await reload();
+        if (deleted > 0) noteDatabaseMutation();
+        if (deleted === entries.length) {
+          applyEntryUpdates([], entries.map((entry) => entry.id));
+        } else if (state.isLoaded) {
+          await reload();
+        }
         return deleted;
       } catch (error) {
         console.error('Failed to delete selection basket entries permanently:', error);
@@ -244,8 +484,15 @@ export const useBasketStore = create((set, get) => {
     /** Permanently delete every Trash entry. Active entries stay untouched. */
     emptyTrash: async () => {
       try {
+        const state = get();
+        const trashedIds = state.trashedEntries.map((entry) => entry.id);
         const deleted = await emptyCollectionTrash();
-        await reload();
+        if (deleted > 0) noteDatabaseMutation();
+        if (deleted === trashedIds.length) {
+          applyEntryUpdates([], trashedIds);
+        } else if (state.isLoaded) {
+          await reload();
+        }
         return deleted;
       } catch (error) {
         console.error('Failed to empty the selection basket trash:', error);
@@ -253,23 +500,18 @@ export const useBasketStore = create((set, get) => {
       }
     },
 
-    /** Toggle one entry's favorite flag without reloading the whole view. */
+    /** Toggle one entry's favorite flag and update the matching in-memory views. */
     toggleFavorite: async (id, isFavorite) => {
-      const state = get();
-      if (state.filter === 'trash') return;
-      const current = state.entries.find((entry) => entry.id === id);
+      const current = get().activeEntries.find((entry) => entry.id === id);
       if (!current || current.isFavorite === isFavorite) return;
-
-      set({
-        entries: state.entries
-          .filter((entry) => !(state.filter === 'favorites' && !isFavorite && entry.id === id))
-          .map((entry) => (entry.id === id ? { ...entry, isFavorite } : entry)),
-      });
 
       try {
         const changed = await setCollectionFavorite(id, isFavorite);
         if (changed > 0) {
-          set({ favoriteCount: Math.max(0, get().favoriteCount + (isFavorite ? 1 : -1)) });
+          noteDatabaseMutation();
+          const latest = get().activeEntries.find((entry) => entry.id === id);
+          if (latest) applyEntryUpdates([{ ...latest, isFavorite }]);
+          else await reload();
         } else {
           await reload();
         }
@@ -279,6 +521,9 @@ export const useBasketStore = create((set, get) => {
       }
     },
 
+    /** Apply an entry patch published after an external Collection database write. */
+    applyEntryUpdates,
+
     /**
      * Resets the visible Collection view after the shared database was wiped.
      * Does not touch SQLite; Clear Data clears every table in one transaction.
@@ -286,6 +531,9 @@ export const useBasketStore = create((set, get) => {
     reset: () => {
       set({
         entries: [],
+        activeEntries: [],
+        favoriteEntries: [],
+        trashedEntries: [],
         filter: 'all',
         query: '',
         totalCount: 0,
@@ -298,8 +546,15 @@ export const useBasketStore = create((set, get) => {
     /** Move all active picks to Trash. Legacy data never returns. */
     clear: async () => {
       try {
-        const removed = await clearCollection();
-        await reload();
+        const state = get();
+        const deletedAt = new Date().toISOString();
+        const removed = await clearCollection(deletedAt);
+        if (removed > 0) noteDatabaseMutation();
+        if (removed === state.activeEntries.length) {
+          applyEntryUpdates(state.activeEntries.map((entry) => ({ ...entry, deletedAt })));
+        } else if (state.isLoaded) {
+          await reload();
+        }
         return removed;
       } catch (error) {
         console.error('Failed to clear selection basket:', error);
@@ -310,12 +565,21 @@ export const useBasketStore = create((set, get) => {
     /** Replace Collection rows after a verified backup restore. */
     replaceAll: async (entries) => {
       try {
-        await replaceCollectionEntries(entries);
-        await reload();
+        if (!get().isLoaded || reloadPromise) changedWhileLoading = true;
+        const snapshot = await replaceCollectionEntries(entries);
+        const state = get();
+        set({
+          ...snapshotState(snapshot, state.filter, state.query),
+          isLoaded: true,
+        });
       } catch (error) {
         console.error('Failed to restore selection basket:', error);
         throw error;
       }
     },
   };
+});
+
+subscribeToCollectionEntryUpdates((entries) => {
+  useBasketStore.getState().applyEntryUpdates(entries);
 });

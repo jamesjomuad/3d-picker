@@ -163,6 +163,27 @@ describe('collection repository', () => {
     expect((await getCollectionSnapshot()).entries).toHaveLength(2);
   });
 
+  it('returns bulk-operation results when SQLite transaction callbacks return void', async () => {
+    await getCollectionSnapshot();
+    __database.withExclusiveTransactionAsync.mockImplementation(async (callback) => {
+      await callback(__database);
+    });
+
+    const saved = await saveCollectionEntries([
+      { id: 'bulk-a', digits: '047', path },
+      { id: 'bulk-b', digits: '089', path },
+    ]);
+    expect(saved.map((entry) => entry.id)).toEqual(['bulk-a', 'bulk-b']);
+
+    expect(await removeCollectionEntries(['bulk-a', 'bulk-b'])).toBe(2);
+    expect(await restoreCollectionEntries(['bulk-a', 'bulk-b'])).toBe(2);
+    expect(await removeCollectionEntries(['bulk-a', 'bulk-b'])).toBe(2);
+    expect(await deleteCollectionEntriesPermanently(['bulk-a', 'bulk-b'])).toBe(2);
+
+    await saveCollectionEntry({ id: 'bulk-active', digits: '123', path });
+    expect(await clearCollection()).toBe(1);
+  });
+
   it('toggles one favorite and filters favorites and coordinate search', async () => {
     await saveCollectionEntries([
       { id: 'item-a', digits: '047', path: [{ row: 0, column: 0 }], addedAt: '2026-01-02T00:00:00.000Z' },

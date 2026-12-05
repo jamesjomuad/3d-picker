@@ -33,7 +33,7 @@ jest.mock('@/hooks/use-color-scheme', () => ({
 }));
 
 jest.mock('@/store/basketStore', () => ({
-  useBasketStore: (selector) => selector({ entries: [] }),
+  useBasketStore: (selector) => selector({ totalCount: 0 }),
 }));
 
 global.IS_REACT_ACT_ENVIRONMENT = true;

@@ -34,15 +34,26 @@ import {
 } from '@/utils/plot-combination';
 
 const COPY_FEEDBACK_MS = 1600;
+const groupingCache = new WeakMap();
+
+function getCachedSections(entries, now) {
+  const dayKey = now.toDateString();
+  const cached = groupingCache.get(entries);
+  if (cached?.dayKey === dayKey) return cached.sections;
+
+  const sections = groupBasketEntries(entries, now);
+  groupingCache.set(entries, { dayKey, sections });
+  return sections;
+}
 
 /**
  * Collection tab — the Selection Basket
  *
  * The dedicated collection view for picks saved from Fun Pick or entered by
  * hand. Picks sit in permanently expanded groups by the local date they were
- * added, newest date first and newest pick first inside a day. A fixed search field and the
- * All/Favorites/Trash tabs query SQLite by digits or cell coordinates; they
- * never edit the persisted basket.
+ * added, newest date first and newest pick first inside a day. A fixed search
+ * field and the All/Favorites/Trash tabs filter the loaded Zustand dataset by
+ * digits or cell coordinates; they never edit the persisted basket.
  *
  * Removing a pick moves it to Trash instead of deleting it. Trash keeps the
  * original saved date, coordinates, favorite state and match metadata until
@@ -80,6 +91,13 @@ export default function CollectionScreen() {
   const { contentPadding, contentWidth } = useScreenInsets();
 
   const entries = useBasketStore((state) => state.entries);
+  const selectableEntries = useBasketStore((state) =>
+    state.filter === 'trash'
+      ? state.trashedEntries
+      : state.filter === 'favorites'
+        ? state.favoriteEntries
+        : state.activeEntries
+  );
   const isLoaded = useBasketStore((state) => state.isLoaded);
   const filter = useBasketStore((state) => state.filter);
   const query = useBasketStore((state) => state.query);
@@ -130,9 +148,18 @@ export default function CollectionScreen() {
   const sharingSelectedRef = useRef(false);
   const copyingSelectedRef = useRef(false);
   const copyFeedbackTimerRef = useRef(null);
+  const listRef = useRef(null);
+  const activeFilterRef = useRef(filter);
+  const scrollOffsetRef = useRef(0);
+  const scrollOffsetsByFilterRef = useRef({ all: 0, favorites: 0, trash: 0 });
+  const pendingScrollRestoreRef = useRef(null);
 
-  const sections = useMemo(() => groupBasketEntries(entries), [entries]);
+  const sections = getCachedSections(entries, new Date());
   const visibleIds = useMemo(() => entries.map((entry) => entry.id), [entries]);
+  const selectableIds = useMemo(
+    () => selectableEntries.map((entry) => entry.id),
+    [selectableEntries]
+  );
   // Subscribe to primitives only. A checkbox toggle changes row subscriptions,
   // not the grouped list data or every row's props.
   const selectionMode = useCollectionSelectionStore((state) => state.selectionMode);
@@ -181,6 +208,14 @@ export default function CollectionScreen() {
   }, [load]);
 
   useEffect(() => {
+    if (pendingScrollRestoreRef.current !== filter) return;
+    const offset = scrollOffsetsByFilterRef.current[filter] ?? 0;
+    listRef.current?.scrollToOffset({ offset, animated: false });
+    scrollOffsetRef.current = offset;
+    pendingScrollRestoreRef.current = null;
+  }, [filter]);
+
+  useEffect(() => {
     loadLibrary();
   }, [loadLibrary]);
 
@@ -194,10 +229,18 @@ export default function CollectionScreen() {
   useEffect(() => {
     useCollectionSelectionStore
       .getState()
-      .pruneAvailable(entries.map((entry) => entry.id));
-  }, [entries]);
+      .pruneAvailable(selectableIds);
+  }, [selectableIds]);
 
   const closeOpenSwipes = useCallback(() => closeAllSwipeActions(), []);
+
+  const handleListScroll = useCallback((event) => {
+    if (pendingScrollRestoreRef.current !== null) return;
+    const offset = event?.nativeEvent?.contentOffset?.y;
+    if (!Number.isFinite(offset)) return;
+    scrollOffsetRef.current = offset;
+    scrollOffsetsByFilterRef.current[activeFilterRef.current] = offset;
+  }, []);
 
   const showToast = useCallback((message) => setToast({ id: Date.now(), message }), []);
   const hideToast = useCallback(() => setToast(null), []);
@@ -332,6 +375,12 @@ export default function CollectionScreen() {
   const handleFilterChange = useCallback(
     (nextFilter) => {
       closeOpenSwipes();
+      const currentFilter = activeFilterRef.current;
+      if (currentFilter !== nextFilter) {
+        scrollOffsetsByFilterRef.current[currentFilter] = scrollOffsetRef.current;
+        activeFilterRef.current = nextFilter;
+        pendingScrollRestoreRef.current = nextFilter;
+      }
       // Selection and open confirmations belong to the tab they were started
       // on. The search query is intentionally kept across tabs.
       useCollectionSelectionStore.getState().cancelSelection();
@@ -988,6 +1037,7 @@ export default function CollectionScreen() {
       onTouchStart={closeOpenSwipes}>
       {header}
       <FlatList
+        ref={listRef}
         style={styles.list}
         contentContainerStyle={[styles.contentContainer, listPadding]}
         data={sections}
@@ -995,8 +1045,9 @@ export default function CollectionScreen() {
         renderItem={renderItem}
         ListEmptyComponent={emptyState}
         ListFooterComponent={footer}
+        onScroll={handleListScroll}
+        scrollEventThrottle={16}
         onScrollBeginDrag={closeOpenSwipes}
-        extraData={`${selectedId ?? ''}|${query}|${filter}`}
       />
 
       <BasketEntrySheet

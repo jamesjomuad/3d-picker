@@ -8,7 +8,7 @@ import { useContextualSheetStore } from '@/store/contextualSheetStore';
 export default function AppTabs() {
   const scheme = useColorScheme();
   const colors = Colors[scheme === 'dark' ? 'dark' : 'light'];
-  const basketCount = useBasketStore((state) => state.entries.length);
+  const basketCount = useBasketStore((state) => state.totalCount);
   const contextualSheetVisible = useContextualSheetStore((state) => state.visible);
   const iconColor = scheme === 'dark' ? { selected: colors.primary } : undefined;
 

@@ -74,11 +74,11 @@ export function FunPickScreen() {
   const [visibleCount, setVisibleCount] = useState(RENDER_BATCH);
   const resetTimer = useRef(null);
 
-  const basketCount = useBasketStore((state) => state.entries.length);
+  const basketCount = useBasketStore((state) => state.totalCount);
   const loadBasket = useBasketStore((state) => state.load);
   const addToBasket = useBasketStore((state) => state.add);
   const addManyToBasket = useBasketStore((state) => state.addMany);
-  const entries = useBasketStore((state) => state.entries);
+  const entries = useBasketStore((state) => state.activeEntries);
 
   useEffect(() => {
     loadBasket();
