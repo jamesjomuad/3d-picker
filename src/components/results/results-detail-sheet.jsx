@@ -21,6 +21,10 @@ import {
   getRecordStatus,
 } from '@/services/lottery-normalize';
 import { buildResultsCollectionEntry } from '@/utils/results-collection';
+import {
+  DRAW_DISPLAY_STATES,
+  getDrawDisplayState,
+} from '@/utils/results-history';
 
 function hasValue(value) {
   return value !== null && value !== undefined && value !== '';
@@ -126,6 +130,8 @@ export function ResultsDetailSheet({ visible, record, onClose, onEdit }) {
   const isActionDisabled = isSaved || isSaving;
   const actionLabel = isSaved ? 'In Collection' : isSaving ? 'Adding…' : 'Add to Collection';
   const status = getRecordStatus(record);
+  const isCombinationAvailable =
+    getDrawDisplayState({ record }) === DRAW_DISPLAY_STATES.AVAILABLE;
   const jackpot = record.jackpot
     ? record.currency && record.currency !== 'PHP'
       ? `${record.currency} ${record.jackpot}`
@@ -211,7 +217,7 @@ export function ResultsDetailSheet({ visible, record, onClose, onEdit }) {
           </ScrollView>
 
           <View style={styles.actionGroup}>
-            {onEdit && formatCombination(record.result).length === 3 ? (
+            {onEdit && isCombinationAvailable ? (
               <Pressable
                 onPress={() => onEdit(record)}
                 accessibilityRole="button"

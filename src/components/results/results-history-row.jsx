@@ -1,7 +1,6 @@
 import { memo } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
-import { AppIcon } from '@/components/ui/app-icon';
 import { LotteryCombination } from '@/components/results/lottery-combination';
 import {
   Interaction,
@@ -58,7 +57,6 @@ export const ResultsHistoryRow = memo(function ResultsHistoryRow({
   group,
   width,
   onSelectRecord,
-  onEditRecord,
   hideDerivedStatus = false,
   matchingRecordIds = null,
   isSearching = false,
@@ -139,23 +137,6 @@ export const ResultsHistoryRow = memo(function ResultsHistoryRow({
                       Edited
                     </Text>
                   ) : null}
-                  {onEditRecord ? (
-                    <Pressable
-                      onPress={() => onEditRecord(record)}
-                      hitSlop={8}
-                      accessibilityRole="button"
-                      accessibilityLabel={`Edit ${session.label} combination for ${fullDate}`}
-                      style={({ pressed }) => [
-                        styles.editButton,
-                        pressed && styles.pressed,
-                      ]}>
-                      <AppIcon
-                        name="square.and.pencil"
-                        size="inline"
-                        tone={theme.textSecondary}
-                      />
-                    </Pressable>
-                  ) : null}
                 </View>
               </View>
             ) : (
@@ -216,12 +197,6 @@ const styles = StyleSheet.create({
     fontSize: Typography.size.caption,
     lineHeight: Typography.lineHeight.caption,
     fontWeight: Typography.weight.semibold,
-  },
-  editButton: {
-    alignItems: 'center',
-    justifyContent: 'center',
-    minWidth: 20,
-    minHeight: 16,
   },
   headerText: {
     fontSize: Typography.size.caption,

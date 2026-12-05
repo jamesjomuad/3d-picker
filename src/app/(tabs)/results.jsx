@@ -326,7 +326,6 @@ export default function ResultsScreen() {
         group={item}
         width={contentWidth}
         onSelectRecord={setSelectedRecord}
-        onEditRecord={handleOpenEdit}
         hideDerivedStatus={hideDerivedStatus}
         matchingRecordIds={matchingRecordIds}
         isSearching={isSearching}
@@ -334,7 +333,6 @@ export default function ResultsScreen() {
     ),
     [
       contentWidth,
-      handleOpenEdit,
       hideDerivedStatus,
       isSearching,
       matchingRecordIds,

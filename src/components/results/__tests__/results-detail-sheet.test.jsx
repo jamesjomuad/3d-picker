@@ -63,6 +63,7 @@ jest.mock('@/services/lottery-normalize', () => ({
 global.IS_REACT_ACT_ENVIRONMENT = true;
 
 const record = {
+  id: 'draw-007',
   lottery: '3DL',
   drawDate: '2026-11-28',
   result: ['0', '0', '7'],
@@ -233,7 +234,12 @@ describe('ResultsDetailSheet manual correction', () => {
       editAction.props.onPress();
     });
 
-    expect(onEdit).toHaveBeenCalledWith(record);
+    expect(onEdit).toHaveBeenCalledWith(
+      expect.objectContaining({
+        id: 'draw-007',
+        result: ['0', '0', '7'],
+      })
+    );
   });
 
   it('hides the edit action when no handler is provided', () => {
@@ -266,7 +272,26 @@ describe('ResultsDetailSheet manual correction', () => {
   it('hides the edit action when the combination is unavailable', () => {
     const tree = renderSheet(true, {
       onEdit: jest.fn(),
-      record: { ...record, result: [] },
+      record: { ...record, drawDate: '2000-01-01', result: [] },
+    });
+
+    expect(findAction(tree, 'Edit winning combination')).toBeUndefined();
+  });
+
+  it.each([
+    ['upcoming', { drawDate: '2099-11-28', result: [] }],
+    ['unknown', {
+      drawDate: null,
+      drawTime: null,
+      slot: null,
+      gameCode: null,
+      result: [],
+    }],
+    ['malformed', { drawDate: '2000-01-01', result: ['x', '1', '2'] }],
+  ])('hides the edit action for %s combinations', (_label, overrides) => {
+    const tree = renderSheet(true, {
+      onEdit: jest.fn(),
+      record: { ...record, ...overrides },
     });
 
     expect(findAction(tree, 'Edit winning combination')).toBeUndefined();

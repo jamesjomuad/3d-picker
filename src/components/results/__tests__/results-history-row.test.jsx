@@ -224,47 +224,38 @@ describe('Results manual correction affordances', () => {
     expect(textContent(cell)).toContain('Edited');
   });
 
-  it('opens the correction dialog from an available session', () => {
-    const onEditRecord = jest.fn();
+  it('opens the result preview when a winning combination is tapped without an inline Edit action', () => {
+    const onSelectRecord = jest.fn();
     const root = render(
       <ResultsHistoryRow
         group={makeGroup()}
         width={360}
-        onEditRecord={onEditRecord}
+        onSelectRecord={onSelectRecord}
       />
     );
-    const editButton = searchable(root)
-      .findAll((node) => node.props?.accessibilityLabel?.startsWith('Edit 2PM'))
-      .find((node) => typeof node.props.accessibilityRole === 'string');
+    const editActions = searchable(root).findAll((node) =>
+      node.props?.accessibilityLabel?.startsWith('Edit ')
+    );
 
+    expect(editActions).toHaveLength(0);
     act(() => {
-      editButton.props.onPress();
+      sessionCell(root, '2PM').props.onPress();
     });
 
-    expect(onEditRecord).toHaveBeenCalledWith(
+    expect(onSelectRecord).toHaveBeenCalledWith(
       expect.objectContaining({ id: 'match-1', result: ['1', '2', '3'] })
     );
   });
 
-  it('offers no edit action for a pending session', () => {
+  it('keeps pending sessions unavailable in the history row', () => {
     const root = render(
       <ResultsHistoryRow
         group={makeGroup()}
         width={360}
-        onEditRecord={jest.fn()}
       />
     );
 
-    const editLabels = [
-      ...new Set(
-        searchable(root)
-          .findAll((node) => node.props?.accessibilityLabel?.startsWith('Edit '))
-          .map((node) => node.props.accessibilityLabel)
-      ),
-    ];
-
-    expect(editLabels).toHaveLength(2);
-    expect(editLabels.join(' ')).not.toContain('9PM');
+    expect(sessionCell(root, '9PM').props.accessibilityLabel).toContain('PENDING');
   });
 });
 
