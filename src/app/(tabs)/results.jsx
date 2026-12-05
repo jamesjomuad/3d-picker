@@ -92,7 +92,6 @@ export default function ResultsScreen() {
   const dates = drawDates;
   const [selectedRecord, setSelectedRecord] = useState(null);
   const [monthSheetVisible, setMonthSheetVisible] = useState(false);
-  const [datePage, setDatePage] = useState(0);
   const [searchDraft, setSearchDraft] = useState(searchQuery);
   const [showBackToTop, setShowBackToTop] = useState(false);
   const [editingRecord, setEditingRecord] = useState(null);
@@ -117,7 +116,7 @@ export default function ResultsScreen() {
   const hideDerivedStatus = dateFilter !== FILTER_ALL
     || monthFilter !== FILTER_ALL
     || selectedDays.length > 0;
-  const dateWindow = getDateWindow(dates, datePage);
+  const dateWindow = getDateWindow(dates);
   const monthOptions = useMemo(() => [
     { value: FILTER_ALL, label: 'All months' },
     ...drawMonths.map((month) => ({
@@ -142,10 +141,6 @@ export default function ResultsScreen() {
     setSearchDraft(searchQuery);
     lastAppliedSearchRef.current = searchQuery;
   }, [searchQuery]);
-
-  useEffect(() => {
-    setDatePage(0);
-  }, [dates, monthFilter, selectedDays, searchQuery]);
 
   useEffect(() => {
     const subscription = AppState.addEventListener('change', (nextAppState) => {
@@ -206,14 +201,6 @@ export default function ResultsScreen() {
     showMoreLocal,
   ]);
 
-  const handleShowOlderDates = useCallback(() => {
-    setDatePage((page) => Math.min(page + 1, dateWindow.totalPages - 1));
-  }, [dateWindow.totalPages]);
-
-  const handleShowNewerDates = useCallback(() => {
-    setDatePage((page) => Math.max(0, page - 1));
-  }, []);
-
   const handleSearchChange = useCallback((value) => {
     setSearchDraft(value);
   }, []);
@@ -221,7 +208,6 @@ export default function ResultsScreen() {
   // One clear control resets search, month, day and date together from
   // SQLite. No API request runs here.
   const handleClearSearch = useCallback(() => {
-    setDatePage(0);
     setSearchDraft('');
     lastAppliedSearchRef.current = '';
     clearFilters();
@@ -546,26 +532,6 @@ export default function ResultsScreen() {
               );
             })}
         </ScrollView>
-        {dates.length > 0 && dateWindow.totalPages > 1 && (
-          <View style={styles.pagerRow}>
-            {dateWindow.canGoNewer && (
-              <Pressable
-                onPress={handleShowNewerDates}
-                accessibilityRole="button"
-                style={({ pressed }) => [styles.pagerButton, pressed && styles.pressed]}>
-                <Text style={[styles.pagerText, { color: theme.primary }]}>Newer</Text>
-              </Pressable>
-            )}
-            {dateWindow.canGoOlder && (
-              <Pressable
-                onPress={handleShowOlderDates}
-                accessibilityRole="button"
-                style={({ pressed }) => [styles.pagerButton, pressed && styles.pressed]}>
-                <Text style={[styles.pagerText, { color: theme.primary }]}>Older</Text>
-              </Pressable>
-            )}
-          </View>
-        )}
       </View>
 
       {visibleRows.length > 0 && <ResultsHistoryHeader width={contentWidth} />}
@@ -828,20 +794,6 @@ const styles = StyleSheet.create({
   },
   dateFilterBlock: {
     gap: Spacing.one,
-  },
-  pagerRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: Spacing.two,
-  },
-  pagerButton: {
-    minHeight: 32,
-    justifyContent: 'center',
-    paddingHorizontal: Spacing.half,
-  },
-  pagerText: {
-    fontSize: Typography.size.caption,
-    fontWeight: Typography.weight.semibold,
   },
   footer: {
     paddingVertical: Spacing.three,

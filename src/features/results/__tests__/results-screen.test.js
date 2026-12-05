@@ -565,6 +565,24 @@ describe('Results screen SQLite integration', () => {
     expect(findRowByTestId(root, 'row-2026-11-27')).toBeUndefined();
   });
 
+  it('shows the newest date filters without Newer or Older paging controls', () => {
+    const dates = Array.from(
+      { length: 9 },
+      (_, index) => `2026-11-${String(30 - index).padStart(2, '0')}`
+    );
+    mockState = makeState({ drawDates: dates });
+    const root = renderScreen();
+
+    const visibleDateFilters = new Set(root.root
+      .findAll((candidate) => candidate.props?.accessibilityLabel?.startsWith('Filter by '))
+      .map((candidate) => candidate.props.accessibilityLabel));
+
+    expect([...visibleDateFilters]).toEqual(
+      dates.slice(0, 7).map((date) => `Filter by ${date}`)
+    );
+    expect(textContent(root)).not.toMatch(/\b(Newer|Older)\b/);
+  });
+
   it('stops muting rows when the search clears', () => {
     mockState = makeState({ matchingIds: [] });
     const root = renderScreen();
