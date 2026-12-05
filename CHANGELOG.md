@@ -3,6 +3,16 @@
 All notable changes to 3D Picker are documented in this file.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project adheres to [semantic versioning](https://semver.org/).
 
+## [2.4.2] - 2026-12-05
+
+### Improved
+- Collection search accepts coordinate references such as A1 from the on-screen keyboard.
+- Collection tabs have larger touch targets and tab accessibility semantics.
+
+### Fixed
+- Failed initial Collection loads show an error and retry action instead of an empty state.
+- Collection favorite and Trash mutations correctly use Expo SQLite write results.
+
 ## [2.4.1] - 2026-12-05
 
 ### Improved
@@ -178,6 +188,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - **Board library** — editable grids, board creation, persistence on-device, boards screen.
 - Reusable UI primitives (button, input, text, confirm dialog) with light/dark theming.
 
+[2.4.2]: https://github.com/jamesjomuad/3d-picker/releases/tag/v2.4.2
 [2.4.1]: https://github.com/jamesjomuad/3d-picker/releases/tag/v2.4.1
 [2.4.0]: https://github.com/jamesjomuad/3d-picker/releases/tag/v2.4.0
 [2.3.0]: https://github.com/jamesjomuad/3d-picker/releases/tag/v2.3.0

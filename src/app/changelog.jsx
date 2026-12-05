@@ -2,6 +2,15 @@ import { InfoLink, InfoScreen } from '@/components/info/info-screen';
 
 const SECTIONS = [
   {
+    title: 'Version 2.4.2 — December 5, 2026',
+    items: [
+      'Search Collection by cell coordinates such as A1 using the on-screen keyboard',
+      'Collection tabs have larger touch targets and clearer screen-reader semantics',
+      'A failed Collection load offers retry instead of appearing empty',
+      'Fixed favorite and Trash actions reporting successful SQLite writes as failures',
+    ],
+  },
+  {
     title: 'Version 2.4.1 — December 5, 2026',
     items: [
       'Collection All, Favorites and Trash switch without reloading SQLite',
@@ -173,8 +182,8 @@ export default function ChangelogScreen() {
       sections={SECTIONS}
       footer={
         <>
-          <InfoLink href="https://github.com/jamesjomuad/3d-picker/releases/tag/v2.4.1">
-            View v2.4.1 release notes
+          <InfoLink href="https://github.com/jamesjomuad/3d-picker/releases/tag/v2.4.2">
+            View v2.4.2 release notes
           </InfoLink>
           <InfoLink href="https://expo.dev/artifacts/eas/HPySMEnNa8sOzLoI29mul0U05GTjb-yxGGjCt7J5IkQ.apk">
             Download latest available APK (v2.4.0)
