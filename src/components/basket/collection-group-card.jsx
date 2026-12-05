@@ -24,6 +24,9 @@ import { useTheme } from '@/hooks/use-theme';
  * @param {(id: string) => void} [props.onRequestEdit]
  * @param {(id: string) => void} [props.onRequestRemove]
  * @param {(id: string, isFavorite: boolean) => void} [props.onToggleFavorite]
+ * @param {boolean} [props.trashed=false]
+ * @param {(id: string) => void} [props.onRestore]
+ * @param {(id: string) => void} [props.onRequestPermanentDelete]
  */
 export const CollectionGroupCard = memo(function CollectionGroupCard({
   section,
@@ -35,6 +38,9 @@ export const CollectionGroupCard = memo(function CollectionGroupCard({
   onRequestEdit,
   onRequestRemove,
   onToggleFavorite,
+  trashed = false,
+  onRestore,
+  onRequestPermanentDelete,
 }) {
   const theme = useTheme();
   const rowWidth = width == null ? undefined : Math.max(0, width - 2);
@@ -65,6 +71,9 @@ export const CollectionGroupCard = memo(function CollectionGroupCard({
             onRequestEdit={onRequestEdit}
             onRequestRemove={onRequestRemove}
             onToggleFavorite={onToggleFavorite}
+            trashed={trashed}
+            onRestore={onRestore}
+            onRequestPermanentDelete={onRequestPermanentDelete}
           />
         ))}
       </View>

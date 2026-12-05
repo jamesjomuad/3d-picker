@@ -20,7 +20,7 @@ import {
 } from './collection-schema';
 
 const SELECT_COLUMNS =
-  'id, combination, coordinates, added_at, is_favorite, source_json, matched_result_id, matched_draw_date, matched_game_code, matched_at';
+  'id, combination, coordinates, added_at, is_favorite, source_json, matched_result_id, matched_draw_date, matched_game_code, matched_at, deleted_at';
 const SOURCE_KEYS = Object.freeze([
   'drawDate',
   'drawTime',
@@ -170,6 +170,11 @@ function rowToEntry(row) {
       }
     : undefined;
 
+  const deletedAt =
+    typeof row.deleted_at === 'string' && row.deleted_at.length > 0
+      ? row.deleted_at
+      : undefined;
+
   return {
     id: row.id,
     digits: row.combination,
@@ -180,6 +185,7 @@ function rowToEntry(row) {
     isFavorite: Number(row.is_favorite) === 1,
     ...(source ? { source } : {}),
     ...(match ? { match } : {}),
+    ...(deletedAt ? { deletedAt } : {}),
   };
 }
 
@@ -311,9 +317,17 @@ function appendTokenClause(sql, params, token) {
   };
 }
 
-async function queryEntries(db, { favoritesOnly = false, query = '' } = {}) {
+async function queryEntries(db, {
+  favoritesOnly = false,
+  trashedOnly = false,
+  query = '',
+} = {}) {
   let sql = `SELECT ${SELECT_COLUMNS} FROM ${COLLECTION_TABLE_NAME} WHERE 1 = 1`;
   let params = [];
+
+  sql = trashedOnly
+    ? `${sql} AND deleted_at IS NOT NULL`
+    : `${sql} AND deleted_at IS NULL`;
 
   if (favoritesOnly) {
     sql = `${sql} AND is_favorite = 1`;
@@ -332,12 +346,16 @@ async function queryEntries(db, { favoritesOnly = false, query = '' } = {}) {
 
 async function getCounts(db) {
   const row = await db.getFirstAsync(
-    `SELECT COUNT(*) AS total, COALESCE(SUM(CASE WHEN is_favorite = 1 THEN 1 ELSE 0 END), 0) AS favorites
+    `SELECT
+       COALESCE(SUM(CASE WHEN deleted_at IS NULL THEN 1 ELSE 0 END), 0) AS total,
+       COALESCE(SUM(CASE WHEN deleted_at IS NULL AND is_favorite = 1 THEN 1 ELSE 0 END), 0) AS favorites,
+       COALESCE(SUM(CASE WHEN deleted_at IS NOT NULL THEN 1 ELSE 0 END), 0) AS trashed
      FROM ${COLLECTION_TABLE_NAME}`
   );
   return {
     totalCount: Number(row?.total ?? 0),
     favoriteCount: Number(row?.favorites ?? 0),
+    trashCount: Number(row?.trashed ?? 0),
   };
 }
 
@@ -430,6 +448,7 @@ export async function updateCollectionEntry(id, candidate) {
     `UPDATE ${COLLECTION_TABLE_NAME}
        SET combination = ?, coordinates = ?, search_text = ?, updated_at = ?
        WHERE id = ?
+         AND deleted_at IS NULL
          AND NOT EXISTS (
            SELECT 1 FROM ${COLLECTION_TABLE_NAME}
            WHERE combination = ? AND id <> ?
@@ -455,7 +474,7 @@ export async function updateCollectionEntry(id, candidate) {
   }
 
   const current = await getCollectionEntryById(db, id);
-  if (!current) return { status: 'missing' };
+  if (!current || current.deletedAt) return { status: 'missing' };
   return { status: 'updated', entry: current };
 }
 
@@ -464,22 +483,29 @@ export async function setCollectionFavorite(id, isFavorite) {
   if (typeof id !== 'string' || id.length === 0) return 0;
   const db = await readyDatabase();
   const result = await db.runAsync(
-    `UPDATE ${COLLECTION_TABLE_NAME} SET is_favorite = ?, updated_at = ? WHERE id = ?`,
+    `UPDATE ${COLLECTION_TABLE_NAME}
+       SET is_favorite = ?, updated_at = ?
+       WHERE id = ? AND deleted_at IS NULL`,
     [isFavorite ? 1 : 0, new Date().toISOString(), id]
   );
   return Number(result?.rowsAffected ?? 0);
 }
 
+/** Move one active entry to Trash. Trashed rows keep every other field. */
 export async function removeCollectionEntry(id) {
   if (typeof id !== 'string' || id.length === 0) return 0;
   const db = await readyDatabase();
+  const now = new Date().toISOString();
   const result = await db.runAsync(
-    `DELETE FROM ${COLLECTION_TABLE_NAME} WHERE id = ?`,
-    [id]
+    `UPDATE ${COLLECTION_TABLE_NAME}
+       SET deleted_at = ?, updated_at = ?
+       WHERE id = ? AND deleted_at IS NULL`,
+    [now, now, id]
   );
   return Number(result?.rowsAffected ?? 0);
 }
 
+/** Move several active entries to Trash in one transaction. */
 export async function removeCollectionEntries(ids) {
   const cleanIds = Array.isArray(ids) ? ids.filter((id) => typeof id === 'string' && id) : [];
   if (cleanIds.length === 0) return 0;
@@ -487,10 +513,13 @@ export async function removeCollectionEntries(ids) {
   const db = await readyDatabase();
   return db.withExclusiveTransactionAsync(async (txn) => {
     let removed = 0;
+    const now = new Date().toISOString();
     for (const id of cleanIds) {
       const result = await txn.runAsync(
-        `DELETE FROM ${COLLECTION_TABLE_NAME} WHERE id = ?`,
-        [id]
+        `UPDATE ${COLLECTION_TABLE_NAME}
+           SET deleted_at = ?, updated_at = ?
+           WHERE id = ? AND deleted_at IS NULL`,
+        [now, now, id]
       );
       removed += Number(result?.rowsAffected ?? 0);
     }
@@ -498,12 +527,96 @@ export async function removeCollectionEntries(ids) {
   });
 }
 
-/** Empty Collection. The migration flag stays set so legacy data never returns. */
+/** Restore one trashed entry to active. Identity and metadata stay untouched. */
+export async function restoreCollectionEntry(id) {
+  if (typeof id !== 'string' || id.length === 0) return 0;
+  const db = await readyDatabase();
+  const result = await db.runAsync(
+    `UPDATE ${COLLECTION_TABLE_NAME}
+       SET deleted_at = NULL, updated_at = ?
+       WHERE id = ? AND deleted_at IS NOT NULL`,
+    [new Date().toISOString(), id]
+  );
+  return Number(result?.rowsAffected ?? 0);
+}
+
+/** Restore several trashed entries in one transaction. */
+export async function restoreCollectionEntries(ids) {
+  const cleanIds = Array.isArray(ids) ? ids.filter((id) => typeof id === 'string' && id) : [];
+  if (cleanIds.length === 0) return 0;
+
+  const db = await readyDatabase();
+  return db.withExclusiveTransactionAsync(async (txn) => {
+    let restored = 0;
+    const now = new Date().toISOString();
+    for (const id of cleanIds) {
+      const result = await txn.runAsync(
+        `UPDATE ${COLLECTION_TABLE_NAME}
+           SET deleted_at = NULL, updated_at = ?
+           WHERE id = ? AND deleted_at IS NOT NULL`,
+        [now, id]
+      );
+      restored += Number(result?.rowsAffected ?? 0);
+    }
+    return restored;
+  });
+}
+
+/** Permanently delete one entry, but only while it is in Trash. */
+export async function deleteCollectionEntryPermanently(id) {
+  if (typeof id !== 'string' || id.length === 0) return 0;
+  const db = await readyDatabase();
+  const result = await db.runAsync(
+    `DELETE FROM ${COLLECTION_TABLE_NAME} WHERE id = ? AND deleted_at IS NOT NULL`,
+    [id]
+  );
+  return Number(result?.rowsAffected ?? 0);
+}
+
+/** Permanently delete several trashed entries in one transaction. */
+export async function deleteCollectionEntriesPermanently(ids) {
+  const cleanIds = Array.isArray(ids) ? ids.filter((id) => typeof id === 'string' && id) : [];
+  if (cleanIds.length === 0) return 0;
+
+  const db = await readyDatabase();
+  return db.withExclusiveTransactionAsync(async (txn) => {
+    let deleted = 0;
+    for (const id of cleanIds) {
+      const result = await txn.runAsync(
+        `DELETE FROM ${COLLECTION_TABLE_NAME} WHERE id = ? AND deleted_at IS NOT NULL`,
+        [id]
+      );
+      deleted += Number(result?.rowsAffected ?? 0);
+    }
+    return deleted;
+  });
+}
+
+/** Permanently remove every Trash entry. Active rows are never touched. */
+export async function emptyCollectionTrash() {
+  const db = await readyDatabase();
+  const result = await db.runAsync(
+    `DELETE FROM ${COLLECTION_TABLE_NAME} WHERE deleted_at IS NOT NULL`
+  );
+  return Number(result?.rowsAffected ?? 0);
+}
+
+/**
+ * Move every active pick to Trash. The migration flag stays set so legacy data
+ * never returns, and Trash keeps the rows until it is emptied explicitly.
+ */
 export async function clearCollection() {
   const db = await readyDatabase();
-  await db.withExclusiveTransactionAsync(async (txn) => {
-    await txn.runAsync(`DELETE FROM ${COLLECTION_TABLE_NAME}`);
+  return db.withExclusiveTransactionAsync(async (txn) => {
+    const now = new Date().toISOString();
+    const result = await txn.runAsync(
+      `UPDATE ${COLLECTION_TABLE_NAME}
+         SET deleted_at = ?, updated_at = ?
+         WHERE deleted_at IS NULL`,
+      [now, now]
+    );
     await markLegacyImported(txn);
+    return Number(result?.rowsAffected ?? 0);
   });
 }
 

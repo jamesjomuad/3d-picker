@@ -41,8 +41,13 @@ const COPY_FEEDBACK_MS = 1600;
  * The dedicated collection view for picks saved from Fun Pick or entered by
  * hand. Picks sit in permanently expanded groups by the local date they were
  * added, newest date first and newest pick first inside a day. A fixed search field and the
- * All/Favorites filter query SQLite by digits or cell coordinates; they never
- * edit the persisted basket.
+ * All/Favorites/Trash tabs query SQLite by digits or cell coordinates; they
+ * never edit the persisted basket.
+ *
+ * Removing a pick moves it to Trash instead of deleting it. Trash keeps the
+ * original saved date, coordinates, favorite state and match metadata until
+ * the user restores the pick or deletes it permanently. Active tabs never
+ * include trashed rows, and only Trash can permanently delete.
  *
  * It reads and writes only the basket store, so nothing here — sharing,
  * searching, clearing, switching tabs — touches Fun Pick's generation, search
@@ -63,11 +68,11 @@ const COPY_FEEDBACK_MS = 1600;
  * so every matching path is visible before the tap.
  *
  * Browse mode also offers a deliberate left swipe on a row to reveal Edit and
- * Remove. Select mode replaces that gesture with a checkbox and keeps its
- * temporary entry IDs outside the persisted basket. The first checked pick opens a
- * contextual action sheet whose count stays live. Select All / Deselect All
- * limits itself to the currently displayed results; hidden picks are never
- * changed.
+ * Remove, or Restore and Delete in Trash. Select mode replaces that gesture
+ * with a checkbox and keeps its temporary entry IDs outside the persisted
+ * basket. The first checked pick opens a contextual action sheet whose count
+ * stays live. Select All / Deselect All limits itself to the currently
+ * displayed results; hidden picks are never changed.
  */
 export default function CollectionScreen() {
   const theme = useTheme();
@@ -80,6 +85,7 @@ export default function CollectionScreen() {
   const query = useBasketStore((state) => state.query);
   const totalCount = useBasketStore((state) => state.totalCount);
   const favoriteCount = useBasketStore((state) => state.favoriteCount);
+  const trashCount = useBasketStore((state) => state.trashCount);
   const load = useBasketStore((state) => state.load);
   const getAllEntries = useBasketStore((state) => state.getAllEntries);
   const setFilter = useBasketStore((state) => state.setFilter);
@@ -90,6 +96,11 @@ export default function CollectionScreen() {
   const clear = useBasketStore((state) => state.clear);
   const add = useBasketStore((state) => state.add);
   const edit = useBasketStore((state) => state.edit);
+  const restore = useBasketStore((state) => state.restore);
+  const restoreMany = useBasketStore((state) => state.restoreMany);
+  const deletePermanently = useBasketStore((state) => state.deletePermanently);
+  const deleteManyPermanently = useBasketStore((state) => state.deleteManyPermanently);
+  const emptyTrash = useBasketStore((state) => state.emptyTrash);
 
   const boards = useLibraryStore((state) => state.boards);
   const activeBoardId = useLibraryStore((state) => state.activeBoardId);
@@ -98,11 +109,14 @@ export default function CollectionScreen() {
     boards.find((board) => board.id === activeBoardId) || boards[0] || null;
 
   const [showClearDialog, setShowClearDialog] = useState(false);
+  const [showEmptyTrashDialog, setShowEmptyTrashDialog] = useState(false);
   const [pendingRemoveId, setPendingRemoveId] = useState(null);
+  const [pendingPermanentDeleteId, setPendingPermanentDeleteId] = useState(null);
   // Stable entry IDs keep the sheet attached to its row even when the active
   // filter or search changes while the sheet is open.
   const [selectedId, setSelectedId] = useState(null);
   const [showBulkRemoveDialog, setShowBulkRemoveDialog] = useState(false);
+  const [showBulkDeleteDialog, setShowBulkDeleteDialog] = useState(false);
   const [showAddDialog, setShowAddDialog] = useState(false);
   const [isSavingManual, setIsSavingManual] = useState(false);
   const [manualError, setManualError] = useState(null);
@@ -144,10 +158,15 @@ export default function CollectionScreen() {
     () => entries.find((entry) => entry.id === pendingRemoveId) ?? null,
     [entries, pendingRemoveId]
   );
+  const pendingPermanentDeleteEntry = useMemo(
+    () => entries.find((entry) => entry.id === pendingPermanentDeleteId) ?? null,
+    [entries, pendingPermanentDeleteId]
+  );
+  const isTrash = filter === 'trash';
   const activeGrid = activeBoard?.grid;
   const plotPreview = useMemo(
-    () => (selectedEntry ? validatePlotRequest(selectedEntry, activeGrid) : null),
-    [selectedEntry, activeGrid]
+    () => (!isTrash && selectedEntry ? validatePlotRequest(selectedEntry, activeGrid) : null),
+    [isTrash, selectedEntry, activeGrid]
   );
   const plotHighlights = useMemo(
     () =>
@@ -182,6 +201,10 @@ export default function CollectionScreen() {
 
   const showToast = useCallback((message) => setToast({ id: Date.now(), message }), []);
   const hideToast = useCallback(() => setToast(null), []);
+  const showMutationError = useCallback(
+    (message) => Alert.alert('Collection update failed', message),
+    []
+  );
 
   const handleOpenManual = useCallback(() => {
     closeOpenSwipes();
@@ -309,6 +332,14 @@ export default function CollectionScreen() {
   const handleFilterChange = useCallback(
     (nextFilter) => {
       closeOpenSwipes();
+      // Selection and open confirmations belong to the tab they were started
+      // on. The search query is intentionally kept across tabs.
+      useCollectionSelectionStore.getState().cancelSelection();
+      setSelectedId(null);
+      setPendingRemoveId(null);
+      setPendingPermanentDeleteId(null);
+      setShowBulkRemoveDialog(false);
+      setShowBulkDeleteDialog(false);
       setFilter(nextFilter);
     },
     [closeOpenSwipes, setFilter]
@@ -335,13 +366,63 @@ export default function CollectionScreen() {
     [closeOpenSwipes]
   );
   const handleCancelRemove = useCallback(() => setPendingRemoveId(null), []);
-  const handleConfirmRemove = useCallback(() => {
+  const handleConfirmRemove = useCallback(async () => {
     if (pendingRemoveId === null) return;
-    remove(pendingRemoveId);
+    const entry = entries.find((candidate) => candidate.id === pendingRemoveId);
+    const removed = await remove(pendingRemoveId);
+    if (!removed) {
+      showMutationError('The pick could not be moved to Trash. Please try again.');
+      return;
+    }
     useCollectionSelectionStore.getState().removeSelected([pendingRemoveId]);
     setSelectedId(null);
     setPendingRemoveId(null);
-  }, [pendingRemoveId, remove]);
+    if (entry) showToast(`Moved ${entry.digits} to Trash`);
+  }, [entries, pendingRemoveId, remove, showMutationError, showToast]);
+
+  const handleRestore = useCallback(
+    async (id) => {
+      if (typeof id !== 'string' || id.length === 0) return;
+      const entry = entries.find((candidate) => candidate.id === id);
+      closeOpenSwipes();
+      const restored = await restore(id);
+      if (!restored) {
+        showMutationError('The pick could not be restored. Please try again.');
+        return;
+      }
+      useCollectionSelectionStore.getState().removeSelected([id]);
+      setSelectedId(null);
+      showToast(entry ? `Restored ${entry.digits}` : 'Pick restored');
+    },
+    [closeOpenSwipes, entries, restore, showMutationError, showToast]
+  );
+
+  const handleRequestPermanentDelete = useCallback(
+    (id) => {
+      closeOpenSwipes();
+      setPendingPermanentDeleteId(id);
+    },
+    [closeOpenSwipes]
+  );
+
+  const handleCancelPermanentDelete = useCallback(
+    () => setPendingPermanentDeleteId(null),
+    []
+  );
+
+  const handleConfirmPermanentDelete = useCallback(async () => {
+    if (pendingPermanentDeleteId === null) return;
+    const entry = entries.find((candidate) => candidate.id === pendingPermanentDeleteId);
+    const deleted = await deletePermanently(pendingPermanentDeleteId);
+    if (!deleted) {
+      showMutationError('The pick could not be permanently deleted. Please try again.');
+      return;
+    }
+    useCollectionSelectionStore.getState().removeSelected([pendingPermanentDeleteId]);
+    setSelectedId(null);
+    setPendingPermanentDeleteId(null);
+    if (entry) showToast(`Deleted ${entry.digits} permanently`);
+  }, [deletePermanently, entries, pendingPermanentDeleteId, showMutationError, showToast]);
 
   const handleStartSelection = useCallback(() => {
     closeOpenSwipes();
@@ -455,17 +536,73 @@ export default function CollectionScreen() {
     setShowBulkRemoveDialog(false);
   }, []);
 
-  const handleConfirmBulkRemove = useCallback(() => {
+  const handleConfirmBulkRemove = useCallback(async () => {
     const { selectedIds } = useCollectionSelectionStore.getState();
     if (selectedIds.size === 0) return;
     closeOpenSwipes();
-    removeMany([...selectedIds]);
+    const removed = await removeMany([...selectedIds]);
+    if (!removed) {
+      showMutationError('The selected picks could not be moved to Trash. Please try again.');
+      return;
+    }
     useCollectionSelectionStore.getState().cancelSelection();
     setShowBulkRemoveDialog(false);
-  }, [closeOpenSwipes, removeMany]);
+    showToast(`Moved ${removed} ${removed === 1 ? 'pick' : 'picks'} to Trash`);
+  }, [closeOpenSwipes, removeMany, showMutationError, showToast]);
 
-  const selectionActions = useMemo(
-    () => [
+  const handleRestoreSelected = useCallback(async () => {
+    const { selectedIds } = useCollectionSelectionStore.getState();
+    if (selectedIds.size === 0) return;
+    closeOpenSwipes();
+    const restored = await restoreMany([...selectedIds]);
+    if (!restored) {
+      showMutationError('The selected picks could not be restored. Please try again.');
+      return;
+    }
+    useCollectionSelectionStore.getState().cancelSelection();
+    showToast(`Restored ${restored} ${restored === 1 ? 'pick' : 'picks'}`);
+  }, [closeOpenSwipes, restoreMany, showMutationError, showToast]);
+
+  const handleOpenBulkDelete = useCallback(() => {
+    if (selectedCount === 0) return;
+    closeOpenSwipes();
+    requestDismissContextualSheet(() => setShowBulkDeleteDialog(true));
+  }, [closeOpenSwipes, requestDismissContextualSheet, selectedCount]);
+
+  const handleCancelBulkDelete = useCallback(() => {
+    setShowBulkDeleteDialog(false);
+  }, []);
+
+  const handleConfirmBulkDelete = useCallback(async () => {
+    const { selectedIds } = useCollectionSelectionStore.getState();
+    if (selectedIds.size === 0) return;
+    closeOpenSwipes();
+    const deleted = await deleteManyPermanently([...selectedIds]);
+    if (!deleted) {
+      showMutationError('The selected picks could not be permanently deleted. Please try again.');
+      return;
+    }
+    useCollectionSelectionStore.getState().cancelSelection();
+    setShowBulkDeleteDialog(false);
+    showToast(`Deleted ${deleted} ${deleted === 1 ? 'pick' : 'picks'} permanently`);
+  }, [closeOpenSwipes, deleteManyPermanently, showMutationError, showToast]);
+
+  const handleConfirmEmptyTrash = useCallback(async () => {
+    if (trashCount === 0) return;
+    closeOpenSwipes();
+    const deleted = await emptyTrash();
+    if (deleted === null) {
+      showMutationError('Trash could not be emptied. Please try again.');
+      return;
+    }
+    useCollectionSelectionStore.getState().cancelSelection();
+    setSelectedId(null);
+    setShowEmptyTrashDialog(false);
+    showToast(deleted > 0 ? 'Trash emptied' : 'Trash is already empty');
+  }, [closeOpenSwipes, emptyTrash, showMutationError, showToast, trashCount]);
+
+  const selectionActions = useMemo(() => {
+    const actions = [
       {
         id: 'select-all',
         label: allVisibleSelected ? 'Deselect All' : 'Select All',
@@ -473,6 +610,31 @@ export default function CollectionScreen() {
         onPress: handleSelectAll,
         disabled: visibleIds.length === 0,
       },
+    ];
+
+    if (isTrash) {
+      return [
+        ...actions,
+        {
+          id: 'restore-selected',
+          label: 'Restore Selected',
+          icon: 'arrow.clockwise',
+          onPress: handleRestoreSelected,
+          disabled: selectedCount === 0,
+        },
+        {
+          id: 'delete-selected',
+          label: 'Delete Selected Permanently',
+          icon: 'trash',
+          onPress: handleOpenBulkDelete,
+          destructive: true,
+          disabled: selectedCount === 0,
+        },
+      ];
+    }
+
+    return [
+      ...actions,
       {
         id: 'copy-selected',
         label: copyStatus === 'error' ? 'Copy Failed' : 'Copy Selected',
@@ -495,23 +657,25 @@ export default function CollectionScreen() {
         destructive: true,
         disabled: selectedCount === 0,
       },
-    ],
-    [
-      allVisibleSelected,
-      copyStatus,
-      handleCopySelected,
-      handleOpenBulkRemove,
-      handleSelectAll,
-      handleShareSelected,
-      selectedCount,
-      visibleIds.length,
-    ]
-  );
+    ];
+  }, [
+    allVisibleSelected,
+    copyStatus,
+    handleCopySelected,
+    handleOpenBulkDelete,
+    handleOpenBulkRemove,
+    handleRestoreSelected,
+    handleSelectAll,
+    handleShareSelected,
+    isTrash,
+    selectedCount,
+    visibleIds.length,
+  ]);
 
   // The sheet follows temporary selection state. The bulk-remove dialog
   // replaces it without losing selected IDs.
   useEffect(() => {
-    if (showBulkRemoveDialog) return;
+    if (showBulkRemoveDialog || showBulkDeleteDialog) return;
     if (!selectionMode || selectedCount === 0) {
       hideContextualSheet();
       return;
@@ -531,17 +695,23 @@ export default function CollectionScreen() {
     selectionActions,
     selectionMode,
     selectedCount,
+    showBulkDeleteDialog,
     showBulkRemoveDialog,
     showContextualSheet,
   ]);
 
-  const handleConfirmClear = useCallback(() => {
+  const handleConfirmClear = useCallback(async () => {
     closeOpenSwipes();
-    clear();
+    const removed = await clear();
+    if (removed === null) {
+      showMutationError('The picks could not be moved to Trash. Please try again.');
+      return;
+    }
     setSelectedId(null);
     useCollectionSelectionStore.getState().cancelSelection();
     setShowClearDialog(false);
-  }, [clear, closeOpenSwipes]);
+    showToast(`Moved ${removed} ${removed === 1 ? 'pick' : 'picks'} to Trash`);
+  }, [clear, closeOpenSwipes, showMutationError, showToast]);
 
   const handlePlot = useCallback(() => {
     if (!selectedEntry) return;
@@ -574,6 +744,9 @@ export default function CollectionScreen() {
         onRequestEdit={handleRequestEdit}
         onRequestRemove={handleRequestRemove}
         onToggleFavorite={handleToggleFavorite}
+        trashed={isTrash}
+        onRestore={handleRestore}
+        onRequestPermanentDelete={handleRequestPermanentDelete}
       />
     ),
     [
@@ -584,6 +757,9 @@ export default function CollectionScreen() {
       handleRequestEdit,
       handleRequestRemove,
       handleToggleFavorite,
+      isTrash,
+      handleRestore,
+      handleRequestPermanentDelete,
     ]
   );
 
@@ -613,7 +789,9 @@ export default function CollectionScreen() {
             <ThemedText themeColor="textSecondary" style={styles.countText}>
               {selectionMode
                 ? `${selectedCount} selected`
-                : `${totalCount} ${totalCount === 1 ? 'pick' : 'picks'} saved`}
+                : isTrash
+                  ? `${trashCount} ${trashCount === 1 ? 'pick' : 'picks'} in Trash`
+                  : `${totalCount} ${totalCount === 1 ? 'pick' : 'picks'} saved`}
             </ThemedText>
           </View>
           {selectionMode ? (
@@ -628,6 +806,19 @@ export default function CollectionScreen() {
                 Cancel
               </Button>
             </View>
+          ) : isTrash ? (
+            <View style={styles.headerActions}>
+              {visibleIds.length > 0 && (
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  style={styles.touchTarget}
+                  onPress={handleStartSelection}
+                  icon="checkmark">
+                  Select
+                </Button>
+              )}
+            </View>
           ) : (
             <View style={styles.headerActions}>
               <Button
@@ -639,7 +830,7 @@ export default function CollectionScreen() {
                 icon="plus">
                 Add
               </Button>
-              {totalCount > 0 && (
+              {visibleIds.length > 0 && (
                 <Button
                   size="sm"
                   variant="secondary"
@@ -668,8 +859,9 @@ export default function CollectionScreen() {
         />
         <View style={styles.filterRow}>
           {[
-            { value: 'all', label: 'All', labelText: 'Show all saved picks' },
+            { value: 'all', label: `All (${totalCount})`, labelText: 'Show all saved picks' },
             { value: 'favorites', label: `Favorites (${favoriteCount})`, labelText: 'Show favorite picks only' },
+            { value: 'trash', label: `Trash (${trashCount})`, labelText: 'Show deleted picks in Trash' },
           ].map((option) => {
             const isActive = filter === option.value;
             return (
@@ -709,8 +901,8 @@ export default function CollectionScreen() {
       {hasQuery ? (
         <>
           <ThemedText themeColor="textSecondary" style={styles.emptyText}>
-            No saved picks match that search. Try a shorter digit sequence or a cell
-            reference like A1.
+            No {isTrash ? 'trashed ' : ''}picks match that search. Try a shorter digit
+            sequence or a cell reference like A1.
           </ThemedText>
           <Button
             size="sm"
@@ -718,6 +910,20 @@ export default function CollectionScreen() {
             onPress={handleClearQuery}
             icon="xmark.circle">
             Clear search
+          </Button>
+        </>
+      ) : isTrash ? (
+        <>
+          <ThemedText themeColor="textSecondary" style={styles.emptyText}>
+            Trash is empty. Removed picks appear here until you restore them or delete
+            them permanently.
+          </ThemedText>
+          <Button
+            size="sm"
+            style={styles.touchTarget}
+            onPress={() => handleFilterChange('all')}
+            icon="arrow.clockwise">
+            Show all picks
           </Button>
         </>
       ) : hasFavoritesFilter ? (
@@ -751,7 +957,20 @@ export default function CollectionScreen() {
     </View>
   ) : null;
 
-  const footer = totalCount > 0 && (
+  const footer = isTrash ? (
+    trashCount > 0 ? (
+      <View style={[styles.column, styles.actions, { width: contentWidth }]}>
+        <Button
+          size="sm"
+          variant="destructive"
+          style={styles.touchTarget}
+          onPress={() => setShowEmptyTrashDialog(true)}
+          icon="trash">
+          Empty Trash
+        </Button>
+      </View>
+    ) : null
+  ) : totalCount > 0 && (
     <View style={[styles.column, styles.actions, { width: contentWidth }]}>
       <Button
         size="sm"
@@ -783,8 +1002,9 @@ export default function CollectionScreen() {
       <BasketEntrySheet
         visible={selectedEntry !== null}
         entry={selectedEntry}
+        trashed={isTrash}
         preview={
-          plotPreview?.valid
+          !isTrash && plotPreview?.valid
             ? {
                 grid: activeBoard.grid,
                 cells: plotPreview.cells,
@@ -793,18 +1013,20 @@ export default function CollectionScreen() {
               }
             : null
         }
-        plotError={plotPreview && !plotPreview.valid ? plotPreview.error : null}
+        plotError={!isTrash && plotPreview && !plotPreview.valid ? plotPreview.error : null}
         onClose={() => setSelectedId(null)}
         onPlot={handlePlot}
         onEdit={handleRequestEdit}
         onRemove={handleRequestRemove}
+        onRestore={handleRestore}
+        onRequestPermanentDelete={handleRequestPermanentDelete}
       />
 
       <ConfirmDialog
         visible={pendingRemoveEntry !== null}
-        title="Remove Pick"
-        message={`Remove ${pendingRemoveEntry?.digits ?? ''} from the basket? This cannot be undone.`}
-        confirmLabel="Remove"
+        title="Move to Trash"
+        message={`Move ${pendingRemoveEntry?.digits ?? ''} to Trash? You can restore it later.`}
+        confirmLabel="Move to Trash"
         confirmVariant="destructive"
         icon="trash"
         onCancel={handleCancelRemove}
@@ -813,9 +1035,9 @@ export default function CollectionScreen() {
 
       <ConfirmDialog
         visible={showBulkRemoveDialog}
-        title="Remove Selected"
-        message={`Remove ${selectedCount} selected ${selectedCount === 1 ? 'pick' : 'picks'} from the basket? This cannot be undone.`}
-        confirmLabel="Remove"
+        title="Move to Trash"
+        message={`Move ${selectedCount} selected ${selectedCount === 1 ? 'pick' : 'picks'} to Trash? You can restore them later.`}
+        confirmLabel="Move to Trash"
         confirmVariant="destructive"
         icon="trash"
         onCancel={handleCancelBulkRemove}
@@ -824,13 +1046,46 @@ export default function CollectionScreen() {
 
       <ConfirmDialog
         visible={showClearDialog}
-        title="Clear Basket"
-        message={`Remove all ${totalCount} picks from the basket? This cannot be undone.`}
-        confirmLabel="Clear"
+        title="Move All to Trash"
+        message={`Move all ${totalCount} picks to Trash? You can restore them later.`}
+        confirmLabel="Move All to Trash"
         confirmVariant="destructive"
         icon="trash"
         onCancel={() => setShowClearDialog(false)}
         onConfirm={handleConfirmClear}
+      />
+
+      <ConfirmDialog
+        visible={pendingPermanentDeleteEntry !== null}
+        title="Delete Permanently"
+        message={`Permanently delete ${pendingPermanentDeleteEntry?.digits ?? ''}? This cannot be undone.`}
+        confirmLabel="Delete Permanently"
+        confirmVariant="destructive"
+        icon="trash"
+        onCancel={handleCancelPermanentDelete}
+        onConfirm={handleConfirmPermanentDelete}
+      />
+
+      <ConfirmDialog
+        visible={showBulkDeleteDialog}
+        title="Delete Selected Permanently"
+        message={`Permanently delete ${selectedCount} selected ${selectedCount === 1 ? 'pick' : 'picks'}? This cannot be undone.`}
+        confirmLabel="Delete Permanently"
+        confirmVariant="destructive"
+        icon="trash"
+        onCancel={handleCancelBulkDelete}
+        onConfirm={handleConfirmBulkDelete}
+      />
+
+      <ConfirmDialog
+        visible={showEmptyTrashDialog}
+        title="Empty Trash"
+        message={`Permanently delete all ${trashCount} ${trashCount === 1 ? 'pick' : 'picks'} in Trash? This cannot be undone.`}
+        confirmLabel="Empty Trash"
+        confirmVariant="destructive"
+        icon="trash"
+        onCancel={() => setShowEmptyTrashDialog(false)}
+        onConfirm={handleConfirmEmptyTrash}
       />
 
       <ManualCombinationDialog
@@ -905,6 +1160,7 @@ const styles = StyleSheet.create({
   },
   filterRow: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
     gap: Spacing.two,
     marginTop: Spacing.two,
   },

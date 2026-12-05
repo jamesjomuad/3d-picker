@@ -193,6 +193,20 @@ function applyImplementations() {
     if (/SELECT COUNT\(\*\) AS count FROM collection_items/i.test(sql)) {
       return { count: state.collectionRows.size };
     }
+    if (/COALESCE\(SUM\(CASE WHEN deleted_at IS NULL/i.test(sql)) {
+      let total = 0;
+      let favorites = 0;
+      let trashed = 0;
+      for (const row of state.collectionRows.values()) {
+        if (row.deleted_at) {
+          trashed += 1;
+          continue;
+        }
+        total += 1;
+        if (Number(row.is_favorite) === 1) favorites += 1;
+      }
+      return { total, favorites, trashed };
+    }
     if (/SELECT COUNT\(\*\) AS total/i.test(sql)) {
       let favorites = 0;
       for (const row of state.collectionRows.values()) {
@@ -306,6 +320,12 @@ function applyImplementations() {
     if (/FROM collection_items/i.test(sql)) {
       let rows = [...state.collectionRows.values()];
 
+      if (/deleted_at IS NOT NULL/i.test(sql)) {
+        rows = rows.filter((row) => Boolean(row.deleted_at));
+      } else if (/deleted_at IS NULL/i.test(sql)) {
+        rows = rows.filter((row) => !row.deleted_at);
+      }
+
       if (/is_favorite = 1/i.test(sql)) {
         rows = rows.filter((row) => Number(row.is_favorite) === 1);
       }
@@ -337,6 +357,7 @@ function applyImplementations() {
         matched_draw_date: row.matched_draw_date ?? null,
         matched_game_code: row.matched_game_code ?? null,
         matched_at: row.matched_at ?? null,
+        deleted_at: row.deleted_at ?? null,
       }));
     }
 
@@ -399,7 +420,7 @@ function applyImplementations() {
     }
 
     if (/INSERT INTO collection_items/i.test(sql)) {
-      const row = {};
+      const row = { deleted_at: null };
       COLLECTION_COLUMNS.forEach((column, index) => {
         row[column] = params[index] ?? null;
       });
@@ -412,6 +433,51 @@ function applyImplementations() {
     }
 
     if (/UPDATE collection_items/i.test(sql)) {
+      const isSoftDeleteOne =
+        /SET deleted_at = \?, updated_at = \?\s+WHERE id = \? AND deleted_at IS NULL/i.test(sql);
+      if (isSoftDeleteOne) {
+        const [deletedAt, updatedAt, id] = params;
+        const existing = state.collectionRows.get(id);
+        if (!existing || existing.deleted_at) return { rowsAffected: 0 };
+        state.collectionRows.set(id, {
+          ...existing,
+          deleted_at: deletedAt,
+          updated_at: updatedAt,
+        });
+        return { rowsAffected: 1 };
+      }
+
+      const isSoftDeleteAll =
+        /SET deleted_at = \?, updated_at = \?\s+WHERE deleted_at IS NULL/i.test(sql);
+      if (isSoftDeleteAll) {
+        const [deletedAt, updatedAt] = params;
+        let changed = 0;
+        for (const [id, row] of state.collectionRows) {
+          if (row.deleted_at) continue;
+          state.collectionRows.set(id, {
+            ...row,
+            deleted_at: deletedAt,
+            updated_at: updatedAt,
+          });
+          changed += 1;
+        }
+        return { rowsAffected: changed };
+      }
+
+      const isRestoreOne =
+        /SET deleted_at = NULL, updated_at = \?\s+WHERE id = \? AND deleted_at IS NOT NULL/i.test(sql);
+      if (isRestoreOne) {
+        const [updatedAt, id] = params;
+        const existing = state.collectionRows.get(id);
+        if (!existing || !existing.deleted_at) return { rowsAffected: 0 };
+        state.collectionRows.set(id, {
+          ...existing,
+          deleted_at: null,
+          updated_at: updatedAt,
+        });
+        return { rowsAffected: 1 };
+      }
+
       const isMatchUpdate = /SET matched_result_id = \?/i.test(sql);
       if (isMatchUpdate) {
         const [resultId, drawDate, gameCode, at, id] = params;
@@ -448,13 +514,28 @@ function applyImplementations() {
 
       const id = params[params.length - 1];
       const existing = state.collectionRows.get(id);
-      if (!existing) return { rowsAffected: 0 };
+      if (!existing || existing.deleted_at) return { rowsAffected: 0 };
       state.collectionRows.set(id, {
         ...existing,
         is_favorite: params[0],
         updated_at: params[1],
       });
       return { rowsAffected: 1 };
+    }
+
+    if (/DELETE FROM collection_items WHERE id = \? AND deleted_at IS NOT NULL/i.test(sql)) {
+      const row = state.collectionRows.get(params[0]);
+      if (!row || row.deleted_at == null) return { rowsAffected: 0 };
+      state.collectionRows.delete(params[0]);
+      return { rowsAffected: 1 };
+    }
+
+    if (/DELETE FROM collection_items WHERE deleted_at IS NOT NULL\s*$/i.test(sql)) {
+      const ids = [...state.collectionRows]
+        .filter(([, row]) => row.deleted_at != null)
+        .map(([id]) => id);
+      for (const id of ids) state.collectionRows.delete(id);
+      return { rowsAffected: ids.length };
     }
 
     if (/DELETE FROM lotto_results\s*$/i.test(sql)) {

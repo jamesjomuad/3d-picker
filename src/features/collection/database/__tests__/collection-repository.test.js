@@ -8,9 +8,15 @@ import { resetResultsDatabaseForTests } from '@/features/results/database/result
 import {
   clearCollection,
   createCollectionId,
+  deleteCollectionEntriesPermanently,
+  deleteCollectionEntryPermanently,
+  emptyCollectionTrash,
+  getAllCollectionEntries,
   getCollectionSnapshot,
   removeCollectionEntries,
   removeCollectionEntry,
+  restoreCollectionEntries,
+  restoreCollectionEntry,
   resetCollectionMigrationForTests,
   saveCollectionEntries,
   saveCollectionEntry,
@@ -38,10 +44,10 @@ beforeEach(() => {
 });
 
 describe('collection repository', () => {
-  it('creates the shared schema at version 4 with Collection tables and indexes', async () => {
+  it('creates the shared schema at version 6 with Collection tables and indexes', async () => {
     await getCollectionSnapshot();
 
-    expect(__dbState.userVersion).toBe(4);
+    expect(__dbState.userVersion).toBe(6);
     expect(CREATE_COLLECTION_TABLE_SQL).toContain('CREATE TABLE IF NOT EXISTS collection_items');
     expect(COLLECTION_MIGRATION_STATEMENTS.join('\n')).toContain(
       'idx_collection_favorite_added_at'
@@ -52,6 +58,70 @@ describe('collection repository', () => {
     expect(__database.execAsync.mock.calls.map(([statement]) => statement).join('\n')).toContain(
       'ALTER TABLE collection_items ADD COLUMN matched_result_id TEXT'
     );
+    expect(__database.execAsync.mock.calls.map(([statement]) => statement).join('\n')).toContain(
+      'ALTER TABLE collection_items ADD COLUMN deleted_at TEXT'
+    );
+    expect(__database.execAsync.mock.calls.map(([statement]) => statement).join('\n')).toContain(
+      'idx_collection_deleted_added_at'
+    );
+  });
+
+  it('upgrades existing rows as active without changing their saved data', async () => {
+    __dbState.userVersion = 5;
+    __dbState.collectionRows.set('legacy-item', {
+      id: 'legacy-item',
+      combination: '047',
+      coordinates: JSON.stringify(path),
+      search_text: '047d5',
+      added_at: '2026-01-02T00:00:00.000Z',
+      is_favorite: 1,
+      source_json: null,
+    });
+
+    const snapshot = await getCollectionSnapshot();
+
+    expect(__dbState.userVersion).toBe(6);
+    expect(snapshot).toMatchObject({
+      entries: [
+        {
+          id: 'legacy-item',
+          digits: '047',
+          path,
+          addedAt: '2026-01-02T00:00:00.000Z',
+          isFavorite: true,
+        },
+      ],
+      totalCount: 1,
+      favoriteCount: 1,
+      trashCount: 0,
+    });
+  });
+
+  it('keeps Trash entries across database reopen with no age-based cleanup', async () => {
+    jest.useFakeTimers().setSystemTime(new Date('2026-01-03T00:00:00.000Z'));
+    try {
+      await saveCollectionEntry({
+        id: 'old-trashed-item',
+        digits: '047',
+        path,
+        addedAt: '2026-01-01T00:00:00.000Z',
+      });
+      await removeCollectionEntry('old-trashed-item');
+
+      jest.setSystemTime(new Date('2056-01-03T00:00:00.000Z'));
+      resetResultsDatabaseForTests();
+      resetCollectionMigrationForTests();
+
+      const snapshot = await getCollectionSnapshot({ trashedOnly: true });
+      expect(snapshot.trashCount).toBe(1);
+      expect(snapshot.entries[0]).toMatchObject({
+        id: 'old-trashed-item',
+        digits: '047',
+        addedAt: '2026-01-01T00:00:00.000Z',
+      });
+    } finally {
+      jest.useRealTimers();
+    }
   });
 
   it('preserves leading zeros, coordinates, timestamps, and stable IDs', async () => {
@@ -124,7 +194,7 @@ describe('collection repository', () => {
     expect(entries[0].isFavorite).toBe(true);
   });
 
-  it('removes individual, bulk, and all entries', async () => {
+  it('soft-deletes individual, bulk, and all active entries', async () => {
     await saveCollectionEntries([
       { id: 'item-a', digits: '047', path },
       { id: 'item-b', digits: '089', path },
@@ -134,9 +204,130 @@ describe('collection repository', () => {
     await removeCollectionEntry('item-a');
     await removeCollectionEntries(['item-b']);
     expect((await getCollectionSnapshot()).entries.map((entry) => entry.digits)).toEqual(['123']);
+    expect(
+      (await getCollectionSnapshot({ trashedOnly: true })).entries.map((entry) => entry.digits)
+    ).toEqual(['089', '047']);
 
     await clearCollection();
     expect((await getCollectionSnapshot()).entries).toEqual([]);
+    expect((await getCollectionSnapshot({ trashedOnly: true })).trashCount).toBe(3);
+  });
+
+  it('restores favorites with their original data and permanently deletes Trash only', async () => {
+    const source = {
+      type: 'results',
+      drawDate: '2026-11-28',
+      slot: '9PM',
+      gameCode: '3d_lotto_9pm',
+    };
+    await saveCollectionEntries([
+      {
+        id: 'favorite-item',
+        digits: '047',
+        path,
+        addedAt: '2026-01-02T00:00:00.000Z',
+        isFavorite: true,
+        source,
+      },
+      { id: 'active-item', digits: '089', path: [] },
+    ]);
+    Object.assign(__dbState.collectionRows.get('favorite-item'), {
+      matched_result_id: 'result-1',
+      matched_draw_date: '2026-11-28',
+      matched_game_code: '3d_lotto_9pm',
+      matched_at: '2026-11-29T00:00:00.000Z',
+    });
+
+    expect(await removeCollectionEntry('favorite-item')).toBe(1);
+    const trashSnapshot = await getCollectionSnapshot({ trashedOnly: true });
+    expect(trashSnapshot.entries[0]).toMatchObject({
+      id: 'favorite-item',
+      digits: '047',
+      path,
+      addedAt: '2026-01-02T00:00:00.000Z',
+      isFavorite: true,
+      source,
+      match: {
+        resultId: 'result-1',
+        drawDate: '2026-11-28',
+        gameCode: '3d_lotto_9pm',
+        at: '2026-11-29T00:00:00.000Z',
+      },
+      deletedAt: expect.any(String),
+    });
+    expect((await getCollectionSnapshot()).entries.map((entry) => entry.id)).toEqual([
+      'active-item',
+    ]);
+    expect((await getCollectionSnapshot({ favoritesOnly: true })).entries).toEqual([]);
+
+    expect(await restoreCollectionEntry('favorite-item')).toBe(1);
+    expect((await getCollectionSnapshot({ favoritesOnly: true })).entries[0]).toMatchObject({
+      id: 'favorite-item',
+      digits: '047',
+      path,
+      addedAt: '2026-01-02T00:00:00.000Z',
+      isFavorite: true,
+      source,
+    });
+    expect(__dbState.collectionRows.get('favorite-item').matched_result_id).toBe('result-1');
+    expect(__dbState.collectionRows.size).toBe(2);
+
+    await removeCollectionEntries(['favorite-item', 'active-item']);
+    expect(await restoreCollectionEntries(['favorite-item', 'active-item'])).toBe(2);
+
+    await removeCollectionEntry('favorite-item');
+    expect(await deleteCollectionEntryPermanently('active-item')).toBe(0);
+    expect(await deleteCollectionEntryPermanently('favorite-item')).toBe(1);
+
+    await saveCollectionEntry({ id: 'bulk-item', digits: '123', path: [] });
+    await removeCollectionEntry('bulk-item');
+    expect(await deleteCollectionEntriesPermanently(['bulk-item', 'active-item'])).toBe(1);
+    expect((await getCollectionSnapshot()).entries.map((entry) => entry.id)).toEqual([
+      'active-item',
+    ]);
+  });
+
+  it('filters searches by active and Trash state and empties only Trash', async () => {
+    await saveCollectionEntries([
+      {
+        id: 'active-coordinate',
+        digits: '047',
+        path: [{ row: 1, column: 2 }],
+        isFavorite: true,
+      },
+      {
+        id: 'trashed-coordinate',
+        digits: '089',
+        path: [{ row: 1, column: 2 }],
+      },
+      { id: 'active-other', digits: '123', path: [] },
+    ]);
+    await removeCollectionEntry('trashed-coordinate');
+
+    expect((await getCollectionSnapshot({ query: 'c2' })).entries.map((entry) => entry.id)).toEqual([
+      'active-coordinate',
+    ]);
+    expect(
+      (await getCollectionSnapshot({ favoritesOnly: true, query: 'c2' })).entries.map(
+        (entry) => entry.id
+      )
+    ).toEqual(['active-coordinate']);
+    expect(
+      (await getCollectionSnapshot({ trashedOnly: true, query: 'c2' })).entries.map(
+        (entry) => entry.id
+      )
+    ).toEqual(['trashed-coordinate']);
+    expect((await getAllCollectionEntries()).map((entry) => entry.id).sort()).toEqual([
+      'active-coordinate',
+      'active-other',
+    ]);
+
+    expect(await emptyCollectionTrash()).toBe(1);
+    expect((await getCollectionSnapshot({ trashedOnly: true })).entries).toEqual([]);
+    expect((await getCollectionSnapshot()).entries.map((entry) => entry.id).sort()).toEqual([
+      'active-coordinate',
+      'active-other',
+    ]);
   });
 
   it('imports legacy basket entries once with default favorites', async () => {
@@ -242,6 +433,9 @@ describe('collection repository', () => {
 
       await removeCollectionEntry(saved.id);
       expect((await getCollectionSnapshot()).entries).toEqual([]);
+      expect((await getCollectionSnapshot({ trashedOnly: true })).entries).toMatchObject([
+        { id: saved.id, digits: '123', addedAt: saved.addedAt, path: [] },
+      ]);
     } finally {
       jest.useRealTimers();
     }

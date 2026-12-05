@@ -250,26 +250,41 @@ describe('collection match detection', () => {
     });
   });
 
-  it('removes match data with its collection item', async () => {
+  it('preserves match data when a collection item moves to Trash', async () => {
     await seedEntry();
     await upsertRecords([makeRecord()]);
 
     await removeCollectionEntry('item-a');
-    expect(__dbState.collectionRows.size).toBe(0);
+    expect(__dbState.collectionRows.size).toBe(1);
+    expect(__dbState.collectionRows.get('item-a')).toMatchObject({
+      matched_result_id: 'v2-source-1001',
+      matched_draw_date: '2026-11-27',
+    });
 
     const { entries, totalCount } = await getCollectionSnapshot();
     expect(entries).toHaveLength(0);
     expect(totalCount).toBe(0);
+    const trash = await getCollectionSnapshot({ trashedOnly: true });
+    expect(trash.entries[0].match).toMatchObject({
+      resultId: 'v2-source-1001',
+      drawDate: '2026-11-27',
+    });
   });
 
-  it('clears the whole collection without orphaned match rows', async () => {
+  it('moves the whole active collection to Trash without losing match data', async () => {
     await seedEntry();
     await seedEntry({ id: 'item-b', digits: '999', addedAt: '2026-01-01T00:00:00.000Z' });
     await upsertRecords([makeRecord()]);
 
     await clearCollection();
-    expect(__dbState.collectionRows.size).toBe(0);
+    expect(__dbState.collectionRows.size).toBe(2);
     expect((await getCollectionSnapshot()).entries).toHaveLength(0);
+    const trash = await getCollectionSnapshot({ trashedOnly: true });
+    expect(trash.entries).toHaveLength(2);
+    expect(trash.entries.find((entry) => entry.id === 'item-a').match).toMatchObject({
+      resultId: 'v2-source-1001',
+      drawDate: '2026-11-27',
+    });
   });
 
   it('stays quiet when no saved combination matches', async () => {

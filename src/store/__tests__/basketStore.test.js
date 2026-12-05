@@ -23,19 +23,37 @@ import { useBasketStore } from '@/store/basketStore';
 let mockStored = [];
 
 jest.mock('@/features/collection/database/collection-repository', () => ({
-  clearCollection: jest.fn(async () => {}),
-  getAllCollectionEntries: jest.fn(async () => mockStored),
+  clearCollection: jest.fn(async () => 0),
+  deleteCollectionEntriesPermanently: jest.fn(async () => 0),
+  deleteCollectionEntryPermanently: jest.fn(async () => 0),
+  emptyCollectionTrash: jest.fn(async () => 0),
+  getAllCollectionEntries: jest.fn(async () =>
+    mockStored.filter((entry) => !entry.deletedAt)
+  ),
   getCollectionEntryByDigits: jest.fn(async (digits) =>
     mockStored.find((entry) => entry.digits === digits) ?? null
   ),
-  getCollectionSnapshot: jest.fn(async () => ({
-    entries: mockStored.map((entry) => ({ ...entry })),
-    totalCount: mockStored.length,
-    favoriteCount: mockStored.filter((entry) => entry.isFavorite).length,
-  })),
+  getCollectionSnapshot: jest.fn(async ({
+    favoritesOnly = false,
+    trashedOnly = false,
+  } = {}) => {
+    const activeEntries = mockStored.filter((entry) => !entry.deletedAt);
+    const trashEntries = mockStored.filter((entry) => Boolean(entry.deletedAt));
+    const visibleEntries = (trashedOnly ? trashEntries : activeEntries).filter(
+      (entry) => !favoritesOnly || entry.isFavorite
+    );
+    return {
+      entries: visibleEntries.map((entry) => ({ ...entry })),
+      totalCount: activeEntries.length,
+      favoriteCount: activeEntries.filter((entry) => entry.isFavorite).length,
+      trashCount: trashEntries.length,
+    };
+  }),
   removeCollectionEntries: jest.fn(async () => 0),
   removeCollectionEntry: jest.fn(async () => 0),
   replaceCollectionEntries: jest.fn(async (entries) => entries),
+  restoreCollectionEntries: jest.fn(async () => 0),
+  restoreCollectionEntry: jest.fn(async () => 0),
   saveCollectionEntries: jest.fn(async () => mockStored),
   saveCollectionEntry: jest.fn(async () => mockStored[0]),
   setCollectionFavorite: jest.fn(async () => 1),
@@ -58,6 +76,7 @@ function resetStore() {
     query: '',
     totalCount: 0,
     favoriteCount: 0,
+    trashCount: 0,
   });
 }
 
@@ -186,6 +205,7 @@ describe('basketStore', () => {
     expect(getCollectionSnapshot).toHaveBeenLastCalledWith({
       favoritesOnly: true,
       query: '007',
+      trashedOnly: false,
     });
     expect(useBasketStore.getState()).toMatchObject({ filter: 'favorites', query: '007' });
   });
@@ -269,6 +289,7 @@ describe('basketStore', () => {
     expect(getCollectionSnapshot).toHaveBeenLastCalledWith({
       favoritesOnly: true,
       query: 'a1',
+      trashedOnly: false,
     });
     expect(useBasketStore.getState().filter).toBe('favorites');
     expect(useBasketStore.getState().query).toBe('a1');
@@ -279,6 +300,32 @@ describe('basketStore', () => {
     const entries = await useBasketStore.getState().getAllEntries();
     expect(getAllCollectionEntries).toHaveBeenCalledTimes(1);
     expect(entries).toEqual(mockStored);
+  });
+
+  it('loads Trash independently and keeps the global counts current', async () => {
+    mockStored = [
+      { id: 'active', ...combination('074'), isFavorite: true },
+      {
+        id: 'trashed',
+        ...combination('638'),
+        isFavorite: true,
+        deletedAt: '2026-11-29T01:15:00.000Z',
+      },
+    ];
+
+    await useBasketStore.getState().setFilter('trash');
+
+    expect(getCollectionSnapshot).toHaveBeenLastCalledWith({
+      favoritesOnly: false,
+      trashedOnly: true,
+      query: '',
+    });
+    expect(useBasketStore.getState()).toMatchObject({
+      entries: [mockStored[1]],
+      totalCount: 1,
+      favoriteCount: 1,
+      trashCount: 1,
+    });
   });
 
   it('replaces collection rows on backup restore', async () => {

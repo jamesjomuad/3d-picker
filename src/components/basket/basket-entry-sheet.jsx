@@ -43,6 +43,9 @@ import { AppIcon } from '@/components/ui/app-icon';
  * @param {() => void} props.onPlot - called by the embedded board and Plot action
  * @param {(id: string) => void} [props.onEdit] - asks the screen to edit this pick
  * @param {(id: string) => void} props.onRemove - asks the screen to confirm removal
+ * @param {boolean} [props.trashed=false] - show Trash detail and actions
+ * @param {(id: string) => void} [props.onRestore] - restore this Trash entry
+ * @param {(id: string) => void} [props.onRequestPermanentDelete] - confirm permanent deletion
  */
 export function BasketEntrySheet({
   visible,
@@ -53,6 +56,9 @@ export function BasketEntrySheet({
   onPlot,
   onEdit,
   onRemove,
+  trashed = false,
+  onRestore,
+  onRequestPermanentDelete,
 }) {
   const theme = useTheme();
   const insets = useSafeAreaInsets();
@@ -61,6 +67,7 @@ export function BasketEntrySheet({
   if (!entry) return null;
 
   const addedAt = formatAddedAt(entry.addedAt);
+  const deletedAt = trashed ? formatAddedAt(entry.deletedAt) : '';
   const matchCount = preview?.matchCount ?? 0;
   const matchLabel = matchCount >= MAX_RESULTS ? `${MAX_RESULTS}+` : String(matchCount);
   const availableBoardWidth = width - Spacing.two * 2;
@@ -108,6 +115,11 @@ export function BasketEntrySheet({
                   }`}
                 </ThemedText>
               ) : null}
+              {trashed ? (
+                <ThemedText themeColor="textSecondary" style={styles.matchedText}>
+                  {deletedAt ? `In Trash · Moved ${deletedAt}` : 'In Trash'}
+                </ThemedText>
+              ) : null}
             </View>
 
             {preview ? (
@@ -142,25 +154,50 @@ export function BasketEntrySheet({
           </ScrollView>
           <View style={styles.actionArea}>
             <View style={[styles.divider, { backgroundColor: theme.border }]} />
-            <View style={styles.actionRow}>
-              <SheetAction label="Plot on Active Board" icon="swap" onPress={onPlot} theme={theme} />
-              <SheetAction
-                label="Edit"
-                icon="square.and.pencil"
-                onPress={() => onEdit?.(entry.id ?? entry.digits)}
-                theme={theme}
-              />
-            </View>
-            <View style={styles.actionRow}>
-              <SheetAction
-                label="Remove from Collection"
-                icon="trash"
-                destructive
-                onPress={() => onRemove(entry.id ?? entry.digits)}
-                theme={theme}
-              />
-              <SheetAction label="Close" icon="xmark" onPress={onClose} theme={theme} />
-            </View>
+            {trashed ? (
+              <>
+                <View style={styles.actionRow}>
+                  <SheetAction
+                    label="Restore"
+                    icon="arrow.clockwise"
+                    onPress={() => onRestore?.(entry.id ?? entry.digits)}
+                    theme={theme}
+                  />
+                  <SheetAction label="Close" icon="xmark" onPress={onClose} theme={theme} />
+                </View>
+                <View style={styles.actionRow}>
+                  <SheetAction
+                    label="Delete Permanently"
+                    icon="trash"
+                    destructive
+                    onPress={() => onRequestPermanentDelete?.(entry.id ?? entry.digits)}
+                    theme={theme}
+                  />
+                </View>
+              </>
+            ) : (
+              <>
+                <View style={styles.actionRow}>
+                  <SheetAction label="Plot on Active Board" icon="swap" onPress={onPlot} theme={theme} />
+                  <SheetAction
+                    label="Edit"
+                    icon="square.and.pencil"
+                    onPress={() => onEdit?.(entry.id ?? entry.digits)}
+                    theme={theme}
+                  />
+                </View>
+                <View style={styles.actionRow}>
+                  <SheetAction
+                    label="Remove from Collection"
+                    icon="trash"
+                    destructive
+                    onPress={() => onRemove(entry.id ?? entry.digits)}
+                    theme={theme}
+                  />
+                  <SheetAction label="Close" icon="xmark" onPress={onClose} theme={theme} />
+                </View>
+              </>
+            )}
           </View>
         </View>
       </Pressable>

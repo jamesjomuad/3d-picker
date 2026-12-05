@@ -9,10 +9,11 @@ import {
   COLLECTION_MIGRATION_STATEMENTS,
   COLLECTION_MATCH_MIGRATION_STATEMENTS,
   COLLECTION_SOURCE_MIGRATION_STATEMENTS,
+  COLLECTION_TRASH_MIGRATION_STATEMENTS,
 } from '../../collection/database/collection-schema';
 
 export const RESULTS_DATABASE_NAME = 'results.db';
-export const RESULTS_SCHEMA_VERSION = 5;
+export const RESULTS_SCHEMA_VERSION = 6;
 export const RESULTS_PAGE_SIZE = 200;
 
 /** Column order for full-row backup export and restore. Keep in schema order. */
@@ -126,6 +127,7 @@ const MIGRATIONS = Object.freeze({
   3: COLLECTION_SOURCE_MIGRATION_STATEMENTS,
   4: COLLECTION_MATCH_MIGRATION_STATEMENTS,
   5: RESULTS_CORRECTION_MIGRATION_STATEMENTS,
+  6: COLLECTION_TRASH_MIGRATION_STATEMENTS,
 });
 
 /** Every migration for one schema version. Unknown versions are no-ops. */

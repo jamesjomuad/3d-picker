@@ -2,12 +2,17 @@ import { create } from 'zustand';
 
 import {
   clearCollection,
+  deleteCollectionEntriesPermanently,
+  deleteCollectionEntryPermanently,
+  emptyCollectionTrash,
   getAllCollectionEntries,
   getCollectionEntryByDigits,
   getCollectionSnapshot,
   removeCollectionEntries,
   removeCollectionEntry,
   replaceCollectionEntries,
+  restoreCollectionEntries,
+  restoreCollectionEntry,
   saveCollectionEntries,
   saveCollectionEntry,
   setCollectionFavorite,
@@ -19,7 +24,7 @@ import { filterBasketEntries } from '@/utils/basket-search';
  * Selection Basket store.
  *
  * SQLite is the persistent source of truth. This store keeps only the active
- * view: the loaded page, the All/Favorites filter, the search query and
+ * view: the loaded page, the All/Favorites/Trash filter, the search query and
  * counts. Entries have stable local IDs; digit sequences still define
  * duplicates. Generation, selection mode and removal dialogs stay ephemeral.
  */
@@ -27,16 +32,23 @@ export const useBasketStore = create((set, get) => {
   async function reload() {
     const { filter, query } = get();
     try {
-      const snapshot = await getCollectionSnapshot({ favoritesOnly: filter === 'favorites', query });
+      const snapshot = await getCollectionSnapshot({
+        favoritesOnly: filter === 'favorites',
+        trashedOnly: filter === 'trash',
+        query,
+      });
       set({
         entries: snapshot.entries,
         totalCount: snapshot.totalCount,
         favoriteCount: snapshot.favoriteCount,
+        trashCount: snapshot.trashCount,
         isLoaded: true,
       });
+      return true;
     } catch (error) {
       console.error('Failed to load selection basket:', error);
       set({ isLoaded: true });
+      return false;
     }
   }
 
@@ -47,7 +59,7 @@ export const useBasketStore = create((set, get) => {
     /** @type {boolean} Whether the active SQLite view has loaded */
     isLoaded: false,
 
-    /** @type {'all' | 'favorites'} Temporary Collection filter */
+    /** @type {'all' | 'favorites' | 'trash'} Temporary Collection filter */
     filter: 'all',
 
     /** @type {string} Temporary Collection search query */
@@ -55,6 +67,7 @@ export const useBasketStore = create((set, get) => {
 
     totalCount: 0,
     favoriteCount: 0,
+    trashCount: 0,
 
     /** Loads the active view once. Fun Pick and Collection both call it. */
     load: async () => {
@@ -76,7 +89,8 @@ export const useBasketStore = create((set, get) => {
     },
 
     setFilter: async (filter) => {
-      const nextFilter = filter === 'favorites' ? 'favorites' : 'all';
+      const nextFilter =
+        filter === 'favorites' || filter === 'trash' ? filter : 'all';
       if (get().filter === nextFilter) return;
       set({ filter: nextFilter });
       await reload();
@@ -132,7 +146,9 @@ export const useBasketStore = create((set, get) => {
         const state = get();
         if (!state.entries.some((entry) => entry.id === id)) return result;
 
-        const matchesFilter = state.filter !== 'favorites' || result.entry.isFavorite;
+        const matchesFilter =
+          state.filter === 'all' ||
+          (state.filter === 'favorites' && result.entry.isFavorite);
         const matchesQuery = filterBasketEntries([result.entry], state.query).length > 0;
         const staysVisible = matchesFilter && matchesQuery;
         set({
@@ -147,31 +163,100 @@ export const useBasketStore = create((set, get) => {
       }
     },
 
-    /** Remove one entry by stable ID. */
+    /** Move one entry to Trash by stable ID. */
     remove: async (id) => {
-      if (typeof id !== 'string') return;
+      if (typeof id !== 'string') return 0;
       try {
-        await removeCollectionEntry(id);
+        const removed = await removeCollectionEntry(id);
         await reload();
+        return removed;
       } catch (error) {
         console.error('Failed to remove selection basket entry:', error);
+        return null;
       }
     },
 
-    /** Remove several entries by stable ID in one SQLite transaction. */
+    /** Move several entries to Trash in one SQLite transaction. */
     removeMany: async (ids) => {
-      if (!Array.isArray(ids) || ids.length === 0) return;
+      if (!Array.isArray(ids) || ids.length === 0) return 0;
       try {
-        await removeCollectionEntries(ids);
+        const removed = await removeCollectionEntries(ids);
         await reload();
+        return removed;
       } catch (error) {
         console.error('Failed to remove selection basket entries:', error);
+        return null;
+      }
+    },
+
+    /** Restore one Trash entry by stable ID. */
+    restore: async (id) => {
+      if (typeof id !== 'string') return 0;
+      try {
+        const restored = await restoreCollectionEntry(id);
+        await reload();
+        return restored;
+      } catch (error) {
+        console.error('Failed to restore selection basket entry:', error);
+        return null;
+      }
+    },
+
+    /** Restore several Trash entries in one SQLite transaction. */
+    restoreMany: async (ids) => {
+      if (!Array.isArray(ids) || ids.length === 0) return 0;
+      try {
+        const restored = await restoreCollectionEntries(ids);
+        await reload();
+        return restored;
+      } catch (error) {
+        console.error('Failed to restore selection basket entries:', error);
+        return null;
+      }
+    },
+
+    /** Permanently delete one Trash entry by stable ID. */
+    deletePermanently: async (id) => {
+      if (typeof id !== 'string') return 0;
+      try {
+        const deleted = await deleteCollectionEntryPermanently(id);
+        await reload();
+        return deleted;
+      } catch (error) {
+        console.error('Failed to delete selection basket entry permanently:', error);
+        return null;
+      }
+    },
+
+    /** Permanently delete several Trash entries in one SQLite transaction. */
+    deleteManyPermanently: async (ids) => {
+      if (!Array.isArray(ids) || ids.length === 0) return 0;
+      try {
+        const deleted = await deleteCollectionEntriesPermanently(ids);
+        await reload();
+        return deleted;
+      } catch (error) {
+        console.error('Failed to delete selection basket entries permanently:', error);
+        return null;
+      }
+    },
+
+    /** Permanently delete every Trash entry. Active entries stay untouched. */
+    emptyTrash: async () => {
+      try {
+        const deleted = await emptyCollectionTrash();
+        await reload();
+        return deleted;
+      } catch (error) {
+        console.error('Failed to empty the selection basket trash:', error);
+        return null;
       }
     },
 
     /** Toggle one entry's favorite flag without reloading the whole view. */
     toggleFavorite: async (id, isFavorite) => {
       const state = get();
+      if (state.filter === 'trash') return;
       const current = state.entries.find((entry) => entry.id === id);
       if (!current || current.isFavorite === isFavorite) return;
 
@@ -205,17 +290,20 @@ export const useBasketStore = create((set, get) => {
         query: '',
         totalCount: 0,
         favoriteCount: 0,
+        trashCount: 0,
         isLoaded: true,
       });
     },
 
-    /** Empty Collection. Migration flag stays set so legacy data never returns. */
+    /** Move all active picks to Trash. Legacy data never returns. */
     clear: async () => {
       try {
-        await clearCollection();
-        set({ entries: [], totalCount: 0, favoriteCount: 0, isLoaded: true });
+        const removed = await clearCollection();
+        await reload();
+        return removed;
       } catch (error) {
         console.error('Failed to clear selection basket:', error);
+        return null;
       }
     },
 

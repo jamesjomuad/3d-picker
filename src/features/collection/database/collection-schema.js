@@ -86,3 +86,18 @@ export const COLLECTION_MATCH_MIGRATION_STATEMENTS = Object.freeze(
     (column) => `ALTER TABLE collection_items ADD COLUMN ${column} TEXT;`
   ),
 );
+
+/**
+ * Trash lives outside COLLECTION_TABLE_COLUMNS so full-row backups keep their
+ * frozen format. NULL means active; a timestamp means the row is in Trash.
+ */
+export const ADD_COLLECTION_DELETED_AT_SQL =
+  'ALTER TABLE collection_items ADD COLUMN deleted_at TEXT;';
+
+export const CREATE_COLLECTION_TRASH_INDEX_SQL =
+  'CREATE INDEX IF NOT EXISTS idx_collection_deleted_added_at ON collection_items(deleted_at, added_at DESC, id DESC);';
+
+export const COLLECTION_TRASH_MIGRATION_STATEMENTS = Object.freeze([
+  ADD_COLLECTION_DELETED_AT_SQL,
+  CREATE_COLLECTION_TRASH_INDEX_SQL,
+]);

@@ -54,6 +54,9 @@ const FAVORITE_HIT_SLOP = Math.max(0, (TouchTarget - FAVORITE_ICON_SIZE) / 2);
  * @param {(id: string) => void} [props.onRequestEdit]
  * @param {(id: string) => void} [props.onRequestRemove]
  * @param {(id: string, isFavorite: boolean) => void} [props.onToggleFavorite]
+ * @param {boolean} [props.trashed=false] - render Trash actions instead of active ones
+ * @param {(id: string) => void} [props.onRestore]
+ * @param {(id: string) => void} [props.onRequestPermanentDelete]
  */
 export const CollectionRow = memo(function CollectionRow({
   entry,
@@ -64,6 +67,9 @@ export const CollectionRow = memo(function CollectionRow({
   onRequestEdit,
   onRequestRemove,
   onToggleFavorite,
+  trashed = false,
+  onRestore,
+  onRequestPermanentDelete,
 }) {
   const theme = useTheme();
   const { digits } = entry;
@@ -74,6 +80,10 @@ export const CollectionRow = memo(function CollectionRow({
   const rowRef = useRef(null);
   const checked = useCollectionSelectionStore((state) => state.selectedIds.has(entryId));
   const time = useMemo(() => formatAddedTime(entry.addedAt), [entry.addedAt]);
+  const deletedTime = useMemo(
+    () => (trashed ? formatAddedTime(entry.deletedAt) : ''),
+    [entry.deletedAt, trashed]
+  );
   const coordinates = useMemo(
     () => getPathReference(entry.path).split(' → ').join(' · '),
     [entry.path]
@@ -100,25 +110,53 @@ export const CollectionRow = memo(function CollectionRow({
   );
 
   const rowActions = useMemo(
-    () => [
-      {
-        key: 'edit',
-        label: 'Edit',
-        icon: 'square.and.pencil',
-        tone: 'default',
-        accessibilityLabel: `Edit ${digits}`,
-        onPress: () => onRequestEdit?.(entryId),
-      },
-      {
-        key: 'remove',
-        label: 'Remove',
-        icon: 'trash',
-        tone: 'destructive',
-        accessibilityLabel: `Remove ${digits} from the basket`,
-        onPress: () => onRequestRemove?.(entryId),
-      },
-    ],
-    [digits, entryId, onRequestEdit, onRequestRemove]
+    () =>
+      trashed
+        ? [
+            {
+              key: 'restore',
+              label: 'Restore',
+              icon: 'arrow.clockwise',
+              tone: 'default',
+              accessibilityLabel: `Restore ${digits} from Trash`,
+              onPress: () => onRestore?.(entryId),
+            },
+            {
+              key: 'delete',
+              label: 'Delete',
+              icon: 'trash',
+              tone: 'destructive',
+              accessibilityLabel: `Delete ${digits} permanently`,
+              onPress: () => onRequestPermanentDelete?.(entryId),
+            },
+          ]
+        : [
+            {
+              key: 'edit',
+              label: 'Edit',
+              icon: 'square.and.pencil',
+              tone: 'default',
+              accessibilityLabel: `Edit ${digits}`,
+              onPress: () => onRequestEdit?.(entryId),
+            },
+            {
+              key: 'remove',
+              label: 'Remove',
+              icon: 'trash',
+              tone: 'destructive',
+              accessibilityLabel: `Remove ${digits} from the basket`,
+              onPress: () => onRequestRemove?.(entryId),
+            },
+          ],
+    [
+      digits,
+      entryId,
+      onRequestEdit,
+      onRequestPermanentDelete,
+      onRequestRemove,
+      onRestore,
+      trashed,
+    ]
   );
 
   const highlighted = selected || checked;
@@ -146,8 +184,12 @@ export const CollectionRow = memo(function CollectionRow({
       ? `, matched ${match.drawDate}`
       : ', matched'
     : '';
-  const browseLabel = `Open details for ${digits}, at ${coordinates}, added ${time}${matchedSuffix}`;
-  const selectLabel = `Select ${digits}, at ${coordinates}, added ${time}`;
+  const browseLabel = trashed
+    ? `Open Trash details for ${digits}, at ${coordinates}, added ${time}${matchedSuffix}`
+    : `Open details for ${digits}, at ${coordinates}, added ${time}${matchedSuffix}`;
+  const selectLabel = trashed
+    ? `Select ${digits} in Trash, added ${time}`
+    : `Select ${digits}, at ${coordinates}, added ${time}`;
 
   // Browse mode collapses the checkbox entirely. Animating width and spacing
   // keeps the row's text aligned without re-rendering when mode changes.
@@ -241,6 +283,13 @@ export const CollectionRow = memo(function CollectionRow({
           style={[styles.coordinates, { color: theme.textSecondary }]}>
           {coordinates}
         </ThemedText>
+        {trashed ? (
+          <ThemedText
+            numberOfLines={1}
+            style={[styles.coordinates, { color: theme.textSecondary }]}>
+            {`Moved to Trash ${deletedTime}`}
+          </ThemedText>
+        ) : null}
       </View>
       <View style={styles.trailing}>
         <ThemedText
@@ -252,27 +301,29 @@ export const CollectionRow = memo(function CollectionRow({
           <AppIcon name="chevron.right" size="small" tone="textSecondary" />
         </Animated.View>
       </View>
-      <Pressable
-        onPress={handleFavoritePress}
-        onPressIn={(event) => event?.stopPropagation?.()}
-        hitSlop={FAVORITE_HIT_SLOP}
-        accessibilityRole="button"
-        accessibilityLabel={
-          isFavorite
-            ? `Remove ${digits} from favorites`
-            : `Add ${digits} to favorites`
-        }
-        accessibilityState={{ selected: isFavorite }}
-        style={({ pressed }) => [
-          styles.favoriteButton,
-          pressed && styles.favoritePressed,
-        ]}>
-        <AppIcon
-          name={isFavorite ? 'star' : 'star.slash'}
-          size="small"
-          tone={isFavorite ? 'lotteryBall' : 'textSecondary'}
-        />
-      </Pressable>
+      {trashed ? null : (
+        <Pressable
+          onPress={handleFavoritePress}
+          onPressIn={(event) => event?.stopPropagation?.()}
+          hitSlop={FAVORITE_HIT_SLOP}
+          accessibilityRole="button"
+          accessibilityLabel={
+            isFavorite
+              ? `Remove ${digits} from favorites`
+              : `Add ${digits} to favorites`
+          }
+          accessibilityState={{ selected: isFavorite }}
+          style={({ pressed }) => [
+            styles.favoriteButton,
+            pressed && styles.favoritePressed,
+          ]}>
+          <AppIcon
+            name={isFavorite ? 'star' : 'star.slash'}
+            size="small"
+            tone={isFavorite ? 'lotteryBall' : 'textSecondary'}
+          />
+        </Pressable>
+      )}
     </Pressable>
   );
 
