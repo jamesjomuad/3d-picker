@@ -530,7 +530,10 @@ describe('results repository', () => {
   });
 
   it('reads a bounded snapshot with parsed sync metadata', async () => {
-    await persistSyncResult({
+    __database.withExclusiveTransactionAsync.mockImplementationOnce(async (callback) => {
+      await callback(__database);
+    });
+    const stats = await persistSyncResult({
       records: [makeRecord()],
       metadata: {
         [RESULTS_METADATA_KEYS.GAME_CODES]: ['3d_lotto_2pm'],
@@ -540,6 +543,7 @@ describe('results repository', () => {
       },
     });
 
+    expect(stats).toEqual({ inserted: 1, updated: 0, skipped: 0, unchanged: 0 });
     const snapshot = await getResultsSnapshot({ limit: 10 });
     expect(snapshot.records).toHaveLength(1);
     expect(snapshot.drawDates).toEqual(['2026-11-27']);
@@ -679,6 +683,9 @@ describe('results repository', () => {
     __database.runAsync.mockClear();
 
     const freshCapture = '2026-11-29T00:30:00.000Z';
+    __database.withExclusiveTransactionAsync.mockImplementationOnce(async (callback) => {
+      await callback(__database);
+    });
     const stats = await upsertRecords([
       {
         ...unchanged,
@@ -779,6 +786,9 @@ describe('results repository', () => {
       expect(before.originalResult).toEqual(['0', '3', '7']);
       expect(before.isManuallyCorrected).toBe(false);
 
+      __database.withExclusiveTransactionAsync.mockImplementationOnce(async (callback) => {
+        await callback(__database);
+      });
       const updated = await applyResultCorrection({
         id: 'v2-source-1001',
         correctedDigits: '007',
@@ -842,6 +852,9 @@ describe('results repository', () => {
       });
       await upsertRecords([makeRecord({ result: ['1', '2', '3'] })]);
 
+      __database.withExclusiveTransactionAsync.mockImplementationOnce(async (callback) => {
+        await callback(__database);
+      });
       const restored = await restoreOriginalResult('v2-source-1001');
       expect(restored.result).toEqual(['1', '2', '3']);
       expect(restored.originalResult).toEqual(['1', '2', '3']);

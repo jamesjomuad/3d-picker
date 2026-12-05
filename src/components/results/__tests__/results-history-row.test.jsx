@@ -184,7 +184,7 @@ describe('Results search highlighting', () => {
 });
 
 describe('Results manual correction affordances', () => {
-  it('shows an Edited label without changing the yellow balls', () => {
+  it('hides the Edited label without changing the yellow balls', () => {
     const group = groupRecordsByDrawDate([
       makeRecord('corrected', '3d_lotto_2pm', ['0', '0', '7'], {
         isManuallyCorrected: true,
@@ -197,11 +197,11 @@ describe('Results manual correction affordances', () => {
     const cell = sessionCell(root, '2PM');
 
     expect(ballStyles(cell)[0].backgroundColor).toBe(theme.lotteryBall);
-    expect(textContent(cell)).toContain('Edited');
+    expect(textContent(cell)).not.toContain('Edited');
     expect(cell.props.accessibilityLabel).toContain('manually corrected');
   });
 
-  it('keeps the Edited label visible while search greys the row', () => {
+  it('keeps corrected results accessible while search greys the row', () => {
     const group = groupRecordsByDrawDate([
       makeRecord('corrected', '3d_lotto_2pm', ['0', '0', '7'], {
         isManuallyCorrected: true,
@@ -221,7 +221,8 @@ describe('Results manual correction affordances', () => {
     const cell = sessionCell(root, '2PM');
 
     expect(ballStyles(cell)[0].backgroundColor).toBe(theme.lotteryBallMuted);
-    expect(textContent(cell)).toContain('Edited');
+    expect(textContent(cell)).not.toContain('Edited');
+    expect(cell.props.accessibilityLabel).toContain('manually corrected');
   });
 
   it('opens the result preview when a winning combination is tapped without an inline Edit action', () => {

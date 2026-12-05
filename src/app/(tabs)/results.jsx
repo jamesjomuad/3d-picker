@@ -98,8 +98,8 @@ export default function ResultsScreen() {
   const [editingRecord, setEditingRecord] = useState(null);
   const [restoreTarget, setRestoreTarget] = useState(null);
   const [correctionError, setCorrectionError] = useState(null);
+  const [correctionToast, setCorrectionToast] = useState(null);
   const [isSavingCorrection, setIsSavingCorrection] = useState(false);
-  const [toast, setToast] = useState(null);
   const debouncedSearchQuery = useDebouncedValue(searchDraft, 250);
   const listRef = useRef(null);
   const hasAutoRefreshed = useRef(false);
@@ -249,13 +249,28 @@ export default function ResultsScreen() {
     handleLoadOlderPress();
   }, [emptyOlderPage, handleLoadOlderPress]);
 
-  const showToast = useCallback((message) => {
-    setToast({ id: Date.now() + Math.random(), message });
-  }, []);
-
   const handleOpenEdit = useCallback((record) => {
     setCorrectionError(null);
+    setCorrectionToast(null);
     setEditingRecord(record);
+  }, []);
+
+  const handleSelectRecord = useCallback((record) => {
+    setCorrectionToast(null);
+    setSelectedRecord(record);
+  }, []);
+
+  const handleCloseDetail = useCallback(() => {
+    setCorrectionToast(null);
+    setSelectedRecord(null);
+  }, []);
+
+  const showCorrectionToast = useCallback((message) => {
+    setCorrectionToast({ id: Date.now() + Math.random(), message });
+  }, []);
+
+  const dismissCorrectionToast = useCallback(() => {
+    setCorrectionToast(null);
   }, []);
 
   const handleCancelEdit = useCallback(() => {
@@ -280,16 +295,14 @@ export default function ResultsScreen() {
           return;
         }
         setEditingRecord(null);
-        setSelectedRecord((current) =>
-          current?.id === result.record.id ? result.record : current
-        );
-        showToast('Winning combination updated.');
+        setSelectedRecord(null);
+        showCorrectionToast('Winning combination updated.');
       } finally {
         savingCorrectionRef.current = false;
         setIsSavingCorrection(false);
       }
     },
-    [applyCorrection, editingRecord, showToast]
+    [applyCorrection, editingRecord, showCorrectionToast]
   );
 
   const handleRequestRestore = useCallback(() => {
@@ -313,19 +326,19 @@ export default function ResultsScreen() {
       setSelectedRecord((current) =>
         current?.id === result.record.id ? result.record : current
       );
-      showToast('Original combination restored.');
+      showCorrectionToast('Original combination restored.');
     } finally {
       savingCorrectionRef.current = false;
       setIsSavingCorrection(false);
     }
-  }, [restoreOriginal, restoreTarget, showToast]);
+  }, [restoreOriginal, restoreTarget, showCorrectionToast]);
 
   const renderItem = useCallback(
     ({ item }) => (
       <ResultsHistoryRow
         group={item}
         width={contentWidth}
-        onSelectRecord={setSelectedRecord}
+        onSelectRecord={handleSelectRecord}
         hideDerivedStatus={hideDerivedStatus}
         matchingRecordIds={matchingRecordIds}
         isSearching={isSearching}
@@ -333,6 +346,7 @@ export default function ResultsScreen() {
     ),
     [
       contentWidth,
+      handleSelectRecord,
       hideDerivedStatus,
       isSearching,
       matchingRecordIds,
@@ -638,6 +652,7 @@ export default function ResultsScreen() {
       <FlatList
         ref={listRef}
         data={visibleRows}
+        extraData={records}
         renderItem={renderItem}
         keyExtractor={keyExtractor}
         ListHeaderComponent={header}
@@ -675,7 +690,7 @@ export default function ResultsScreen() {
       <ResultsDetailSheet
         visible={!!selectedRecord}
         record={selectedRecord}
-        onClose={() => setSelectedRecord(null)}
+        onClose={handleCloseDetail}
         onEdit={handleOpenEdit}
       />
 
@@ -713,11 +728,11 @@ export default function ResultsScreen() {
         onClose={() => setMonthSheetVisible(false)}
       />
 
-      {toast ? (
+      {correctionToast ? (
         <Toast
-          key={toast.id}
-          message={toast.message}
-          onHide={() => setToast(null)}
+          key={correctionToast.id}
+          message={correctionToast.message}
+          onHide={dismissCorrectionToast}
         />
       ) : matchToast ? (
         <Toast

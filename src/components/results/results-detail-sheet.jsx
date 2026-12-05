@@ -64,7 +64,12 @@ function DetailSection({ title, theme, children }) {
  * @param {() => void} props.onClose
  * @param {(record: Object) => void} [props.onEdit] - Opens the correction dialog
  */
-export function ResultsDetailSheet({ visible, record, onClose, onEdit }) {
+export function ResultsDetailSheet({
+  visible,
+  record,
+  onClose,
+  onEdit,
+}) {
   const theme = useTheme();
   const insets = useSafeAreaInsets();
   const addToCollection = useBasketStore((state) => state.add);

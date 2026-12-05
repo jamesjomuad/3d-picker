@@ -57,19 +57,62 @@ jest.mock('@/components/results/results-history-row', () => {
 
 jest.mock('@/components/results/results-detail-sheet', () => {
   const React = require('react');
-  const { Text } = require('react-native');
+  const { Pressable, Text } = require('react-native');
 
   return {
-    ResultsDetailSheet: ({ visible, record }) =>
+    ResultsDetailSheet: ({ visible, record, onEdit }) =>
       React.createElement(
-        Text,
-        { testID: 'detail-sheet' },
-        visible ? `DETAIL:${record?.id}` : 'NO_DETAIL'
+        React.Fragment,
+        null,
+        React.createElement(
+          Text,
+          { testID: 'detail-sheet' },
+          visible ? `DETAIL:${record?.id}` : 'NO_DETAIL'
+        ),
+        React.createElement(
+          Text,
+          { testID: 'detail-combination' },
+          visible ? record?.result?.join('') : ''
+        ),
+        visible && React.createElement(
+          Pressable,
+          { testID: 'detail-edit', onPress: () => onEdit(record) },
+          React.createElement(Text, null, 'Edit')
+        ),
       ),
   };
 });
 
+jest.mock('@/components/results/results-edit-dialog', () => {
+  const React = require('react');
+  const { Pressable, Text } = require('react-native');
+
+  return {
+    ResultsEditDialog: ({ visible, record, onSubmit }) =>
+      visible
+        ? React.createElement(
+          Pressable,
+          {
+            testID: 'save-correction',
+            onPress: () => onSubmit('089'),
+          },
+          React.createElement(Text, null, `Save ${record?.id}`)
+        )
+        : null,
+  };
+});
+
 jest.mock('@/components/ui/app-icon', () => ({ AppIcon: () => null }));
+
+jest.mock('@/components/ui/toast', () => {
+  const React = require('react');
+  const { Text } = require('react-native');
+
+  return {
+    Toast: ({ message }) =>
+      React.createElement(Text, { testID: 'correction-toast' }, message),
+  };
+});
 
 jest.mock('@/components/ui/button', () => {
   const React = require('react');
@@ -165,6 +208,8 @@ function makeState(overrides = {}) {
     refresh: jest.fn(),
     loadOlder: jest.fn(),
     showMoreLocal: jest.fn(),
+    applyCorrection: jest.fn(),
+    restoreOriginal: jest.fn(),
     ...overrides,
   };
 }
@@ -319,6 +364,43 @@ describe('Results screen SQLite integration', () => {
     const clearChip = findPressableByLabel(root, 'Clear search');
     act(() => clearChip.props.onPress());
     expect(mockState.clearFilters).toHaveBeenCalledTimes(1);
+  });
+
+  it('closes the editor and preview and shows the updated list with save confirmation', async () => {
+    mockState.applyCorrection = jest.fn(async ({ id, correctedDigits }) => {
+      const updatedRecord = {
+        ...mockState.records.find((record) => record.id === id),
+        result: [...correctedDigits],
+        isManuallyCorrected: true,
+      };
+      mockState.records = mockState.records.map((record) =>
+        record.id === id ? updatedRecord : record
+      );
+      return { success: true, record: updatedRecord };
+    });
+    const root = renderScreen();
+
+    act(() => findRowByTestId(root, 'row-2026-11-27').props.onPress());
+    act(() => root.root.findByProps({ testID: 'detail-edit' }).props.onPress());
+    await act(async () => {
+      await root.root.findByProps({ testID: 'save-correction' }).props.onPress();
+    });
+
+    expect(mockState.applyCorrection).toHaveBeenCalledWith({
+      id: '2pm-1',
+      correctedDigits: '089',
+    });
+    expect(root.root.findByProps({ testID: 'detail-sheet' }).props.children)
+      .toBe('NO_DETAIL');
+    expect(root.root.findByProps({ testID: 'correction-toast' }).props.children)
+      .toBe('Winning combination updated.');
+    expect(root.root.findAllByProps({ testID: 'save-correction' })).toHaveLength(0);
+    expect(textContent(findRowByTestId(root, 'row-2026-11-27'))).toContain('089');
+    const updatedGroup = root.root
+      .findByType(FlatList)
+      .props.data.find((group) => group.date === '2026-11-27');
+    expect(updatedGroup.sessions['2pm'].result).toEqual(['0', '8', '9']);
+    expect(updatedGroup.sessions['2pm'].isManuallyCorrected).toBe(true);
   });
 
   it('loads older pages only for the unfiltered history view', () => {

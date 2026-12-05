@@ -129,15 +129,6 @@ export const ResultsHistoryRow = memo(function ResultsHistoryRow({
                     record.result
                   )}`}
                 />
-                <View style={styles.cellFooter}>
-                  {record.isManuallyCorrected ? (
-                    <Text
-                      maxFontSizeMultiplier={1.2}
-                      style={[styles.editedLabel, { color: theme.primary }]}>
-                      Edited
-                    </Text>
-                  ) : null}
-                </View>
               </View>
             ) : (
               <Text
@@ -185,18 +176,6 @@ const styles = StyleSheet.create({
   combinationBlock: {
     alignItems: 'center',
     gap: Spacing.half,
-  },
-  cellFooter: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: Spacing.one,
-    minHeight: 16,
-  },
-  editedLabel: {
-    fontSize: Typography.size.caption,
-    lineHeight: Typography.lineHeight.caption,
-    fontWeight: Typography.weight.semibold,
   },
   headerText: {
     fontSize: Typography.size.caption,

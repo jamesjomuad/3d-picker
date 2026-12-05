@@ -485,12 +485,13 @@ async function runCollectionMatchEvaluation({ insertedRecords = [], updatedRecor
 export async function upsertRecords(records, options = {}) {
   const db = await getResultsDatabase();
   const matchInput = { insertedRecords: [], updatedRecords: [] };
-  const stats = await db.withExclusiveTransactionAsync(async (txn) =>
-    upsertRecordsInTransaction(txn, records, emptyUpsertStats(), {
+  let stats;
+  await db.withExclusiveTransactionAsync(async (txn) => {
+    stats = await upsertRecordsInTransaction(txn, records, emptyUpsertStats(), {
       ...options,
       ...matchInput,
-    })
-  );
+    });
+  });
   await runCollectionMatchEvaluation(matchInput);
   return stats;
 }
@@ -529,7 +530,8 @@ export async function applyResultCorrection({ id, correctedDigits } = {}) {
   }
 
   const db = await getResultsDatabase();
-  const outcome = await db.withExclusiveTransactionAsync(async (txn) => {
+  let outcome;
+  await db.withExclusiveTransactionAsync(async (txn) => {
     const row = await txn.getFirstAsync(
       'SELECT * FROM lotto_results WHERE id = ?',
       [id]
@@ -548,7 +550,7 @@ export async function applyResultCorrection({ id, correctedDigits } = {}) {
       [digitsText, digitsText, new Date().toISOString(), id]
     );
 
-    return {
+    outcome = {
       record: {
         ...record,
         result: correctedResult,
@@ -568,7 +570,8 @@ export async function applyResultCorrection({ id, correctedDigits } = {}) {
 /** Clears a manual correction and displays the latest API combination. */
 export async function restoreOriginalResult(id) {
   const db = await getResultsDatabase();
-  const outcome = await db.withExclusiveTransactionAsync(async (txn) => {
+  let outcome;
+  await db.withExclusiveTransactionAsync(async (txn) => {
     const row = await txn.getFirstAsync(
       'SELECT * FROM lotto_results WHERE id = ?',
       [id]
@@ -591,7 +594,7 @@ export async function restoreOriginalResult(id) {
       [originalText, new Date().toISOString(), id]
     );
 
-    return {
+    outcome = {
       record: {
         ...record,
         result: originalDigits,
@@ -612,15 +615,14 @@ export async function persistSyncResult({ records, metadata } = {}) {
   const matchInput = { insertedRecords: [], updatedRecords: [] };
   let stats;
   try {
-    stats = await db.withExclusiveTransactionAsync(async (txn) => {
-      const result = await upsertRecordsInTransaction(
+    await db.withExclusiveTransactionAsync(async (txn) => {
+      stats = await upsertRecordsInTransaction(
         txn,
         records,
         emptyUpsertStats(),
         matchInput
       );
       await writeMetadataInTransaction(txn, metadata);
-      return result;
     });
   } catch (error) {
     await saveSyncState({
