@@ -485,7 +485,7 @@ export async function updateCollectionEntry(id, candidate) {
     ]
   );
 
-  if (Number(result?.rowsAffected ?? 0) > 0) {
+  if (Number(result?.changes ?? 0) > 0) {
     return { status: 'updated', entry: await getCollectionEntryById(db, id) };
   }
 
@@ -509,7 +509,7 @@ export async function setCollectionFavorite(id, isFavorite) {
        WHERE id = ? AND deleted_at IS NULL`,
     [isFavorite ? 1 : 0, new Date().toISOString(), id]
   );
-  return Number(result?.rowsAffected ?? 0);
+  return Number(result?.changes ?? 0);
 }
 
 /** Move one active entry to Trash. Trashed rows keep every other field. */
@@ -522,7 +522,7 @@ export async function removeCollectionEntry(id, deletedAt = new Date().toISOStri
        WHERE id = ? AND deleted_at IS NULL`,
     [deletedAt, deletedAt, id]
   );
-  return Number(result?.rowsAffected ?? 0);
+  return Number(result?.changes ?? 0);
 }
 
 /** Move several active entries to Trash in one transaction. */
@@ -540,7 +540,7 @@ export async function removeCollectionEntries(ids, deletedAt = new Date().toISOS
            WHERE id = ? AND deleted_at IS NULL`,
         [deletedAt, deletedAt, id]
       );
-      removed += Number(result?.rowsAffected ?? 0);
+      removed += Number(result?.changes ?? 0);
     }
   });
   return removed;
@@ -556,7 +556,7 @@ export async function restoreCollectionEntry(id) {
        WHERE id = ? AND deleted_at IS NOT NULL`,
     [new Date().toISOString(), id]
   );
-  return Number(result?.rowsAffected ?? 0);
+  return Number(result?.changes ?? 0);
 }
 
 /** Restore several trashed entries in one transaction. */
@@ -575,7 +575,7 @@ export async function restoreCollectionEntries(ids) {
            WHERE id = ? AND deleted_at IS NOT NULL`,
         [now, id]
       );
-      restored += Number(result?.rowsAffected ?? 0);
+      restored += Number(result?.changes ?? 0);
     }
   });
   return restored;
@@ -589,7 +589,7 @@ export async function deleteCollectionEntryPermanently(id) {
     `DELETE FROM ${COLLECTION_TABLE_NAME} WHERE id = ? AND deleted_at IS NOT NULL`,
     [id]
   );
-  return Number(result?.rowsAffected ?? 0);
+  return Number(result?.changes ?? 0);
 }
 
 /** Permanently delete several trashed entries in one transaction. */
@@ -605,7 +605,7 @@ export async function deleteCollectionEntriesPermanently(ids) {
         `DELETE FROM ${COLLECTION_TABLE_NAME} WHERE id = ? AND deleted_at IS NOT NULL`,
         [id]
       );
-      deleted += Number(result?.rowsAffected ?? 0);
+      deleted += Number(result?.changes ?? 0);
     }
   });
   return deleted;
@@ -617,7 +617,7 @@ export async function emptyCollectionTrash() {
   const result = await db.runAsync(
     `DELETE FROM ${COLLECTION_TABLE_NAME} WHERE deleted_at IS NOT NULL`
   );
-  return Number(result?.rowsAffected ?? 0);
+  return Number(result?.changes ?? 0);
 }
 
 /**
@@ -634,7 +634,7 @@ export async function clearCollection(deletedAt = new Date().toISOString()) {
          WHERE deleted_at IS NULL`,
       [deletedAt, deletedAt]
     );
-    removed = Number(result?.rowsAffected ?? 0);
+    removed = Number(result?.changes ?? 0);
     await markLegacyImported(txn);
   });
   return removed;

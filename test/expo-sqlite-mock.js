@@ -376,7 +376,7 @@ function applyImplementations() {
         row[column] = params[index] ?? null;
       });
       state.rows.set(row.id, row);
-      return { rowsAffected: 1 };
+      return { changes: 1 };
     }
 
     if (/UPDATE lotto_results/i.test(sql)) {
@@ -387,7 +387,7 @@ function applyImplementations() {
           ? [null, ...params]
           : params;
         const existing = state.rows.get(id);
-        if (!existing) return { rowsAffected: 0 };
+        if (!existing) return { changes: 0 };
         state.rows.set(id, {
           ...existing,
           corrected_combination: isRestore ? null : corrected,
@@ -395,28 +395,28 @@ function applyImplementations() {
           numbers,
           updated_at: updatedAt,
         });
-        return { rowsAffected: 1 };
+        return { changes: 1 };
       }
 
       const id = params[params.length - 1];
       const existing = state.rows.get(id);
-      if (!existing) return { rowsAffected: 0 };
+      if (!existing) return { changes: 0 };
       const updates = {};
       RESULT_COLUMNS.filter((column) => column !== 'id').forEach((column, index) => {
         updates[column] = params[index] ?? null;
       });
       state.rows.set(id, { ...existing, ...updates });
-      return { rowsAffected: 1 };
+      return { changes: 1 };
     }
 
     if (/INSERT INTO results_sync_metadata/i.test(sql)) {
       state.metadata.set(params[0], params[1]);
-      return { rowsAffected: 1 };
+      return { changes: 1 };
     }
 
     if (/INSERT INTO collection_metadata/i.test(sql)) {
       state.collectionMetadata.set(params[0], params[1]);
-      return { rowsAffected: 1 };
+      return { changes: 1 };
     }
 
     if (/INSERT INTO collection_items/i.test(sql)) {
@@ -427,9 +427,9 @@ function applyImplementations() {
       const existing = [...state.collectionRows.values()].find(
         (item) => item.combination === row.combination
       );
-      if (existing && /DO NOTHING/i.test(sql)) return { rowsAffected: 0 };
+      if (existing && /DO NOTHING/i.test(sql)) return { changes: 0 };
       state.collectionRows.set(row.id, row);
-      return { rowsAffected: 1 };
+      return { changes: 1 };
     }
 
     if (/UPDATE collection_items/i.test(sql)) {
@@ -438,13 +438,13 @@ function applyImplementations() {
       if (isSoftDeleteOne) {
         const [deletedAt, updatedAt, id] = params;
         const existing = state.collectionRows.get(id);
-        if (!existing || existing.deleted_at) return { rowsAffected: 0 };
+        if (!existing || existing.deleted_at) return { changes: 0 };
         state.collectionRows.set(id, {
           ...existing,
           deleted_at: deletedAt,
           updated_at: updatedAt,
         });
-        return { rowsAffected: 1 };
+        return { changes: 1 };
       }
 
       const isSoftDeleteAll =
@@ -461,7 +461,7 @@ function applyImplementations() {
           });
           changed += 1;
         }
-        return { rowsAffected: changed };
+        return { changes: changed };
       }
 
       const isRestoreOne =
@@ -469,20 +469,20 @@ function applyImplementations() {
       if (isRestoreOne) {
         const [updatedAt, id] = params;
         const existing = state.collectionRows.get(id);
-        if (!existing || !existing.deleted_at) return { rowsAffected: 0 };
+        if (!existing || !existing.deleted_at) return { changes: 0 };
         state.collectionRows.set(id, {
           ...existing,
           deleted_at: null,
           updated_at: updatedAt,
         });
-        return { rowsAffected: 1 };
+        return { changes: 1 };
       }
 
       const isMatchUpdate = /SET matched_result_id = \?/i.test(sql);
       if (isMatchUpdate) {
         const [resultId, drawDate, gameCode, at, id] = params;
         const existing = state.collectionRows.get(id);
-        if (!existing) return { rowsAffected: 0 };
+        if (!existing) return { changes: 0 };
         state.collectionRows.set(id, {
           ...existing,
           matched_result_id: resultId ?? null,
@@ -490,18 +490,18 @@ function applyImplementations() {
           matched_game_code: gameCode ?? null,
           matched_at: at ?? null,
         });
-        return { rowsAffected: 1 };
+        return { changes: 1 };
       }
 
       const isEdit = /SET combination = \?, coordinates = \?, search_text = \?, updated_at = \?/i.test(sql);
       if (isEdit) {
         const id = params[4];
         const existing = state.collectionRows.get(id);
-        if (!existing) return { rowsAffected: 0 };
+        if (!existing) return { changes: 0 };
         const duplicate = [...state.collectionRows.values()].find(
           (item) => item.id !== id && item.combination === params[0]
         );
-        if (duplicate) return { rowsAffected: 0 };
+        if (duplicate) return { changes: 0 };
         state.collectionRows.set(id, {
           ...existing,
           combination: params[0],
@@ -509,25 +509,25 @@ function applyImplementations() {
           search_text: params[2],
           updated_at: params[3],
         });
-        return { rowsAffected: 1 };
+        return { changes: 1 };
       }
 
       const id = params[params.length - 1];
       const existing = state.collectionRows.get(id);
-      if (!existing || existing.deleted_at) return { rowsAffected: 0 };
+      if (!existing || existing.deleted_at) return { changes: 0 };
       state.collectionRows.set(id, {
         ...existing,
         is_favorite: params[0],
         updated_at: params[1],
       });
-      return { rowsAffected: 1 };
+      return { changes: 1 };
     }
 
     if (/DELETE FROM collection_items WHERE id = \? AND deleted_at IS NOT NULL/i.test(sql)) {
       const row = state.collectionRows.get(params[0]);
-      if (!row || row.deleted_at == null) return { rowsAffected: 0 };
+      if (!row || row.deleted_at == null) return { changes: 0 };
       state.collectionRows.delete(params[0]);
-      return { rowsAffected: 1 };
+      return { changes: 1 };
     }
 
     if (/DELETE FROM collection_items WHERE deleted_at IS NOT NULL\s*$/i.test(sql)) {
@@ -535,40 +535,40 @@ function applyImplementations() {
         .filter(([, row]) => row.deleted_at != null)
         .map(([id]) => id);
       for (const id of ids) state.collectionRows.delete(id);
-      return { rowsAffected: ids.length };
+      return { changes: ids.length };
     }
 
     if (/DELETE FROM lotto_results\s*$/i.test(sql)) {
       const count = state.rows.size;
       state.rows.clear();
-      return { rowsAffected: count };
+      return { changes: count };
     }
 
     if (/DELETE FROM results_sync_metadata\s*$/i.test(sql)) {
       const count = state.metadata.size;
       state.metadata.clear();
-      return { rowsAffected: count };
+      return { changes: count };
     }
 
     if (/DELETE FROM collection_metadata\s*$/i.test(sql)) {
       const count = state.collectionMetadata.size;
       state.collectionMetadata.clear();
-      return { rowsAffected: count };
+      return { changes: count };
     }
 
     if (/DELETE FROM collection_items\s*$/i.test(sql)) {
       const count = state.collectionRows.size;
       state.collectionRows.clear();
-      return { rowsAffected: count };
+      return { changes: count };
     }
 
     if (/DELETE FROM collection_items WHERE id = \?/i.test(sql)) {
-      if (!state.collectionRows.has(params[0])) return { rowsAffected: 0 };
+      if (!state.collectionRows.has(params[0])) return { changes: 0 };
       state.collectionRows.delete(params[0]);
-      return { rowsAffected: 1 };
+      return { changes: 1 };
     }
 
-    return { rowsAffected: 0 };
+    return { changes: 0 };
   });
 
   database.withTransactionAsync.mockImplementation(async (callback) => {
