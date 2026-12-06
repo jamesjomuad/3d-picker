@@ -222,8 +222,7 @@ export const CollectionRow = memo(function CollectionRow({
     () => selectionModeProgress.get() === 1,
     (active) => {
       runOnJS(syncAccessibility)(active);
-    },
-    [syncAccessibility]
+    }
   );
 
   const content = (
