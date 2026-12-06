@@ -275,7 +275,9 @@ export default function CollectionScreen() {
       try {
         const result = await add(candidate);
         if (result?.status === 'duplicate') {
-          setManualError(`${candidate.digits} is already saved. The existing pick was left unchanged.`);
+          const message = `${candidate.digits} is already saved. The existing pick was left unchanged.`;
+          setManualError(message);
+          Alert.alert('Combination already saved', message);
           return;
         }
         if (result?.status === 'error' || result?.status === 'invalid') {
