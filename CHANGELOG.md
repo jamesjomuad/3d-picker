@@ -3,6 +3,17 @@
 All notable changes to 3D Picker are documented in this file.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project adheres to [semantic versioning](https://semver.org/).
 
+## [2.5.0] - 2026-12-07
+
+### Added
+- Collection can import combinations from pasted text and preview duplicates before saving.
+- Results previews let users choose unique digit permutations before adding them to Collection.
+- Move active Collection picks to Today from selection mode or the pick preview.
+
+### Improved
+- Collection actions have a clearer hierarchy and contextual preview actions.
+- Board editing shows grid dimensions and visual editing guidance, with simpler JSON actions.
+
 ## [2.4.3] - 2026-12-06
 
 ### Improved

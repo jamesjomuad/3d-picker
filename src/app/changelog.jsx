@@ -2,6 +2,16 @@ import { InfoLink, InfoScreen } from '@/components/info/info-screen';
 
 const SECTIONS = [
   {
+    title: 'Version 2.5.0 — December 7, 2026',
+    items: [
+      'Import combinations into Collection from pasted text, with a preview of duplicates and existing picks',
+      'Choose unique digit permutations in a Results preview before adding them to Collection',
+      'Move active picks to Today from selection mode or the pick preview',
+      'Clearer Collection actions and contextual preview actions',
+      'Board editor shows grid size, visual editing hints and clearer JSON actions',
+    ],
+  },
+  {
     title: 'Version 2.4.3 — December 6, 2026',
     items: [
       'Collection search matches the same digits in any order, with a numeric keyboard',
