@@ -136,4 +136,34 @@ describe('BasketEntrySheet edit action', () => {
 
     act(() => tree.unmount());
   });
+
+  it('exposes favorite actions for active entries, not Trash', () => {
+    const onToggleFavorite = jest.fn();
+    const onRestore = jest.fn();
+    const onRequestPermanentDelete = jest.fn();
+    const entry = { id: 'entry-1', digits: '007', path: [], isFavorite: false };
+    const props = { visible: true, entry, onClose: jest.fn(), onToggleFavorite, onRestore, onRequestPermanentDelete };
+    let tree;
+    act(() => {
+      tree = create(<BasketEntrySheet {...props} />);
+    });
+    act(() => tree.root.findByProps({ accessibilityLabel: 'Favorite' }).props.onPress());
+    expect(onToggleFavorite).toHaveBeenCalledWith('entry-1', true);
+
+    act(() => tree.update(<BasketEntrySheet {...props} entry={{ ...entry, isFavorite: true }} />));
+    act(() => tree.root.findByProps({ accessibilityLabel: 'Unfavorite' }).props.onPress());
+    expect(onToggleFavorite).toHaveBeenLastCalledWith('entry-1', false);
+
+    act(() => tree.update(<BasketEntrySheet {...props} trashed />));
+    expect(tree.root.findAllByProps({ accessibilityLabel: 'Favorite' })).toHaveLength(0);
+    expect(tree.root.findAllByProps({ accessibilityLabel: 'Unfavorite' })).toHaveLength(0);
+    expect(tree.root.findByProps({ accessibilityLabel: 'Restore' })).toBeTruthy();
+    expect(tree.root.findByProps({ accessibilityLabel: 'Delete Permanently' })).toBeTruthy();
+    expect(tree.root.findAllByProps({ accessibilityLabel: 'Edit' })).toHaveLength(0);
+    act(() => tree.root.findByProps({ accessibilityLabel: 'Restore' }).props.onPress());
+    act(() => tree.root.findByProps({ accessibilityLabel: 'Delete Permanently' }).props.onPress());
+    expect(onRestore).toHaveBeenCalledWith('entry-1');
+    expect(onRequestPermanentDelete).toHaveBeenCalledWith('entry-1');
+    act(() => tree.unmount());
+  });
 });

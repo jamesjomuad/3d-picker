@@ -7,6 +7,7 @@ import {
   emptyCollectionTrash,
   getCollectionEntryByDigits,
   getCollectionSnapshot,
+  importCollectionCombinations,
   removeCollectionEntries,
   removeCollectionEntry,
   replaceCollectionEntries,
@@ -129,6 +130,7 @@ function snapshotState(snapshot, filter, query) {
 export const useBasketStore = create((set, get) => {
   let reloadPromise = null;
   let changedWhileLoading = false;
+  let importing = false;
 
   function noteDatabaseMutation() {
     if (!get().isLoaded || reloadPromise) changedWhileLoading = true;
@@ -344,6 +346,22 @@ export const useBasketStore = create((set, get) => {
         if (Array.isArray(saved)) applyEntryUpdates(saved);
       } catch (error) {
         console.error('Failed to add selection basket entries:', error);
+      }
+    },
+
+    /** Import only newly inserted combinations and update the loaded views. */
+    importCombinations: async (combinations) => {
+      if (importing) return { status: 'busy' };
+      importing = true;
+      try {
+        const saved = await importCollectionCombinations(combinations);
+        if (saved.length > 0) applyEntryUpdates(saved);
+        return { status: 'success', count: saved.length };
+      } catch (error) {
+        console.error('Failed to import selection basket entries:', error);
+        return { status: 'error', error };
+      } finally {
+        importing = false;
       }
     },
 

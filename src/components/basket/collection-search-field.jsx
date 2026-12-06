@@ -18,7 +18,7 @@ import { useTheme } from '@/hooks/use-theme';
  * @param {() => void} props.onClear
  * @param {Object} [props.style]
  */
-export function CollectionSearchField({ value, onChangeText, onClear, style }) {
+export function CollectionSearchField({ value, onChangeText, onClear, style, autoFocus = false }) {
   const theme = useTheme();
 
   return (
@@ -47,6 +47,7 @@ export function CollectionSearchField({ value, onChangeText, onClear, style }) {
           maxLength={80}
           autoCapitalize="none"
           autoCorrect={false}
+          autoFocus={autoFocus}
         />
         {value.length > 0 ? (
           <InputClearButton onPress={onClear} accessibilityLabel="Clear collection search" />

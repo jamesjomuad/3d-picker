@@ -42,6 +42,7 @@ import { AppIcon } from '@/components/ui/app-icon';
  * @param {() => void} props.onClose
  * @param {() => void} props.onPlot - called by the embedded board and Plot action
  * @param {(id: string) => void} [props.onEdit] - asks the screen to edit this pick
+ * @param {(id: string, isFavorite: boolean) => void} [props.onToggleFavorite]
  * @param {(id: string) => void} props.onRemove - asks the screen to confirm removal
  * @param {boolean} [props.trashed=false] - show Trash detail and actions
  * @param {(id: string) => void} [props.onRestore] - restore this Trash entry
@@ -55,6 +56,7 @@ export function BasketEntrySheet({
   onClose,
   onPlot,
   onEdit,
+  onToggleFavorite,
   onRemove,
   trashed = false,
   onRestore,
@@ -188,12 +190,20 @@ export function BasketEntrySheet({
                 </View>
                 <View style={styles.actionRow}>
                   <SheetAction
+                    label={entry.isFavorite ? 'Unfavorite' : 'Favorite'}
+                    icon={entry.isFavorite ? 'star' : 'star.slash'}
+                    onPress={() => onToggleFavorite?.(entry.id ?? entry.digits, !entry.isFavorite)}
+                    theme={theme}
+                  />
+                  <SheetAction
                     label="Remove from Collection"
                     icon="trash"
                     destructive
                     onPress={() => onRemove(entry.id ?? entry.digits)}
                     theme={theme}
                   />
+                </View>
+                <View style={styles.actionRow}>
                   <SheetAction label="Close" icon="xmark" onPress={onClose} theme={theme} />
                 </View>
               </>

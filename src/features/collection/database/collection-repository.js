@@ -233,8 +233,8 @@ async function setMetadata(db, key, value) {
   );
 }
 
-async function insertEntry(db, entry, now = new Date().toISOString()) {
-  await db.runAsync(
+async function insertEntry(db, entry, now = new Date().toISOString(), onlyNew = false) {
+  const result = await db.runAsync(
     `INSERT INTO ${COLLECTION_TABLE_NAME}
       (id, combination, coordinates, search_text, added_at, is_favorite, created_at, updated_at, source_json)
      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
@@ -252,6 +252,7 @@ async function insertEntry(db, entry, now = new Date().toISOString()) {
     ]
   );
 
+  if (onlyNew && result.changes === 0) return null;
   const row = await db.getFirstAsync(
     `SELECT ${SELECT_COLUMNS} FROM ${COLLECTION_TABLE_NAME} WHERE combination = ?`,
     [entry.digits]
@@ -443,6 +444,29 @@ export async function saveCollectionEntries(entries) {
   await db.withExclusiveTransactionAsync(async (txn) => {
     for (const entry of normalized) {
       saved.push(await insertEntry(txn, entry));
+    }
+  });
+  return saved;
+}
+
+/** Import three-digit strings without returning or changing existing rows. */
+export async function importCollectionCombinations(combinations) {
+  if (!Array.isArray(combinations) || combinations.some((digits) =>
+    typeof digits !== 'string' || !/^\d{3}$/.test(digits)
+  )) {
+    throw new Error('Import contains an invalid combination.');
+  }
+  const unique = [...new Set(combinations)];
+  if (unique.length === 0) return [];
+
+  const db = await readyDatabase();
+  const addedAt = new Date().toISOString();
+  const saved = [];
+  await db.withExclusiveTransactionAsync(async (txn) => {
+    for (const digits of unique) {
+      const entry = normalizeCollectionEntry({ digits, path: [], addedAt });
+      const inserted = await insertEntry(txn, entry, addedAt, true);
+      if (inserted) saved.push(inserted);
     }
   });
   return saved;

@@ -6,6 +6,7 @@ import { Alert, FlatList, Share, StyleSheet, View } from 'react-native';
 import { BasketEntrySheet } from '@/components/basket/basket-entry-sheet';
 import { CollectionEmptyState } from '@/components/basket/collection-empty-state';
 import { CollectionGroupCard } from '@/components/basket/collection-group-card';
+import { CollectionImportModal } from '@/components/basket/collection-import-modal';
 import { CollectionToolbar } from '@/components/basket/collection-toolbar';
 import {
   CombinationFormDialog,
@@ -139,6 +140,7 @@ export default function CollectionScreen() {
   const [showBulkRemoveDialog, setShowBulkRemoveDialog] = useState(false);
   const [showBulkDeleteDialog, setShowBulkDeleteDialog] = useState(false);
   const [showAddDialog, setShowAddDialog] = useState(false);
+  const [showImport, setShowImport] = useState(false);
   const [isSavingManual, setIsSavingManual] = useState(false);
   const [manualError, setManualError] = useState(null);
   const [editingId, setEditingId] = useState(null);
@@ -257,6 +259,16 @@ export default function CollectionScreen() {
     setManualError(null);
     setShowAddDialog(true);
   }, [closeOpenSwipes]);
+
+  const handleOpenImport = useCallback(() => {
+    closeOpenSwipes();
+    setShowImport(true);
+  }, [closeOpenSwipes]);
+
+  const handleImported = useCallback((count) => {
+    setShowImport(false);
+    showToast(`Imported ${count} ${count === 1 ? 'combination' : 'combinations'}`);
+  }, [showToast]);
 
   const handleCancelManual = useCallback(() => {
     if (submittingManualRef.current) return;
@@ -656,19 +668,8 @@ export default function CollectionScreen() {
   }, [closeOpenSwipes, emptyTrash, showMutationError, showToast, trashCount]);
 
   const selectionActions = useMemo(() => {
-    const actions = [
-      {
-        id: 'select-all',
-        label: allVisibleSelected ? 'Deselect All' : 'Select All',
-        icon: allVisibleSelected ? 'xmark' : 'checkmark',
-        onPress: handleSelectAll,
-        disabled: visibleIds.length === 0,
-      },
-    ];
-
     if (isTrash) {
       return [
-        ...actions,
         {
           id: 'restore-selected',
           label: 'Restore Selected',
@@ -688,7 +689,6 @@ export default function CollectionScreen() {
     }
 
     return [
-      ...actions,
       {
         id: 'copy-selected',
         label: copyStatus === 'error' ? 'Copy Failed' : 'Copy Selected',
@@ -713,17 +713,14 @@ export default function CollectionScreen() {
       },
     ];
   }, [
-    allVisibleSelected,
     copyStatus,
     handleCopySelected,
     handleOpenBulkDelete,
     handleOpenBulkRemove,
     handleRestoreSelected,
-    handleSelectAll,
     handleShareSelected,
     isTrash,
     selectedCount,
-    visibleIds.length,
   ]);
 
   // The sheet follows temporary selection state. The bulk-remove dialog
@@ -840,7 +837,7 @@ export default function CollectionScreen() {
     />
   );
 
-  const footer = isTrash ? (
+  const footer = !selectionMode && isTrash ? (
     trashCount > 0 ? (
       <View style={[styles.column, styles.actions, { width: contentWidth }]}>
         <Button
@@ -853,17 +850,7 @@ export default function CollectionScreen() {
         </Button>
       </View>
     ) : null
-  ) : totalCount > 0 && (
-    <View style={[styles.column, styles.actions, { width: contentWidth }]}>
-      <Button
-        size="sm"
-        variant="outline"
-        style={styles.touchTarget}
-        onPress={() => setShowClearDialog(true)} icon="trash">
-        Clear All
-      </Button>
-    </View>
-  );
+  ) : null;
 
   return (
     <View
@@ -881,10 +868,14 @@ export default function CollectionScreen() {
         trashCount={trashCount}
         visibleCount={visibleIds.length}
         isTrash={isTrash}
+        allVisibleSelected={allVisibleSelected}
         onCancelSelection={handleCancelSelection}
+        onSelectAll={handleSelectAll}
         onOpenManual={handleOpenManual}
+        onOpenImport={handleOpenImport}
         onStartSelection={handleStartSelection}
         onShare={handleShare}
+        onClearAll={() => setShowClearDialog(true)}
         onFilterChange={handleFilterChange}
         onQueryChange={handleQueryChange}
         onClearQuery={handleClearQuery}
@@ -921,6 +912,7 @@ export default function CollectionScreen() {
         onClose={() => setSelectedId(null)}
         onPlot={handlePlot}
         onEdit={handleRequestEdit}
+        onToggleFavorite={handleToggleFavorite}
         onRemove={handleRequestRemove}
         onRestore={handleRestore}
         onRequestPermanentDelete={handleRequestPermanentDelete}
@@ -1001,6 +993,13 @@ export default function CollectionScreen() {
         onClearError={handleClearManualError}
         onSubmit={handleSubmitManual}
       />
+
+      {showImport && (
+        <CollectionImportModal
+          onClose={() => setShowImport(false)}
+          onImported={handleImported}
+        />
+      )}
 
       <CombinationFormDialog
         visible={editingEntry !== null}

@@ -11,6 +11,7 @@ import {
   deleteCollectionEntriesPermanently,
   emptyCollectionTrash,
   getCollectionSnapshot,
+  importCollectionCombinations,
   removeCollectionEntries,
   removeCollectionEntry,
   replaceCollectionEntries,
@@ -36,6 +37,7 @@ jest.mock('@/features/collection/database/collection-repository', () => ({
   getCollectionEntryByDigits: jest.fn(async (digits) =>
     mockStored.find((entry) => entry.digits === digits) ?? null
   ),
+  importCollectionCombinations: jest.fn(async () => []),
   getCollectionSnapshot: jest.fn(async ({
     favoritesOnly = false,
     trashedOnly = false,
@@ -107,6 +109,40 @@ describe('basketStore', () => {
 
   afterEach(() => {
     jest.useRealTimers();
+  });
+
+  it('applies successful imports to loaded views and counts without reloading', async () => {
+    await useBasketStore.getState().load();
+    useBasketStore.getState().setFilter('favorites');
+    const entry = { id: 'new', digits: '007', path: [], isFavorite: false, addedAt: new Date().toISOString() };
+    importCollectionCombinations.mockResolvedValueOnce([entry]);
+
+    expect(await useBasketStore.getState().importCombinations(['007'])).toEqual({ status: 'success', count: 1 });
+    expect(useBasketStore.getState()).toMatchObject({
+      activeEntries: [entry], entries: [], totalCount: 1, favoriteCount: 0, trashCount: 0,
+    });
+    useBasketStore.getState().setFilter('all');
+    expect(useBasketStore.getState().entries).toEqual([entry]);
+    expect(getCollectionSnapshot).toHaveBeenCalledTimes(1);
+  });
+
+  it('reports failures and blocks a second import while the first is pending', async () => {
+    await useBasketStore.getState().load();
+    let rejectImport;
+    importCollectionCombinations.mockImplementationOnce(() => new Promise((resolve, reject) => {
+      rejectImport = reject;
+    }));
+    const errorSpy = jest.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      const first = useBasketStore.getState().importCombinations(['007']);
+      expect(await useBasketStore.getState().importCombinations(['007'])).toEqual({ status: 'busy' });
+      rejectImport(new Error('disk full'));
+      expect(await first).toMatchObject({ status: 'error', error: expect.objectContaining({ message: 'disk full' }) });
+      expect(useBasketStore.getState().totalCount).toBe(0);
+      expect(importCollectionCombinations).toHaveBeenCalledTimes(1);
+    } finally {
+      errorSpy.mockRestore();
+    }
   });
 
   it('loads the SQLite snapshot once and keeps counts', async () => {

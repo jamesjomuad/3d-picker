@@ -88,22 +88,19 @@ export function formatShareDate(date = new Date()) {
 }
 
 /**
- * The plain-text list sent through the share sheet: a fixed header, the local
- * share date, then one combination per line in the supplied Collection display
- * order.
+ * The plain-text list sent through the share sheet: a fixed header, then one
+ * combination per line in the supplied Collection display order.
  *
  * Combinations stay strings so leading zeros survive, and nothing else is
  * added — no numbering, counts, coordinates, timestamps, favorite status or
  * decorative text.
  *
  * @param {Array<{ digits: string }>} entries - basket entries in display order
- * @param {Date} [date] - share date, defaults to today
  * @returns {string}
  */
-export function buildBasketShareText(entries, date = new Date()) {
+export function buildBasketShareText(entries) {
   return [
     '3D Picker collections',
-    formatShareDate(date),
     ...entries.map((entry) => entry.digits),
   ].join('\n');
 }
@@ -115,11 +112,10 @@ export function buildBasketShareText(entries, date = new Date()) {
  * display order. The format is identical to `buildBasketShareText`.
  *
  * @param {Array<{ digits: string }>} entries
- * @param {Date} [date] - share date, defaults to today
  * @returns {string}
  */
-export function buildSelectedBasketShareText(entries, date = new Date()) {
-  return buildBasketShareText(entries, date);
+export function buildSelectedBasketShareText(entries) {
+  return buildBasketShareText(entries);
 }
 
 /**

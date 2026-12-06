@@ -13,6 +13,7 @@ import {
   emptyCollectionTrash,
   getAllCollectionEntries,
   getCollectionSnapshot,
+  importCollectionCombinations,
   removeCollectionEntries,
   removeCollectionEntry,
   restoreCollectionEntries,
@@ -161,6 +162,40 @@ describe('collection repository', () => {
 
     expect(result).toHaveLength(2);
     expect((await getCollectionSnapshot()).entries).toHaveLength(2);
+  });
+
+  it('imports only new digits, preserving active and trashed rows and their metadata', async () => {
+    await saveCollectionEntry({ id: 'existing', digits: '618', path, addedAt: '2026-01-01T00:00:00.000Z', isFavorite: true });
+    await saveCollectionEntry({ id: 'trash', digits: '012', path, addedAt: '2026-01-02T00:00:00.000Z' });
+    await removeCollectionEntry('trash');
+    __dbState.collectionRows.get('existing').matched_result_id = 'match';
+    const before = [...__dbState.collectionRows.values()].map((row) => ({ ...row }));
+
+    const imported = await importCollectionCombinations(['618', '012', '007', '000', '007']);
+
+    expect(imported.map((entry) => entry.digits)).toEqual(['007', '000']);
+    expect(imported).toEqual(expect.arrayContaining([
+      expect.objectContaining({ id: expect.stringMatching(/^basket-/), digits: '007', path: [], isFavorite: false }),
+    ]));
+    for (const row of before) expect(__dbState.collectionRows.get(row.id)).toEqual(row);
+    const snapshot = await getCollectionSnapshot({ includeTrashed: true });
+    expect(snapshot).toMatchObject({ totalCount: 3, favoriteCount: 1, trashCount: 1 });
+    expect(groupBasketEntries(imported)[0]).toMatchObject({ title: 'Today', count: 2 });
+    expect(await importCollectionCombinations(['007', '000'])).toEqual([]);
+  });
+
+  it('rolls back the entire import when an insert fails', async () => {
+    await getCollectionSnapshot();
+    const run = __database.runAsync.getMockImplementation();
+    __database.runAsync.mockImplementation(async (sql, params) => {
+      if (/INSERT INTO collection_items/i.test(sql) && params[1] === '012') {
+        throw new Error('disk full');
+      }
+      return run(sql, params);
+    });
+
+    await expect(importCollectionCombinations(['007', '012'])).rejects.toThrow('disk full');
+    expect((await getCollectionSnapshot()).entries).toEqual([]);
   });
 
   it('returns bulk-operation results when SQLite transaction callbacks return void', async () => {

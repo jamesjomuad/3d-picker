@@ -7,9 +7,17 @@ Local-first Android app for exploring a manually defined 2D digit grid called th
 ## What is in the app
 
 - **Picker** — Angle Board grid, digit/cell selection, combination input, and plot highlights.
-- **Collection** — saved combinations with search, filters, favorites, details, swipe actions, and editing.
+- **Collection** — saved combinations with search, filters, favorites, details, swipe actions, editing, and pasted-text import.
 - **Boards** — board library with create, rename, duplicate, delete, favorite, resize, and JSON editing.
 - **Settings** — theme, local backup/restore/merge, update check, app data controls, and in-app information pages.
+
+To import picks, open **Collection → More → Import**, paste text, and preview before
+confirming. Only standalone three-digit combinations are accepted; leading
+zeros are preserved. Separate period-delimited picks with spaces (for example,
+`123 . 456`): decimal-like sequences such as `123.456` are ignored. Existing
+picks, including those in Trash, are skipped without changing them.
+In Collection, **More** contains Add, Import, Share Collection, and Clear All
+when applicable. Shared lists contain a heading followed by one pick per line.
 
 ## Requirements
 

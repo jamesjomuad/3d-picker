@@ -64,34 +64,25 @@ describe('formatAddedTime', () => {
 });
 
 describe('buildBasketShareText', () => {
-  it('prefixes the header and share date, then one combination per line', () => {
+  it('prefixes the header, then one combination per line', () => {
     const text = buildBasketShareText(
       [
         { digits: '123', addedAt: new Date(2026, 10, 23, 20, 35).toISOString() },
         { digits: '456' },
         { digits: '789' },
-      ],
-      SHARE_DATE
+      ]
     );
 
-    expect(text).toBe(['3D Picker collections', 'Dec 5, 2026', '123', '456', '789'].join('\n'));
-  });
-
-  it('defaults the share date to today', () => {
-    const text = buildBasketShareText([{ digits: '123' }]);
-
-    expect(text.split('\n')[1]).toBe(formatShareDate(new Date()));
+    expect(text).toBe(['3D Picker collections', '123', '456', '789'].join('\n'));
   });
 
   it('keeps display order and leading zeros', () => {
     const text = buildBasketShareText(
-      [{ digits: '007' }, { digits: '070' }, { digits: '700' }],
-      SHARE_DATE
+      [{ digits: '007' }, { digits: '070' }, { digits: '700' }]
     );
 
     expect(text.split('\n')).toEqual([
       '3D Picker collections',
-      'Dec 5, 2026',
       '007',
       '070',
       '700',
@@ -113,20 +104,19 @@ describe('buildBasketShareText', () => {
           game: '3D',
           drawDate: '2026-11-24',
         },
-      ],
-      SHARE_DATE
+      ]
     );
 
-    expect(text).toBe(['3D Picker collections', 'Dec 5, 2026', '074'].join('\n'));
+    expect(text).toBe(['3D Picker collections', '074'].join('\n'));
     expect(text).not.toContain('Coordinates');
     expect(text).not.toContain('Added');
     expect(text).not.toContain('Total');
     expect(text).not.toContain('1.');
   });
 
-  it('returns the header and date for an empty list', () => {
-    expect(buildBasketShareText([], SHARE_DATE)).toBe(
-      ['3D Picker collections', 'Dec 5, 2026'].join('\n')
+  it('returns the header for an empty list', () => {
+    expect(buildBasketShareText([])).toBe(
+      '3D Picker collections'
     );
   });
 
@@ -134,7 +124,7 @@ describe('buildBasketShareText', () => {
     const entries = [{ digits: '007', favorite: false, addedAt: '2026-11-24T10:00:00.000Z' }];
     const snapshot = JSON.parse(JSON.stringify(entries));
 
-    buildBasketShareText(entries, SHARE_DATE);
+    buildBasketShareText(entries);
 
     expect(entries).toEqual(snapshot);
   });
@@ -177,11 +167,10 @@ describe('buildBasketCopyText', () => {
 describe('buildSelectedBasketShareText', () => {
   it('uses the same simplified format with only the supplied entries', () => {
     const text = buildSelectedBasketShareText(
-      [{ digits: '123' }, { digits: '074' }],
-      SHARE_DATE
+      [{ digits: '123' }, { digits: '074' }]
     );
 
-    expect(text).toBe(['3D Picker collections', 'Dec 5, 2026', '123', '074'].join('\n'));
+    expect(text).toBe(['3D Picker collections', '123', '074'].join('\n'));
   });
 
   it('keeps leading zeros and omits coordinates even when present', () => {
@@ -195,19 +184,18 @@ describe('buildSelectedBasketShareText', () => {
             { row: 2, column: 2 },
           ],
         },
-      ],
-      SHARE_DATE
+      ]
     );
 
-    expect(text).toBe(['3D Picker collections', 'Dec 5, 2026', '007'].join('\n'));
+    expect(text).toBe(['3D Picker collections', '007'].join('\n'));
     expect(text).not.toContain('Coordinates');
   });
 
   it('matches the Share Collection format exactly', () => {
     const entries = [{ digits: '123' }, { digits: '074' }];
 
-    expect(buildSelectedBasketShareText(entries, SHARE_DATE)).toBe(
-      buildBasketShareText(entries, SHARE_DATE)
+    expect(buildSelectedBasketShareText(entries)).toBe(
+      buildBasketShareText(entries)
     );
   });
 });
