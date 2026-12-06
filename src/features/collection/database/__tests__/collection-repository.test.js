@@ -198,6 +198,18 @@ describe('collection repository', () => {
     expect((await getCollectionSnapshot()).entries).toEqual([]);
   });
 
+  it('preserves Results source metadata for new permutations and skips existing entries', async () => {
+    await saveCollectionEntry({ id: 'existing', digits: '007', path, isFavorite: true });
+    const before = { ...__dbState.collectionRows.get('existing') };
+    const source = { type: 'results', drawDate: '2026-11-28', slot: '9PM' };
+    const saved = await importCollectionCombinations(['007', '070', '700'], { source });
+
+    expect(saved.map((entry) => entry.digits)).toEqual(['070', '700']);
+    expect(saved[0]).toMatchObject({ digits: '070', path: [], source, isFavorite: false });
+    expect(__dbState.collectionRows.get('existing')).toEqual(before);
+    expect((await getCollectionSnapshot()).entries.find((entry) => entry.digits === '070')).toMatchObject({ source });
+  });
+
   it('returns bulk-operation results when SQLite transaction callbacks return void', async () => {
     await getCollectionSnapshot();
     __database.withExclusiveTransactionAsync.mockImplementation(async (callback) => {

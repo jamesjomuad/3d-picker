@@ -10,9 +10,9 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { LotteryCombination } from '@/components/results/lottery-combination';
+import { ResultsPermutationDialog } from '@/components/results/results-permutation-dialog';
 import { ThemedText } from '@/components/themed-text';
 import { BorderRadius, Spacing, Typography } from '@/constants/theme';
-import { getCollectionEntryByDigits } from '@/features/collection/database/collection-repository';
 import { useTheme } from '@/hooks/use-theme';
 import { AppIcon } from '@/components/ui/app-icon';
 import { useBasketStore } from '@/store/basketStore';
@@ -72,68 +72,58 @@ export function ResultsDetailSheet({
 }) {
   const theme = useTheme();
   const insets = useSafeAreaInsets();
-  const addToCollection = useBasketStore((state) => state.add);
-  const [savedEntry, setSavedEntry] = useState(null);
+  const importCombinations = useBasketStore((state) => state.importCombinations);
+  const [selecting, setSelecting] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
   const [feedback, setFeedback] = useState(null);
+  const [saveError, setSaveError] = useState(null);
   const savingRef = useRef(false);
 
   const candidate = useMemo(() => buildResultsCollectionEntry(record), [record]);
   const digits = candidate?.digits ?? '';
 
   useEffect(() => {
-    if (!visible || !digits) {
-      setSavedEntry(null);
-      setFeedback(null);
-      return undefined;
-    }
-
-    let active = true;
+    setSelecting(false);
     setFeedback(null);
-    getCollectionEntryByDigits(digits)
-      .then((entry) => {
-        if (active) setSavedEntry(entry ?? null);
-      })
-      .catch(() => {
-        if (active) setSavedEntry(null);
-      });
-    return () => {
-      active = false;
-    };
+    setSaveError(null);
   }, [visible, digits]);
 
-  const handleAddToCollection = useCallback(async () => {
-    if (savingRef.current || !candidate || savedEntry) return;
+  const handleCancelSelection = useCallback(() => {
+    if (!savingRef.current) setSelecting(false);
+  }, []);
+
+  const handleAddToCollection = useCallback(async (selected) => {
+    if (savingRef.current || !candidate || selected.length === 0) return;
     savingRef.current = true;
     setIsSaving(true);
-    setFeedback(null);
+    setSaveError(null);
     try {
-      const result = await addToCollection(candidate);
-      if (result?.status === 'added' || result?.status === 'duplicate') {
-        setSavedEntry(result.entry ?? (await getCollectionEntryByDigits(candidate.digits)));
+      const result = await importCombinations(selected, { source: candidate.source });
+      if (result.status === 'success') {
+        const skipped = selected.length - result.count;
         setFeedback({
-          message: result.status === 'duplicate'
-            ? 'Already in Collection'
-            : 'Added to Collection',
-          isError: false,
+          message: result.count === 0
+            ? `No new combinations added. ${skipped} already in Collection.`
+            : `${result.count} added to Collection. ${skipped} already in Collection.`,
         });
+        setSelecting(false);
         return;
       }
-      setFeedback({
-        message: 'Could not add to Collection. Try again.',
-        isError: true,
-      });
+      setSaveError(result.status === 'busy'
+        ? 'Another Collection import is in progress. Try again.'
+        : `Could not add to Collection: ${result.error?.message ?? String(result.error)}`);
+    } catch (error) {
+      setSaveError(`Could not add to Collection: ${error?.message ?? String(error)}`);
     } finally {
       savingRef.current = false;
       setIsSaving(false);
     }
-  }, [addToCollection, candidate, savedEntry]);
+  }, [importCombinations, candidate]);
 
   if (!record) return null;
 
-  const isSaved = Boolean(savedEntry);
-  const isActionDisabled = isSaved || isSaving;
-  const actionLabel = isSaved ? 'In Collection' : isSaving ? 'Adding…' : 'Add to Collection';
+  const isActionDisabled = !candidate || isSaving;
+  const actionLabel = 'Add to Collection';
   const status = getRecordStatus(record);
   const isCombinationAvailable =
     getDrawDisplayState({ record }) === DRAW_DISPLAY_STATES.AVAILABLE;
@@ -148,7 +138,16 @@ export function ResultsDetailSheet({
       visible={visible}
       transparent
       animationType="slide"
-      onRequestClose={onClose}>
+      onRequestClose={selecting ? handleCancelSelection : onClose}>
+      {selecting && candidate ? (
+        <ResultsPermutationDialog
+          digits={digits}
+          submitting={isSaving}
+          error={saveError}
+          onCancel={handleCancelSelection}
+          onConfirm={handleAddToCollection}
+        />
+      ) : (
       <Pressable style={styles.backdrop} onPress={onClose} accessibilityLabel="Close details">
         <View
           style={[
@@ -239,7 +238,11 @@ export function ResultsDetailSheet({
               </Pressable>
             ) : null}
             <Pressable
-              onPress={handleAddToCollection}
+              onPress={() => {
+                setFeedback(null);
+                setSaveError(null);
+                setSelecting(true);
+              }}
               disabled={isActionDisabled}
               accessibilityRole="button"
               accessibilityLabel={actionLabel}
@@ -248,20 +251,20 @@ export function ResultsDetailSheet({
                 styles.collectionButton,
                 {
                   borderColor: theme.primary,
-                  backgroundColor: isSaved ? theme.background : theme.primary,
+                  backgroundColor: theme.primary,
                 },
                 pressed && !isActionDisabled && styles.pressed,
                 isActionDisabled && styles.disabled,
               ]}>
               <AppIcon
-                name={isSaved ? 'checkmark.circle' : 'collection'}
+                name="collection"
                 size="small"
-                tone={isSaved ? 'primary' : 'primaryText'}
+                tone="primaryText"
               />
               <Text
                 style={[
                   styles.collectionButtonText,
-                  { color: isSaved ? theme.primary : theme.primaryText },
+                  { color: theme.primaryText },
                 ]}>
                 {actionLabel}
               </Text>
@@ -271,7 +274,7 @@ export function ResultsDetailSheet({
                 accessibilityLiveRegion="polite"
                 style={[
                   styles.feedbackText,
-                  { color: feedback.isError ? theme.destructive : theme.textSecondary },
+                  { color: theme.textSecondary },
                 ]}>
                 {feedback.message}
               </Text>
@@ -293,6 +296,7 @@ export function ResultsDetailSheet({
           </Pressable>
         </View>
       </Pressable>
+      )}
     </Modal>
   );
 }

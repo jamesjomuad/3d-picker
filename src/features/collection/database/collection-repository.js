@@ -450,7 +450,7 @@ export async function saveCollectionEntries(entries) {
 }
 
 /** Import three-digit strings without returning or changing existing rows. */
-export async function importCollectionCombinations(combinations) {
+export async function importCollectionCombinations(combinations, { source } = {}) {
   if (!Array.isArray(combinations) || combinations.some((digits) =>
     typeof digits !== 'string' || !/^\d{3}$/.test(digits)
   )) {
@@ -464,7 +464,7 @@ export async function importCollectionCombinations(combinations) {
   const saved = [];
   await db.withExclusiveTransactionAsync(async (txn) => {
     for (const digits of unique) {
-      const entry = normalizeCollectionEntry({ digits, path: [], addedAt });
+      const entry = normalizeCollectionEntry({ digits, path: [], addedAt, source });
       const inserted = await insertEntry(txn, entry, addedAt, true);
       if (inserted) saved.push(inserted);
     }

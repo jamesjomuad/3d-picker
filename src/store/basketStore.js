@@ -350,11 +350,11 @@ export const useBasketStore = create((set, get) => {
     },
 
     /** Import only newly inserted combinations and update the loaded views. */
-    importCombinations: async (combinations) => {
+    importCombinations: async (combinations, options) => {
       if (importing) return { status: 'busy' };
       importing = true;
       try {
-        const saved = await importCollectionCombinations(combinations);
+        const saved = await importCollectionCombinations(combinations, options);
         if (saved.length > 0) applyEntryUpdates(saved);
         return { status: 'success', count: saved.length };
       } catch (error) {

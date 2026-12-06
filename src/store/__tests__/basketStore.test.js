@@ -145,6 +145,18 @@ describe('basketStore', () => {
     }
   });
 
+  it('passes Results source metadata to the batch importer and updates counts', async () => {
+    await useBasketStore.getState().load();
+    const source = { type: 'results', drawDate: '2026-11-28' };
+    const entry = { id: 'new', digits: '070', path: [], source, isFavorite: false };
+    importCollectionCombinations.mockResolvedValueOnce([entry]);
+
+    expect(await useBasketStore.getState().importCombinations(['007', '070'], { source }))
+      .toEqual({ status: 'success', count: 1 });
+    expect(importCollectionCombinations).toHaveBeenCalledWith(['007', '070'], { source });
+    expect(useBasketStore.getState()).toMatchObject({ activeEntries: [entry], totalCount: 1 });
+  });
+
   it('loads the SQLite snapshot once and keeps counts', async () => {
     mockStored = [
       {

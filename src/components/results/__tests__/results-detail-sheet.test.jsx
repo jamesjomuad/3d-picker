@@ -1,18 +1,13 @@
 import { act, create } from 'react-test-renderer';
-import { ScrollView, Text } from 'react-native';
+import { Modal, ScrollView, Text } from 'react-native';
 
 import { ResultsDetailSheet } from '@/components/results/results-detail-sheet';
 import { Spacing } from '@/constants/theme';
 
-const mockAdd = jest.fn();
-const mockGetCollectionEntryByDigits = jest.fn(async () => null);
+const mockImport = jest.fn();
 
 jest.mock('@/store/basketStore', () => ({
-  useBasketStore: (selector) => selector({ add: mockAdd }),
-}));
-
-jest.mock('@/features/collection/database/collection-repository', () => ({
-  getCollectionEntryByDigits: (...args) => mockGetCollectionEntryByDigits(...args),
+  useBasketStore: (selector) => selector({ importCombinations: mockImport }),
 }));
 
 jest.mock('@/hooks/use-theme', () => ({
@@ -107,10 +102,8 @@ function textContent(tree) {
 }
 
 beforeEach(() => {
-  mockAdd.mockReset();
-  mockGetCollectionEntryByDigits.mockReset();
-  mockGetCollectionEntryByDigits.mockResolvedValue(null);
-  mockAdd.mockResolvedValue({ status: 'added', entry: { id: 'saved-007', digits: '007' } });
+  mockImport.mockReset();
+  mockImport.mockResolvedValue({ status: 'success', count: 3 });
 });
 
 describe('ResultsDetailSheet add to Collection', () => {
@@ -129,17 +122,30 @@ describe('ResultsDetailSheet add to Collection', () => {
     expect(sheet.props.style[1].paddingBottom).toBe(24 + Spacing.two);
   });
 
-  it('adds the exact winning digits and Results source metadata', async () => {
+  it('selects all by default, supports toggles, and imports only selected digits', async () => {
     const tree = renderSheet();
-    const button = findAction(tree);
-
+    act(() => findAction(tree).props.onPress());
+    expect(textContent(tree)).toContain('3 selected');
+    expect(findAction(tree, '007').props.accessibilityState.checked).toBe(true);
+    act(() => findAction(tree, '070').props.onPress());
+    expect(textContent(tree)).toContain('2 selected');
+    expect(findAction(tree, '070').props.accessibilityState.checked).toBe(false);
+    act(() => findAction(tree, '070').props.onPress());
+    act(() => findAction(tree, 'Deselect All').props.onPress());
+    expect(textContent(tree)).toContain('0 selected');
+    expect(findAction(tree, 'Add Selected to Collection').props.accessibilityState.disabled).toBe(true);
     await act(async () => {
-      button.props.onPress();
+      findAction(tree, 'Add Selected to Collection').props.onPress();
+    });
+    expect(mockImport).not.toHaveBeenCalled();
+    act(() => findAction(tree, 'Select All').props.onPress());
+    act(() => findAction(tree, '070').props.onPress());
+    mockImport.mockResolvedValueOnce({ status: 'success', count: 1 });
+    await act(async () => {
+      findAction(tree, 'Add Selected to Collection').props.onPress();
     });
 
-    expect(mockAdd).toHaveBeenCalledWith({
-      digits: '007',
-      path: [],
+    expect(mockImport).toHaveBeenCalledWith(['007', '700'], {
       source: {
         type: 'results',
         drawDate: '2026-11-28',
@@ -149,78 +155,81 @@ describe('ResultsDetailSheet add to Collection', () => {
         gameName: '3D Lotto',
       },
     });
-    expect(findAction(tree, 'In Collection').props.accessibilityState.disabled).toBe(true);
-    expect(textContent(tree)).toContain('Added to Collection');
+    expect(textContent(tree)).toContain('1 added to Collection. 1 already in Collection.');
+    expect(findAction(tree)).toBeDefined();
   });
 
-  it('shows the already-saved state when the sheet opens for saved digits', async () => {
-    mockGetCollectionEntryByDigits.mockResolvedValue({ id: 'saved-007', digits: '007' });
-
-    let tree;
-    act(() => {
-      tree = create(<ResultsDetailSheet visible={false} record={record} onClose={jest.fn()} />);
-    });
-    await act(async () => {
-      tree.update(<ResultsDetailSheet visible record={record} onClose={jest.fn()} />);
-    });
-
-    expect(mockGetCollectionEntryByDigits).toHaveBeenCalledWith('007');
-    const button = findAction(tree, 'In Collection');
-    expect(button.props.accessibilityState.disabled).toBe(true);
-    await act(async () => {
-      button.props.onPress();
-    });
-    expect(mockAdd).not.toHaveBeenCalled();
-  });
-
-  it('reports an existing Collection entry without overwriting it', async () => {
-    const existing = { id: 'saved-007', digits: '007' };
-    mockAdd.mockResolvedValue({ status: 'duplicate', entry: existing });
-
+  it('cancels without saving and resets selection when reopened', () => {
     const tree = renderSheet();
-    await act(async () => {
-      findAction(tree).props.onPress();
-    });
+    act(() => findAction(tree).props.onPress());
+    act(() => findAction(tree, '007').props.onPress());
+    act(() => tree.root.findByType(Modal).props.onRequestClose());
+    expect(mockImport).not.toHaveBeenCalled();
+    act(() => findAction(tree).props.onPress());
+    expect(textContent(tree)).toContain('3 selected');
+    act(() => findAction(tree, 'Cancel').props.onPress());
+    expect(mockImport).not.toHaveBeenCalled();
+  });
 
-    expect(textContent(tree)).toContain('Already in Collection');
-    expect(findAction(tree, 'In Collection').props.accessibilityState.disabled).toBe(true);
+  it('reports when all selected combinations already exist', async () => {
+    mockImport.mockResolvedValue({ status: 'success', count: 0 });
+    const tree = renderSheet();
+    act(() => findAction(tree).props.onPress());
+    await act(async () => {
+      findAction(tree, 'Add Selected to Collection').props.onPress();
+    });
+    expect(textContent(tree)).toContain('No new combinations added. 3 already in Collection.');
   });
 
   it('allows retry after a SQLite failure', async () => {
-    mockAdd
+    mockImport
       .mockResolvedValueOnce({ status: 'error', error: new Error('sqlite unavailable') })
-      .mockResolvedValueOnce({ status: 'added', entry: { id: 'saved-007', digits: '007' } });
+      .mockResolvedValueOnce({ status: 'success', count: 3 });
 
     const tree = renderSheet();
+    act(() => findAction(tree).props.onPress());
     await act(async () => {
-      findAction(tree).props.onPress();
+      findAction(tree, 'Add Selected to Collection').props.onPress();
     });
-    expect(textContent(tree)).toContain('Could not add to Collection. Try again.');
-    expect(findAction(tree).props.accessibilityState.disabled).toBe(false);
+    expect(textContent(tree)).toContain('Could not add to Collection: sqlite unavailable');
+    expect(findAction(tree, 'Add Selected to Collection').props.accessibilityState.disabled).toBe(false);
 
     await act(async () => {
-      findAction(tree).props.onPress();
+      findAction(tree, 'Add Selected to Collection').props.onPress();
     });
-    expect(mockAdd).toHaveBeenCalledTimes(2);
-    expect(textContent(tree)).toContain('Added to Collection');
+    expect(mockImport).toHaveBeenCalledTimes(2);
+    expect(textContent(tree)).toContain('3 added to Collection.');
   });
 
   it('blocks rapid repeated taps while a save is pending', async () => {
     let resolveAdd;
-    mockAdd.mockImplementation(() => new Promise((resolve) => { resolveAdd = resolve; }));
+    mockImport.mockImplementation(() => new Promise((resolve) => { resolveAdd = resolve; }));
 
     const tree = renderSheet();
+    act(() => findAction(tree).props.onPress());
     act(() => {
-      const button = findAction(tree);
+      const button = findAction(tree, 'Add Selected to Collection');
       button.props.onPress();
       button.props.onPress();
     });
-    expect(mockAdd).toHaveBeenCalledTimes(1);
+    expect(mockImport).toHaveBeenCalledTimes(1);
 
     await act(async () => {
-      resolveAdd({ status: 'added', entry: { id: 'saved-007', digits: '007' } });
+      resolveAdd({ status: 'success', count: 3 });
     });
-    expect(mockAdd).toHaveBeenCalledTimes(1);
+    expect(mockImport).toHaveBeenCalledTimes(1);
+  });
+
+  it('generates and saves permutations from the corrected displayed result', async () => {
+    const tree = renderSheet(true, {
+      record: { ...record, result: ['7', '0', '7'], originalResult: ['1', '2', '3'], isManuallyCorrected: true },
+    });
+    act(() => findAction(tree).props.onPress());
+    expect(findAction(tree, '707')).toBeDefined();
+    expect(findAction(tree, '077')).toBeDefined();
+    expect(findAction(tree, '770')).toBeDefined();
+    await act(async () => findAction(tree, 'Add Selected to Collection').props.onPress());
+    expect(mockImport.mock.calls[0][0]).toEqual(['707', '770', '077']);
   });
 });
 
