@@ -35,7 +35,7 @@ describe('CollectionSearchField', () => {
     });
 
     const input = tree.root.findByType(TextInput);
-    expect(input.props.keyboardType).toBe('default');
+    expect(input.props.keyboardType).toBe('number-pad');
     expect(input.props.accessibilityHint).toContain('order does not matter');
 
     act(() => input.props.onChangeText('123'));

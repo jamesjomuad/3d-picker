@@ -43,7 +43,7 @@ export function CollectionSearchField({ value, onChangeText, onClear, style }) {
           accessibilityLabel="Search saved combinations"
           accessibilityHint="Enter the combination digits; order does not matter"
           returnKeyType="search"
-          keyboardType="default"
+          keyboardType="number-pad"
           maxLength={80}
           autoCapitalize="none"
           autoCorrect={false}
