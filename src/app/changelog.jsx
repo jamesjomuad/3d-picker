@@ -195,8 +195,8 @@ export default function ChangelogScreen() {
           <InfoLink href="https://github.com/jamesjomuad/3d-picker/releases/tag/v2.4.3">
             View v2.4.3 release notes
           </InfoLink>
-          <InfoLink href="https://expo.dev/artifacts/eas/HPySMEnNa8sOzLoI29mul0U05GTjb-yxGGjCt7J5IkQ.apk">
-            Download latest available APK (v2.4.0)
+          <InfoLink href="https://expo.dev/artifacts/eas/8YQGxIz6KmzJSpaC3CXkEr4CslHmiPVlS3wjUEeN9eg.apk">
+            Download latest available APK (v2.4.3)
           </InfoLink>
           <InfoLink href="https://github.com/jamesjomuad/3d-picker/releases">
             View all releases
