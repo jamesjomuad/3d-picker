@@ -44,3 +44,6 @@ example
 
 
 .qwen/
+
+# local AI skill installation
+.github/prompts/
