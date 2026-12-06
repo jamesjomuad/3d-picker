@@ -114,6 +114,7 @@ export default function CollectionScreen() {
   const setQuery = useBasketStore((state) => state.setQuery);
   const remove = useBasketStore((state) => state.remove);
   const removeMany = useBasketStore((state) => state.removeMany);
+  const moveToToday = useBasketStore((state) => state.moveToToday);
   const toggleFavorite = useBasketStore((state) => state.toggleFavorite);
   const clear = useBasketStore((state) => state.clear);
   const add = useBasketStore((state) => state.add);
@@ -139,6 +140,8 @@ export default function CollectionScreen() {
   const [selectedId, setSelectedId] = useState(null);
   const [showBulkRemoveDialog, setShowBulkRemoveDialog] = useState(false);
   const [showBulkDeleteDialog, setShowBulkDeleteDialog] = useState(false);
+  const [pendingMoveIds, setPendingMoveIds] = useState(null);
+  const [isMoving, setIsMoving] = useState(false);
   const [showAddDialog, setShowAddDialog] = useState(false);
   const [showImport, setShowImport] = useState(false);
   const [isSavingManual, setIsSavingManual] = useState(false);
@@ -152,6 +155,7 @@ export default function CollectionScreen() {
   const submittingEditRef = useRef(false);
   const sharingSelectedRef = useRef(false);
   const copyingSelectedRef = useRef(false);
+  const movingRef = useRef(false);
   const copyFeedbackTimerRef = useRef(null);
   const listRef = useRef(null);
   const activeFilterRef = useRef(filter);
@@ -406,6 +410,7 @@ export default function CollectionScreen() {
       setPendingPermanentDeleteId(null);
       setShowBulkRemoveDialog(false);
       setShowBulkDeleteDialog(false);
+      setPendingMoveIds(null);
       setFilter(nextFilter);
     },
     [closeOpenSwipes, setFilter]
@@ -598,6 +603,37 @@ export default function CollectionScreen() {
     requestDismissContextualSheet(() => setShowBulkRemoveDialog(true));
   }, [closeOpenSwipes, requestDismissContextualSheet, selectedCount]);
 
+  const handleOpenMoveToToday = useCallback(() => {
+    const ids = [...useCollectionSelectionStore.getState().selectedIds];
+    if (ids.length === 0 || isTrash) return;
+    closeOpenSwipes();
+    requestDismissContextualSheet(() => setPendingMoveIds(ids));
+  }, [closeOpenSwipes, isTrash, requestDismissContextualSheet]);
+
+  const handleCancelMoveToToday = useCallback(() => {
+    if (!movingRef.current) setPendingMoveIds(null);
+  }, []);
+
+  const handleConfirmMoveToToday = useCallback(async () => {
+    if (movingRef.current || !pendingMoveIds?.length) return;
+    movingRef.current = true;
+    setIsMoving(true);
+    try {
+      const result = await moveToToday(pendingMoveIds);
+      if (result.status === 'busy') return;
+      if (result.status === 'error') {
+        showMutationError(result.error?.message || 'The selected picks could not be moved. Please try again.');
+        return;
+      }
+      useCollectionSelectionStore.getState().cancelSelection();
+      setPendingMoveIds(null);
+      showToast(`Moved ${result.count} ${result.count === 1 ? 'pick' : 'picks'} to Today`);
+    } finally {
+      movingRef.current = false;
+      setIsMoving(false);
+    }
+  }, [moveToToday, pendingMoveIds, showMutationError, showToast]);
+
   const handleCancelBulkRemove = useCallback(() => {
     setShowBulkRemoveDialog(false);
   }, []);
@@ -704,6 +740,13 @@ export default function CollectionScreen() {
         disabled: selectedCount === 0,
       },
       {
+        id: 'move-to-today',
+        label: 'Move to Today',
+        icon: 'calendar.clock',
+        onPress: handleOpenMoveToToday,
+        disabled: selectedCount === 0,
+      },
+      {
         id: 'remove-selected',
         label: 'Remove Selected',
         icon: 'trash',
@@ -717,6 +760,7 @@ export default function CollectionScreen() {
     handleCopySelected,
     handleOpenBulkDelete,
     handleOpenBulkRemove,
+    handleOpenMoveToToday,
     handleRestoreSelected,
     handleShareSelected,
     isTrash,
@@ -726,7 +770,7 @@ export default function CollectionScreen() {
   // The sheet follows temporary selection state. The bulk-remove dialog
   // replaces it without losing selected IDs.
   useEffect(() => {
-    if (showBulkRemoveDialog || showBulkDeleteDialog) return;
+    if (showBulkRemoveDialog || showBulkDeleteDialog || pendingMoveIds) return;
     if (!selectionMode || selectedCount === 0) {
       hideContextualSheet();
       return;
@@ -746,6 +790,7 @@ export default function CollectionScreen() {
     selectionActions,
     selectionMode,
     selectedCount,
+    pendingMoveIds,
     showBulkDeleteDialog,
     showBulkRemoveDialog,
     showContextualSheet,
@@ -927,6 +972,17 @@ export default function CollectionScreen() {
         icon="trash"
         onCancel={handleCancelRemove}
         onConfirm={handleConfirmRemove}
+      />
+
+      <ConfirmDialog
+        visible={pendingMoveIds !== null}
+        title="Move to Today"
+        message={`Move ${pendingMoveIds?.length ?? 0} selected ${pendingMoveIds?.length === 1 ? 'pick' : 'picks'} to Today?`}
+        confirmLabel="Move to Today"
+        icon="calendar.clock"
+        confirmDisabled={isMoving}
+        onCancel={handleCancelMoveToToday}
+        onConfirm={handleConfirmMoveToToday}
       />
 
       <ConfirmDialog

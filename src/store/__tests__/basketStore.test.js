@@ -12,6 +12,7 @@ import {
   emptyCollectionTrash,
   getCollectionSnapshot,
   importCollectionCombinations,
+  moveCollectionEntriesToToday,
   removeCollectionEntries,
   removeCollectionEntry,
   replaceCollectionEntries,
@@ -22,6 +23,7 @@ import {
   updateCollectionEntry,
 } from '@/features/collection/database/collection-repository';
 import { useBasketStore } from '@/store/basketStore';
+import { groupBasketEntries } from '@/utils/basket-grouping';
 
 let mockStored = [];
 let mockCollectionUpdateListener;
@@ -38,6 +40,7 @@ jest.mock('@/features/collection/database/collection-repository', () => ({
     mockStored.find((entry) => entry.digits === digits) ?? null
   ),
   importCollectionCombinations: jest.fn(async () => []),
+  moveCollectionEntriesToToday: jest.fn(async () => []),
   getCollectionSnapshot: jest.fn(async ({
     favoritesOnly = false,
     trashedOnly = false,
@@ -124,6 +127,65 @@ describe('basketStore', () => {
     useBasketStore.getState().setFilter('all');
     expect(useBasketStore.getState().entries).toEqual([entry]);
     expect(getCollectionSnapshot).toHaveBeenCalledTimes(1);
+  });
+
+  it('moves selected entries into Today in sorted views without changing counts or filters', async () => {
+    const now = new Date(2026, 11, 7, 12);
+    jest.useFakeTimers().setSystemTime(now);
+    mockStored = [
+      { id: 'today', digits: '123', path: [], addedAt: new Date(2026, 11, 7, 8).toISOString(), isFavorite: true },
+      { id: 'one', digits: '007', path: [], addedAt: new Date(2026, 11, 5, 8).toISOString(), isFavorite: true, match: { resultId: 'r' } },
+      { id: 'two', digits: '456', path: [], addedAt: new Date(2026, 11, 3, 8).toISOString(), isFavorite: false },
+      { id: 'trash', digits: '789', path: [], addedAt: new Date(2026, 11, 1, 8).toISOString(), deletedAt: '2026-12-02T00:00:00.000Z' },
+    ];
+    await useBasketStore.getState().load();
+    moveCollectionEntriesToToday.mockResolvedValueOnce(['one', 'two']);
+    expect(await useBasketStore.getState().moveToToday(['one', 'two'])).toEqual({ status: 'success', count: 2 });
+    const state = useBasketStore.getState();
+    expect(state).toMatchObject({ totalCount: 3, favoriteCount: 2, trashCount: 1 });
+    expect(state.activeEntries.map((entry) => entry.id)).toEqual(['two', 'one', 'today']);
+    expect(state.activeEntries.slice(0, 2).map((entry) => entry.addedAt)).toEqual([now.toISOString(), now.toISOString()]);
+    expect(state.activeEntries[1]).toMatchObject({ digits: '007', isFavorite: true, match: { resultId: 'r' } });
+    expect(groupBasketEntries(state.entries, now)).toMatchObject([{ title: 'Today', count: 3 }]);
+    expect(state.trashedEntries[0]).toEqual(mockStored[3]);
+    expect(getCollectionSnapshot).toHaveBeenCalledTimes(1);
+    state.setFilter('favorites');
+    state.setQuery('007');
+    expect(useBasketStore.getState().entries.map((entry) => entry.id)).toEqual(['one']);
+  });
+
+  it('guards repeated moves and reports persistence failures without changing state', async () => {
+    await useBasketStore.getState().load();
+    let rejectMove;
+    moveCollectionEntriesToToday.mockImplementationOnce(() => new Promise((resolve, reject) => {
+      rejectMove = reject;
+    }));
+    const errorSpy = jest.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      const first = useBasketStore.getState().moveToToday(['one']);
+      expect(await useBasketStore.getState().moveToToday(['one'])).toEqual({ status: 'busy' });
+      rejectMove(new Error('disk full'));
+      expect(await first).toMatchObject({ status: 'error', error: { message: 'disk full' } });
+      expect(moveCollectionEntriesToToday).toHaveBeenCalledTimes(1);
+      expect(useBasketStore.getState().entries).toEqual([]);
+    } finally {
+      errorSpy.mockRestore();
+    }
+  });
+
+  it('reports the persisted count even if refresh after skipped IDs fails', async () => {
+    mockStored = [{ id: 'one', digits: '007', path: [], addedAt: '2026-01-01T00:00:00.000Z' }];
+    await useBasketStore.getState().load();
+    moveCollectionEntriesToToday.mockResolvedValueOnce(['one']);
+    getCollectionSnapshot.mockRejectedValueOnce(new Error('refresh failed'));
+    const errorSpy = jest.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      expect(await useBasketStore.getState().moveToToday(['one', 'missing'])).toEqual({ status: 'success', count: 1 });
+      expect(useBasketStore.getState().activeEntries[0].addedAt).not.toBe(mockStored[0].addedAt);
+      expect(useBasketStore.getState().loadError.message).toBe('refresh failed');
+    } finally {
+      errorSpy.mockRestore();
+    }
   });
 
   it('reports failures and blocks a second import while the first is pending', async () => {

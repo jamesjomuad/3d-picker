@@ -8,6 +8,7 @@ import {
   getCollectionEntryByDigits,
   getCollectionSnapshot,
   importCollectionCombinations,
+  moveCollectionEntriesToToday,
   removeCollectionEntries,
   removeCollectionEntry,
   replaceCollectionEntries,
@@ -64,6 +65,7 @@ function insertEntryByAddedAt(entries, entry) {
 
 function updateEntryList(current, updates, removedIds, includeEntry) {
   const next = [];
+  const reposition = [];
   const seen = new Set();
   let changed = false;
 
@@ -81,12 +83,15 @@ function updateEntryList(current, updates, removedIds, includeEntry) {
 
     seen.add(entry.id);
     if (includeEntry(replacement)) {
-      next.push(replacement);
+      if (replacement.addedAt !== entry.addedAt) reposition.push(replacement);
+      else next.push(replacement);
       changed ||= replacement !== entry;
     } else {
       changed = true;
     }
   }
+
+  for (const entry of reposition) insertEntryByAddedAt(next, entry);
 
   for (const entry of updates.values()) {
     if (seen.has(entry.id) || removedIds.has(entry.id) || !includeEntry(entry)) continue;
@@ -131,6 +136,7 @@ export const useBasketStore = create((set, get) => {
   let reloadPromise = null;
   let changedWhileLoading = false;
   let importing = false;
+  let movingToToday = false;
 
   function noteDatabaseMutation() {
     if (!get().isLoaded || reloadPromise) changedWhileLoading = true;
@@ -426,6 +432,41 @@ export const useBasketStore = create((set, get) => {
       } catch (error) {
         console.error('Failed to remove selection basket entries:', error);
         return null;
+      }
+    },
+
+    /** Move active entries to today's group without replacing their metadata. */
+    moveToToday: async (ids) => {
+      if (movingToToday) return { status: 'busy' };
+      movingToToday = true;
+      try {
+        const timestamp = new Date().toISOString();
+        let updatedIds;
+        try {
+          updatedIds = await moveCollectionEntriesToToday(ids, timestamp);
+        } catch (error) {
+          console.error('Failed to move selection basket entries to today:', error);
+          return { status: 'error', error };
+        }
+
+        try {
+          let needsReload = false;
+          if (updatedIds.length > 0) {
+            noteDatabaseMutation();
+            const updated = new Set(updatedIds);
+            const currentEntries = get().activeEntries.filter((entry) => updated.has(entry.id));
+            applyEntryUpdates(currentEntries.map((entry) => ({ ...entry, addedAt: timestamp })));
+            needsReload = currentEntries.length !== updatedIds.length;
+          }
+          if (get().isLoaded && (needsReload || updatedIds.length !== new Set(ids).size)) {
+            await reload();
+          }
+        } catch (error) {
+          console.error('Failed to refresh selection basket after moving entries:', error);
+        }
+        return { status: 'success', count: updatedIds.length };
+      } finally {
+        movingToToday = false;
       }
     },
 

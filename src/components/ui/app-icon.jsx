@@ -36,6 +36,7 @@ export const SYMBOL_NAMES = {
   'doc.on.doc': { ios: 'doc.on.doc', android: 'content_copy', web: 'content_copy' },
   'doc.text': { ios: 'doc.text', android: 'description', web: 'description' },
   calendar: { ios: 'calendar', android: 'calendar_month', web: 'calendar_month' },
+  'calendar.clock': { ios: 'calendar.badge.clock', android: 'calendar_clock', web: 'calendar_clock' },
   'text.cursor': { ios: 'text.cursor', android: 'text_fields', web: 'text_fields' },
   curlybraces: { ios: 'curlybraces', android: 'data_object', web: 'data_object' },
   'square.grid.2x2': { ios: 'square.grid.2x2', android: 'grid_view', web: 'grid_view' },

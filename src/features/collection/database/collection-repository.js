@@ -570,6 +570,29 @@ export async function removeCollectionEntries(ids, deletedAt = new Date().toISOS
   return removed;
 }
 
+/** Update the saved date of selected active entries in one transaction. */
+export async function moveCollectionEntriesToToday(ids, timestamp = new Date().toISOString()) {
+  const cleanIds = [...new Set(
+    Array.isArray(ids) ? ids.filter((id) => typeof id === 'string' && id) : []
+  )];
+  if (cleanIds.length === 0) return [];
+
+  const db = await readyDatabase();
+  const updatedIds = [];
+  await db.withExclusiveTransactionAsync(async (txn) => {
+    for (const id of cleanIds) {
+      const result = await txn.runAsync(
+        `UPDATE ${COLLECTION_TABLE_NAME}
+           SET added_at = ?, updated_at = ?
+           WHERE id = ? AND deleted_at IS NULL`,
+        [timestamp, timestamp, id]
+      );
+      if (Number(result?.changes ?? 0) > 0) updatedIds.push(id);
+    }
+  });
+  return updatedIds;
+}
+
 /** Restore one trashed entry to active. Identity and metadata stay untouched. */
 export async function restoreCollectionEntry(id) {
   if (typeof id !== 'string' || id.length === 0) return 0;

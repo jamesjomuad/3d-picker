@@ -1,0 +1,121 @@
+import { act } from 'react';
+import TestRenderer from 'react-test-renderer';
+import { Alert } from 'react-native';
+
+import CollectionScreen from '@/app/(tabs)/collection';
+import { ConfirmDialog } from '@/components/ui/confirm-dialog';
+import { Toast } from '@/components/ui/toast';
+import { useBasketStore } from '@/store/basketStore';
+import { useCollectionSelectionStore } from '@/store/collectionSelectionStore';
+import { useContextualSheetStore } from '@/store/contextualSheetStore';
+
+jest.mock('expo-router', () => ({ router: { navigate: jest.fn() } }));
+jest.mock('@/components/basket/basket-entry-sheet', () => ({ BasketEntrySheet: () => null }));
+jest.mock('@/components/basket/collection-empty-state', () => ({ CollectionEmptyState: () => null }));
+jest.mock('@/components/basket/collection-group-card', () => ({ CollectionGroupCard: () => null }));
+jest.mock('@/components/basket/collection-import-modal', () => ({ CollectionImportModal: () => null }));
+jest.mock('@/components/basket/collection-toolbar', () => ({ CollectionToolbar: () => null }));
+jest.mock('@/components/basket/manual-combination-dialog', () => ({
+  CombinationFormDialog: () => null,
+  ManualCombinationDialog: () => null,
+}));
+jest.mock('@/components/ui/button', () => ({ Button: () => null }));
+jest.mock('@/components/ui/confirm-dialog', () => ({ ConfirmDialog: () => null }));
+jest.mock('@/components/ui/toast', () => ({ Toast: () => null }));
+jest.mock('@/components/ui/swipe-action-row', () => ({ closeAllSwipeActions: jest.fn() }));
+jest.mock('@/hooks/use-theme', () => ({ useTheme: () => ({ background: '#fff' }) }));
+jest.mock('@/hooks/use-color-scheme', () => ({ useColorScheme: () => 'light' }));
+jest.mock('@/hooks/use-screen-insets', () => ({
+  useScreenInsets: () => ({ contentPadding: {}, contentWidth: 320 }),
+}));
+jest.mock('@/store/libraryStore', () => ({
+  useLibraryStore: (selector) => selector({ boards: [], activeBoardId: null, loadLibrary: () => {} }),
+}));
+
+global.IS_REACT_ACT_ENVIRONMENT = true;
+
+const active = [
+  { id: 'one', digits: '007', path: [], addedAt: '2026-01-01T00:00:00.000Z' },
+  { id: 'two', digits: '123', path: [], addedAt: '2026-01-02T00:00:00.000Z' },
+];
+let tree;
+let move;
+
+function dialog() {
+  return tree.root.findAllByType(ConfirmDialog).find((node) => node.props.title === 'Move to Today');
+}
+
+function openMove() {
+  const action = useContextualSheetStore.getState().actions.find((item) => item.id === 'move-to-today');
+  expect(action.label).toBe('Move to Today');
+  act(() => action.onPress());
+}
+
+beforeEach(() => {
+  move = jest.fn();
+  useBasketStore.setState({
+    entries: active, activeEntries: active, favoriteEntries: [], trashedEntries: [],
+    filter: 'all', query: '', isLoaded: true, isLoading: false, loadError: null,
+    totalCount: 2, favoriteCount: 0, trashCount: 0, moveToToday: move,
+  });
+  useCollectionSelectionStore.setState({ selectionMode: true, selectedIds: new Set(['one', 'two']) });
+  useContextualSheetStore.getState().hideContextualSheet();
+  act(() => { tree = TestRenderer.create(<CollectionScreen />); });
+});
+
+afterEach(() => {
+  act(() => tree.unmount());
+  useCollectionSelectionStore.getState().cancelSelection();
+  useContextualSheetStore.getState().hideContextualSheet();
+});
+
+it('cancels without changes and hides the action in Trash', () => {
+  openMove();
+  expect(dialog().props).toMatchObject({ visible: true, message: 'Move 2 selected picks to Today?' });
+  act(() => dialog().props.onCancel());
+  expect(move).not.toHaveBeenCalled();
+  expect(useCollectionSelectionStore.getState().selectedIds.size).toBe(2);
+
+  act(() => {
+    useBasketStore.setState({ filter: 'trash', entries: active, trashedEntries: active });
+  });
+  expect(useContextualSheetStore.getState().actions.find((item) => item.id === 'move-to-today')).toBeUndefined();
+});
+
+it('confirms once, clears selection, and reports the actual moved count', async () => {
+  let resolveMove;
+  move.mockImplementation(() => new Promise((resolve) => { resolveMove = resolve; }));
+  openMove();
+  let first;
+  act(() => {
+    first = dialog().props.onConfirm();
+    dialog().props.onConfirm();
+  });
+  expect(move).toHaveBeenCalledTimes(1);
+  expect(move).toHaveBeenCalledWith(['one', 'two']);
+  expect(dialog().props.confirmDisabled).toBe(true);
+  await act(async () => {
+    resolveMove({ status: 'success', count: 1 });
+    await first;
+  });
+  expect(useCollectionSelectionStore.getState().selectionMode).toBe(false);
+  expect(dialog().props.visible).toBe(false);
+  expect(tree.root.findByType(Toast).props.message).toBe('Moved 1 pick to Today');
+});
+
+it('keeps selection and shows an error when persistence fails', async () => {
+  const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+  try {
+    act(() => useCollectionSelectionStore.getState().removeSelected(['two']));
+    openMove();
+    expect(dialog().props.message).toBe('Move 1 selected pick to Today?');
+    move.mockResolvedValueOnce({ status: 'error', error: new Error('disk full') });
+    await act(async () => { await dialog().props.onConfirm(); });
+    expect(alert).toHaveBeenCalledWith('Collection update failed', 'disk full');
+    expect(useCollectionSelectionStore.getState().selectedIds.has('one')).toBe(true);
+    expect(dialog().props.visible).toBe(true);
+    expect(tree.root.findAllByType(Toast)).toHaveLength(0);
+  } finally {
+    alert.mockRestore();
+  }
+});

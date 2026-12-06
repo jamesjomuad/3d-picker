@@ -14,6 +14,7 @@ import {
   getAllCollectionEntries,
   getCollectionSnapshot,
   importCollectionCombinations,
+  moveCollectionEntriesToToday,
   removeCollectionEntries,
   removeCollectionEntry,
   restoreCollectionEntries,
@@ -142,6 +143,50 @@ describe('collection repository', () => {
       isFavorite: false,
     });
     expect(entries[0].id).not.toBe('005');
+  });
+
+  it('moves selected active rows with one timestamp, preserving metadata across reopen', async () => {
+    await saveCollectionEntry({ id: 'one', digits: '007', path, addedAt: '2026-01-01T00:00:00.000Z', isFavorite: true });
+    await saveCollectionEntry({ id: 'two', digits: '123', path, addedAt: '2026-01-02T00:00:00.000Z' });
+    await saveCollectionEntry({ id: 'untouched', digits: '456', path, addedAt: '2026-01-03T00:00:00.000Z' });
+    await saveCollectionEntry({ id: 'trash', digits: '789', path, addedAt: '2026-01-04T00:00:00.000Z' });
+    await removeCollectionEntry('trash');
+    __dbState.collectionRows.get('one').matched_result_id = 'result';
+    const before = new Map([...__dbState.collectionRows].map(([id, row]) => [id, { ...row }]));
+    const timestamp = '2026-12-07T04:05:06.000Z';
+    __database.withExclusiveTransactionAsync.mockClear();
+
+    expect(await moveCollectionEntriesToToday(['one', 'two', 'one', 'trash', 'missing'], timestamp))
+      .toEqual(['one', 'two']);
+    expect(__database.withExclusiveTransactionAsync).toHaveBeenCalledTimes(1);
+    for (const id of ['one', 'two']) {
+      expect(__dbState.collectionRows.get(id)).toEqual({
+        ...before.get(id), added_at: timestamp, updated_at: timestamp,
+      });
+    }
+    expect(__dbState.collectionRows.get('untouched')).toEqual(before.get('untouched'));
+    expect(__dbState.collectionRows.get('trash')).toEqual(before.get('trash'));
+
+    resetResultsDatabaseForTests();
+    resetCollectionMigrationForTests();
+    const snapshot = await getCollectionSnapshot({ includeTrashed: true });
+    expect(snapshot.entries.find((entry) => entry.id === 'one')).toMatchObject({
+      digits: '007', path, addedAt: timestamp, isFavorite: true, match: { resultId: 'result' },
+    });
+    expect(snapshot.entries.find((entry) => entry.id === 'two').addedAt).toBe(timestamp);
+  });
+
+  it('rolls back a move when any selected update fails', async () => {
+    await saveCollectionEntry({ id: 'one', digits: '007', path });
+    await saveCollectionEntry({ id: 'two', digits: '123', path });
+    const before = new Map([...__dbState.collectionRows].map(([id, row]) => [id, { ...row }]));
+    const run = __database.runAsync.getMockImplementation();
+    __database.runAsync.mockImplementation(async (sql, params) => {
+      if (/SET added_at = \?/i.test(sql) && params[2] === 'two') throw new Error('disk full');
+      return run(sql, params);
+    });
+    await expect(moveCollectionEntriesToToday(['one', 'two'])).rejects.toThrow('disk full');
+    expect(__dbState.collectionRows).toEqual(before);
   });
 
   it('rejects duplicate digits without changing the original timestamp', async () => {

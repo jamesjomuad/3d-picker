@@ -433,6 +433,16 @@ function applyImplementations() {
     }
 
     if (/UPDATE collection_items/i.test(sql)) {
+      const isMoveToToday =
+        /SET added_at = \?, updated_at = \?\s+WHERE id = \? AND deleted_at IS NULL/i.test(sql);
+      if (isMoveToToday) {
+        const [addedAt, updatedAt, id] = params;
+        const existing = state.collectionRows.get(id);
+        if (!existing || existing.deleted_at) return { changes: 0 };
+        state.collectionRows.set(id, { ...existing, added_at: addedAt, updated_at: updatedAt });
+        return { changes: 1 };
+      }
+
       const isSoftDeleteOne =
         /SET deleted_at = \?, updated_at = \?\s+WHERE id = \? AND deleted_at IS NULL/i.test(sql);
       if (isSoftDeleteOne) {
