@@ -52,6 +52,30 @@ export const ResultsHistoryHeader = memo(function ResultsHistoryHeader({ width }
 });
 
 /** One date row with three session cells. Unavailable sessions show their state. */
+function isRecordMuted(group, matchingRecordIds, isSearching) {
+  return DRAW_SESSIONS.map(({ key }) => {
+    const record = group.sessions[key];
+    return isSearching && record ? !matchingRecordIds?.has(record.id) : false;
+  });
+}
+
+// Rows only re-render for their own group, layout, or match state.
+function areRowPropsEqual(prev, next) {
+  if (
+    prev.group !== next.group
+    || prev.width !== next.width
+    || prev.onSelectRecord !== next.onSelectRecord
+    || prev.hideDerivedStatus !== next.hideDerivedStatus
+    || prev.isSearching !== next.isSearching
+  ) {
+    return false;
+  }
+  if (!next.isSearching) return true;
+  const a = isRecordMuted(prev.group, prev.matchingRecordIds, true);
+  const b = isRecordMuted(next.group, next.matchingRecordIds, true);
+  return a.every((value, index) => value === b[index]);
+}
+
 export const ResultsHistoryRow = memo(function ResultsHistoryRow({
   group,
   width,
@@ -141,7 +165,7 @@ export const ResultsHistoryRow = memo(function ResultsHistoryRow({
       })}
     </View>
   );
-});
+}, areRowPropsEqual);
 
 const ROW_MIN_HEIGHT = 32;
 const DATE_COLUMN_FLEX = 1.35;

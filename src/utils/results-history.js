@@ -324,6 +324,40 @@ function emptySessions() {
  * Group records into one row per date, newest date first.
  * The first record seen for a session wins; later duplicates never replace it.
  */
+function sameDisplayedRecord(a, b) {
+  if (a === b) return true;
+  if (!a || !b) return false;
+  return a.id === b.id
+    && a.isManuallyCorrected === b.isManuallyCorrected
+    && a.result?.join('') === b.result?.join('');
+}
+
+/**
+ * Returns `next` groups, substituting the previous group object whenever its
+ * displayed records are unchanged, so memoized rows skip re-rendering.
+ */
+export function reuseUnchangedGroups(next, previous) {
+  if (!previous?.length) return next;
+  const previousByDate = new Map(previous.map((group) => [group.date, group]));
+
+  return next.map((group) => {
+    const old = previousByDate.get(group.date);
+    if (!old) return group;
+    const same = Object.keys(group.sessions).every((key) =>
+      sameDisplayedRecord(group.sessions[key], old.sessions[key])
+    );
+    return same ? old : group;
+  });
+}
+
+let lastGroups = [];
+
+/** Groups records, keeping unchanged group objects from the previous call. */
+export function groupRecordsStable(records) {
+  lastGroups = reuseUnchangedGroups(groupRecordsByDrawDate(records), lastGroups);
+  return lastGroups;
+}
+
 export function groupRecordsByDrawDate(records) {
   const byDate = new Map();
 

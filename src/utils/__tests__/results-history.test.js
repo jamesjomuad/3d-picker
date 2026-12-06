@@ -12,6 +12,7 @@ import {
   getMonthOptions,
   getYesterdayInManila,
   groupRecordsByDrawDate,
+  reuseUnchangedGroups,
 } from '@/utils/results-history';
 
 function record(overrides = {}) {
@@ -61,6 +62,29 @@ describe('results history helpers', () => {
     expect(getYesterdayInManila(Date.parse('2026-11-28T16:30:00.000Z'))).toBe('2026-11-28');
     expect(getYesterdayInManila(new Date('2026-11-28T15:30:00.000Z'))).toBe('2026-11-27');
     expect(getYesterdayInManila('not-a-date')).toBeNull();
+  });
+
+  it('reuses group objects whose displayed records are unchanged', () => {
+    const first = groupRecordsByDrawDate([
+      record({ id: 'a' }),
+      record({ id: 'b', drawDate: '2026-11-26' }),
+    ]);
+    const next = reuseUnchangedGroups(
+      groupRecordsByDrawDate([
+        record({ id: 'a' }),
+        record({ id: 'b', drawDate: '2026-11-26', result: ['1', '1', '1'] }),
+        record({ id: 'c', drawDate: '2026-11-28' }),
+      ]),
+      first
+    );
+
+    expect(next.map((group) => group.date)).toEqual([
+      '2026-11-28',
+      '2026-11-27',
+      '2026-11-26',
+    ]);
+    expect(next[1]).toBe(first[0]);
+    expect(next[2]).not.toBe(first[1]);
   });
 
   it('groups dates newest first and preserves leading zeros', () => {

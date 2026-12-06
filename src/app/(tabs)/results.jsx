@@ -44,7 +44,7 @@ import {
   formatDateFilterLabel,
   formatMonthLabel,
   getDateWindow,
-  groupRecordsByDrawDate,
+  groupRecordsStable,
 } from '@/utils/results-history';
 
 const FILTER_ALL = 'all';
@@ -166,8 +166,9 @@ export default function ResultsScreen() {
 
   // Search keeps every draw in a matching date row so nonmatches can render
   // grey. Date rows with no matching draw are hidden.
+  const groupedRows = useMemo(() => groupRecordsStable(records), [records]);
   const visibleRows = useMemo(() => {
-    const rows = groupRecordsByDrawDate(records);
+    const rows = groupedRows;
     if (!isSearching) return rows;
 
     return rows.filter((group) => DRAW_SESSIONS.some(
@@ -176,7 +177,7 @@ export default function ResultsScreen() {
         return record && matchingRecordIds.has(record.id);
       }
     ));
-  }, [records, isSearching, matchingRecordIds]);
+  }, [groupedRows, isSearching, matchingRecordIds]);
   const hasLocalMore = records.length < totalCount;
 
   const handleRefresh = useCallback(() => {
@@ -618,7 +619,6 @@ export default function ResultsScreen() {
       <FlatList
         ref={listRef}
         data={visibleRows}
-        extraData={records}
         renderItem={renderItem}
         keyExtractor={keyExtractor}
         ListHeaderComponent={header}
