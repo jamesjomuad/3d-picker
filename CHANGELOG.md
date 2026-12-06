@@ -3,6 +3,17 @@
 All notable changes to 3D Picker are documented in this file.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project adheres to [semantic versioning](https://semver.org/).
 
+## [2.4.3] - 2026-12-06
+
+### Improved
+- Collection search matches combinations with exactly the same digits in any order, using the numeric keyboard.
+- Results table rows are more compact and the lottery balls are slightly larger.
+- Results scrolling and updates re-render fewer rows.
+- Bottom tab labels and Collection filter chips are denser.
+
+### Fixed
+- Adding a duplicate combination to the Collection now shows an alert.
+
 ## [2.4.2] - 2026-12-05
 
 ### Improved
@@ -188,6 +199,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - **Board library** — editable grids, board creation, persistence on-device, boards screen.
 - Reusable UI primitives (button, input, text, confirm dialog) with light/dark theming.
 
+[2.4.3]: https://github.com/jamesjomuad/3d-picker/releases/tag/v2.4.3
 [2.4.2]: https://github.com/jamesjomuad/3d-picker/releases/tag/v2.4.2
 [2.4.1]: https://github.com/jamesjomuad/3d-picker/releases/tag/v2.4.1
 [2.4.0]: https://github.com/jamesjomuad/3d-picker/releases/tag/v2.4.0

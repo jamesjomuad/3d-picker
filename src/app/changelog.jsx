@@ -2,6 +2,16 @@ import { InfoLink, InfoScreen } from '@/components/info/info-screen';
 
 const SECTIONS = [
   {
+    title: 'Version 2.4.3 — December 6, 2026',
+    items: [
+      'Collection search matches the same digits in any order, with a numeric keyboard',
+      'Adding a duplicate combination to the Collection shows an alert',
+      'Results rows are more compact, with slightly larger balls',
+      'Results list re-renders fewer rows while scrolling and updating',
+      'Denser bottom tab labels and Collection filter chips',
+    ],
+  },
+  {
     title: 'Version 2.4.2 — December 5, 2026',
     items: [
       'Search Collection by cell coordinates such as A1 using the on-screen keyboard',
@@ -182,8 +192,8 @@ export default function ChangelogScreen() {
       sections={SECTIONS}
       footer={
         <>
-          <InfoLink href="https://github.com/jamesjomuad/3d-picker/releases/tag/v2.4.2">
-            View v2.4.2 release notes
+          <InfoLink href="https://github.com/jamesjomuad/3d-picker/releases/tag/v2.4.3">
+            View v2.4.3 release notes
           </InfoLink>
           <InfoLink href="https://expo.dev/artifacts/eas/HPySMEnNa8sOzLoI29mul0U05GTjb-yxGGjCt7J5IkQ.apk">
             Download latest available APK (v2.4.0)
