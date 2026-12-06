@@ -18,7 +18,10 @@ import {
   subscribeToCollectionEntryUpdates,
   updateCollectionEntry,
 } from '@/features/collection/database/collection-repository';
-import { filterBasketEntries } from '@/utils/basket-search';
+import {
+  filterBasketEntries,
+  normalizeCollectionSearchQuery,
+} from '@/utils/basket-search';
 
 const entryViewCache = new WeakMap();
 
@@ -292,7 +295,7 @@ export const useBasketStore = create((set, get) => {
     },
 
     setQuery: (query) => {
-      const nextQuery = typeof query === 'string' ? query : '';
+      const nextQuery = normalizeCollectionSearchQuery(query);
       const state = get();
       if (state.query === nextQuery) return;
 

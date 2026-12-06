@@ -53,7 +53,7 @@ function getCachedSections(entries, now) {
  * hand. Picks sit in permanently expanded groups by the local date they were
  * added, newest date first and newest pick first inside a day. A fixed search
  * field and the All/Favorites/Trash tabs filter the loaded Zustand dataset by
- * digits or cell coordinates; they never edit the persisted basket.
+ * exact digit multiset; they never edit the persisted basket.
  *
  * Removing a pick moves it to Trash instead of deleting it. Trash keeps the
  * original saved date, coordinates, favorite state and match metadata until

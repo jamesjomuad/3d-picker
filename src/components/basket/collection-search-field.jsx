@@ -11,7 +11,6 @@ import { useTheme } from '@/hooks/use-theme';
  * The screen owns the query and filters in memory on every keystroke. This
  * field stays in the fixed header so it remains reachable while the grouped
  * list scrolls, and its clear button is a full-size sibling tap target.
- * The standard keyboard supports both digit and cell-coordinate searches.
  *
  * @param {Object} props
  * @param {string} props.value
@@ -39,10 +38,10 @@ export function CollectionSearchField({ value, onChangeText, onClear, style }) {
           ]}
           value={value}
           onChangeText={onChangeText}
-          placeholder="Search digits or cells"
+          placeholder="Search combinations"
           placeholderTextColor={theme.disabledText}
           accessibilityLabel="Search saved combinations"
-          accessibilityHint="Type digits or cell references such as A1"
+          accessibilityHint="Enter the combination digits; order does not matter"
           returnKeyType="search"
           keyboardType="default"
           maxLength={80}

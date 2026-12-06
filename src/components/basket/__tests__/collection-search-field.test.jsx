@@ -24,7 +24,7 @@ jest.mock('@/hooks/use-theme', () => ({
 global.IS_REACT_ACT_ENVIRONMENT = true;
 
 describe('CollectionSearchField', () => {
-  it('accepts coordinate text from the on-screen keyboard', () => {
+  it('accepts search text from the on-screen keyboard', () => {
     const onChangeText = jest.fn();
     let tree;
 
@@ -36,10 +36,10 @@ describe('CollectionSearchField', () => {
 
     const input = tree.root.findByType(TextInput);
     expect(input.props.keyboardType).toBe('default');
-    expect(input.props.accessibilityHint).toContain('A1');
+    expect(input.props.accessibilityHint).toContain('order does not matter');
 
-    act(() => input.props.onChangeText('A1'));
-    expect(onChangeText).toHaveBeenCalledWith('A1');
+    act(() => input.props.onChangeText('123'));
+    expect(onChangeText).toHaveBeenCalledWith('123');
 
     act(() => tree.unmount());
   });

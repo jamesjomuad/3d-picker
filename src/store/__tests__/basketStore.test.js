@@ -417,11 +417,11 @@ describe('basketStore', () => {
 
     await useBasketStore.getState().setFilter('favorites');
     expect(useBasketStore.getState().entries.map((entry) => entry.id)).toEqual(['active-fav']);
-    useBasketStore.getState().setQuery('b2');
+    useBasketStore.getState().setQuery('470');
     expect(useBasketStore.getState().entries.map((entry) => entry.id)).toEqual(['active-fav']);
 
     useBasketStore.getState().setFilter('trash');
-    expect(useBasketStore.getState().entries.map((entry) => entry.id)).toEqual(['trash']);
+    expect(useBasketStore.getState().entries).toEqual([]);
     useBasketStore.getState().setQuery('129');
     expect(useBasketStore.getState().entries.map((entry) => entry.id)).toEqual(['trash']);
     useBasketStore.getState().setFilter('all');
@@ -431,6 +431,34 @@ describe('basketStore', () => {
       'active-fav',
       'active-other',
     ]);
+    expect(getCollectionSnapshot).toHaveBeenCalledTimes(1);
+  });
+
+  it('sanitizes the query and retains exact search across in-memory mutations', async () => {
+    mockStored = [
+      { id: 'one', ...combination('123'), isFavorite: false },
+      { id: 'two', ...combination('213'), isFavorite: false },
+      { id: 'mismatch', ...combination('122'), isFavorite: false },
+    ];
+    await useBasketStore.getState().load();
+    useBasketStore.getState().setQuery(' 1-2 3 ');
+
+    expect(useBasketStore.getState().query).toBe('123');
+    expect(useBasketStore.getState().entries.map((entry) => entry.id)).toEqual(['one', 'two']);
+
+    useBasketStore.getState().applyEntryUpdates([
+      { ...mockStored[2], digits: '321', isFavorite: true },
+    ]);
+    expect(useBasketStore.getState().entries.map((entry) => entry.id)).toEqual([
+      'one', 'two', 'mismatch',
+    ]);
+
+    useBasketStore.getState().setFilter('favorites');
+    expect(useBasketStore.getState().entries.map((entry) => entry.id)).toEqual(['mismatch']);
+    useBasketStore.getState().setFilter('trash');
+    expect(useBasketStore.getState().entries).toEqual([]);
+    useBasketStore.getState().setQuery('');
+    expect(useBasketStore.getState().entries).toEqual([]);
     expect(getCollectionSnapshot).toHaveBeenCalledTimes(1);
   });
 
