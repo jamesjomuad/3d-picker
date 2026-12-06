@@ -610,6 +610,12 @@ export default function CollectionScreen() {
     requestDismissContextualSheet(() => setPendingMoveIds(ids));
   }, [closeOpenSwipes, isTrash, requestDismissContextualSheet]);
 
+  const handleRequestMoveToToday = useCallback((id) => {
+    if (typeof id !== 'string' || !id || isTrash) return;
+    closeOpenSwipes();
+    setPendingMoveIds([id]);
+  }, [closeOpenSwipes, isTrash]);
+
   const handleCancelMoveToToday = useCallback(() => {
     if (!movingRef.current) setPendingMoveIds(null);
   }, []);
@@ -627,6 +633,7 @@ export default function CollectionScreen() {
       }
       useCollectionSelectionStore.getState().cancelSelection();
       setPendingMoveIds(null);
+      setSelectedId(null);
       showToast(`Moved ${result.count} ${result.count === 1 ? 'pick' : 'picks'} to Today`);
     } finally {
       movingRef.current = false;
@@ -958,6 +965,7 @@ export default function CollectionScreen() {
         onPlot={handlePlot}
         onEdit={handleRequestEdit}
         onToggleFavorite={handleToggleFavorite}
+        onMoveToToday={handleRequestMoveToToday}
         onRemove={handleRequestRemove}
         onRestore={handleRestore}
         onRequestPermanentDelete={handleRequestPermanentDelete}
@@ -977,7 +985,11 @@ export default function CollectionScreen() {
       <ConfirmDialog
         visible={pendingMoveIds !== null}
         title="Move to Today"
-        message={`Move ${pendingMoveIds?.length ?? 0} selected ${pendingMoveIds?.length === 1 ? 'pick' : 'picks'} to Today?`}
+        message={
+          selectedEntry && pendingMoveIds?.length === 1 && pendingMoveIds[0] === selectedEntry.id
+            ? `Move ${selectedEntry.digits} to Today?`
+            : `Move ${pendingMoveIds?.length ?? 0} selected ${pendingMoveIds?.length === 1 ? 'pick' : 'picks'} to Today?`
+        }
         confirmLabel="Move to Today"
         icon="calendar.clock"
         confirmDisabled={isMoving}

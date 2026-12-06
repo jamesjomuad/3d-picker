@@ -3,6 +3,8 @@ import TestRenderer from 'react-test-renderer';
 import { Alert } from 'react-native';
 
 import CollectionScreen from '@/app/(tabs)/collection';
+import { BasketEntrySheet } from '@/components/basket/basket-entry-sheet';
+import { CollectionGroupCard } from '@/components/basket/collection-group-card';
 import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import { Toast } from '@/components/ui/toast';
 import { useBasketStore } from '@/store/basketStore';
@@ -118,4 +120,25 @@ it('keeps selection and shows an error when persistence fails', async () => {
   } finally {
     alert.mockRestore();
   }
+});
+
+it('confirms a preview move by stable ID, allows cancellation, and closes after success', async () => {
+  act(() => {
+    useCollectionSelectionStore.getState().cancelSelection();
+    tree.root.findAllByType(CollectionGroupCard)[0].props.onSelect('one');
+  });
+  const preview = () => tree.root.findByType(BasketEntrySheet);
+  expect(preview().props.entry.digits).toBe('007');
+  act(() => preview().props.onMoveToToday('one'));
+  expect(dialog().props.message).toBe('Move 007 to Today?');
+  act(() => dialog().props.onCancel());
+  expect(move).not.toHaveBeenCalled();
+  expect(preview().props.visible).toBe(true);
+
+  act(() => preview().props.onMoveToToday('one'));
+  move.mockResolvedValueOnce({ status: 'success', count: 1 });
+  await act(async () => { await dialog().props.onConfirm(); });
+  expect(move).toHaveBeenCalledWith(['one']);
+  expect(preview().props.visible).toBe(false);
+  expect(tree.root.findByType(Toast).props.message).toBe('Moved 1 pick to Today');
 });

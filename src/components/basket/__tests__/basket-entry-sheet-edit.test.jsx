@@ -102,6 +102,7 @@ describe('BasketEntrySheet edit action', () => {
         'Close pick details',
         'Plot on Active Board',
         'Edit',
+        'Move to Today',
         'Close',
         'Remove from Collection',
       ])
@@ -113,11 +114,12 @@ describe('BasketEntrySheet edit action', () => {
           [
             'Plot on Active Board',
             'Edit',
+            'Move to Today',
             'Close',
             'Remove from Collection',
           ].includes(label)
         )
-    ).toEqual(['Plot on Active Board', 'Edit', 'Remove from Collection', 'Close']);
+    ).toEqual(['Plot on Active Board', 'Edit', 'Remove from Collection', 'Move to Today', 'Close']);
 
     const scrollView = tree.root.findByType('ScrollView');
     expect(
@@ -160,10 +162,29 @@ describe('BasketEntrySheet edit action', () => {
     expect(tree.root.findByProps({ accessibilityLabel: 'Restore' })).toBeTruthy();
     expect(tree.root.findByProps({ accessibilityLabel: 'Delete Permanently' })).toBeTruthy();
     expect(tree.root.findAllByProps({ accessibilityLabel: 'Edit' })).toHaveLength(0);
+    expect(tree.root.findAllByProps({ accessibilityLabel: 'Move to Today' })).toHaveLength(0);
     act(() => tree.root.findByProps({ accessibilityLabel: 'Restore' }).props.onPress());
     act(() => tree.root.findByProps({ accessibilityLabel: 'Delete Permanently' }).props.onPress());
     expect(onRestore).toHaveBeenCalledWith('entry-1');
     expect(onRequestPermanentDelete).toHaveBeenCalledWith('entry-1');
+    act(() => tree.unmount());
+  });
+
+  it('requests moving the previewed active entry by stable ID', () => {
+    const onMoveToToday = jest.fn();
+    let tree;
+    act(() => {
+      tree = create(
+        <BasketEntrySheet
+          visible
+          entry={{ id: 'entry-1', digits: '007', path: [] }}
+          onClose={jest.fn()}
+          onMoveToToday={onMoveToToday}
+        />
+      );
+    });
+    act(() => tree.root.findByProps({ accessibilityLabel: 'Move to Today' }).props.onPress());
+    expect(onMoveToToday).toHaveBeenCalledWith('entry-1');
     act(() => tree.unmount());
   });
 });

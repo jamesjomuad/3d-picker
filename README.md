@@ -18,7 +18,8 @@ zeros are preserved. Separate period-delimited picks with spaces (for example,
 picks, including those in Trash, are skipped without changing them.
 In Collection, **More** contains Add, Import, Share Collection, and Clear All
 when applicable. Shared lists contain a heading followed by one pick per line.
-Select active picks and choose **Move to Today** to update their saved date together.
+Choose **Move to Today** in an active pick's preview, or select active picks to
+update their saved date together.
 In a Results preview, **Add to Collection** lets you select unique digit
 arrangements before saving. Existing picks, including Trash, are skipped.
 

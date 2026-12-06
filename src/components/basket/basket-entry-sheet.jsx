@@ -43,6 +43,7 @@ import { AppIcon } from '@/components/ui/app-icon';
  * @param {() => void} props.onPlot - called by the embedded board and Plot action
  * @param {(id: string) => void} [props.onEdit] - asks the screen to edit this pick
  * @param {(id: string, isFavorite: boolean) => void} [props.onToggleFavorite]
+ * @param {(id: string) => void} [props.onMoveToToday] - asks the screen to confirm moving this pick
  * @param {(id: string) => void} props.onRemove - asks the screen to confirm removal
  * @param {boolean} [props.trashed=false] - show Trash detail and actions
  * @param {(id: string) => void} [props.onRestore] - restore this Trash entry
@@ -57,6 +58,7 @@ export function BasketEntrySheet({
   onPlot,
   onEdit,
   onToggleFavorite,
+  onMoveToToday,
   onRemove,
   trashed = false,
   onRestore,
@@ -204,6 +206,12 @@ export function BasketEntrySheet({
                   />
                 </View>
                 <View style={styles.actionRow}>
+                  <SheetAction
+                    label="Move to Today"
+                    icon="calendar.clock"
+                    onPress={() => onMoveToToday?.(entry.id)}
+                    theme={theme}
+                  />
                   <SheetAction label="Close" icon="xmark" onPress={onClose} theme={theme} />
                 </View>
               </>
