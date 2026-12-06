@@ -21,6 +21,7 @@ import { BoardPreviewModal } from '@/components/library/board-preview-modal';
 import { GridSizeControl } from '@/components/library/grid-size-control';
 import { Button } from '@/components/ui/button';
 import { ConfirmDialog } from '@/components/ui/confirm-dialog';
+import { IconButton } from '@/components/ui/icon-button';
 import { Input } from '@/components/ui/input';
 import { Toast } from '@/components/ui/toast';
 import { ThemedText } from '@/components/themed-text';
@@ -410,14 +411,6 @@ export default function BoardsScreen() {
     setPendingEditMode(null);
   }, [pendingEditMode]);
 
-  const handleJsonCancel = useCallback(() => {
-    setJsonText('');
-    setJsonBaseline('');
-    setJsonPreview(null);
-    setJsonErrors([]);
-    setEditMode(EDIT_MODE_VISUAL);
-  }, []);
-
   const handleJsonTextChange = useCallback((text) => {
     setJsonText(text);
     setJsonPreview(null);
@@ -732,16 +725,52 @@ export default function BoardsScreen() {
             keyboardDismissMode="on-drag">
             <View style={[styles.editModalInner, { width: contentWidth }]}>
               <View style={styles.editHeader}>
-                <ThemedText type="subtitle">Edit Board</ThemedText>
-                <ThemedText
-                  themeColor="textSecondary"
-                  style={styles.subtitleText}>
-                  {editingBoard?.name}
+                <View style={styles.editTitleRow}>
+                  <View style={styles.editTitleCopy}>
+                    <ThemedText type="subtitle">Edit Board</ThemedText>
+                    <ThemedText
+                      themeColor="textSecondary"
+                      numberOfLines={1}
+                      style={styles.subtitleText}>
+                      {editingBoard?.name}
+                    </ThemedText>
+                  </View>
+                  {editingBoard ? (
+                    <View style={[styles.dimensionBadge, { backgroundColor: theme.backgroundElement }]}>
+                      <ThemedText style={styles.dimensionText}>
+                        {editingBoard.grid.length} × {editingBoard.grid[0]?.length ?? 0}
+                      </ThemedText>
+                    </View>
+                  ) : null}
+                  {editMode === EDIT_MODE_JSON ? (
+                    <IconButton
+                      symbol="xmark"
+                      size="lg"
+                      variant="outline"
+                      onPress={requestCloseEditSheet}
+                      accessibilityLabel="Close board editor"
+                    />
+                  ) : null}
+                </View>
+                <ThemedText themeColor="textSecondary" style={styles.editorStatus}>
+                  {editMode === EDIT_MODE_VISUAL
+                    ? 'Cell edits save as you make them.'
+                    : isJsonDirty
+                      ? 'JSON changes are a draft until applied.'
+                      : 'Preview changes if needed, then apply your JSON draft.'}
                 </ThemedText>
               </View>
 
               {editMode === EDIT_MODE_VISUAL ? (
                 <>
+                  <View style={styles.editHint}>
+                    <AppIcon name="info.circle" size="small" tone="textSecondary" />
+                    <ThemedText themeColor="textSecondary" style={styles.editHintText}>
+                      {editSelection?.size
+                        ? `${editSelection.size} cells selected as a fill pattern. Double-tap and drag to fill.`
+                        : 'Double-tap a cell to edit. Select a pattern, then double-tap and drag to fill.'}
+                    </ThemedText>
+                  </View>
                   {editingBoard && (
                     <AngleBoard
                       ref={editBoardRef}
@@ -783,7 +812,6 @@ export default function BoardsScreen() {
                     applying={jsonApplying}
                     onPreview={handleJsonPreview}
                     onApply={handleJsonApply}
-                    onCancel={handleJsonCancel}
                     showActions={false}
                   />
                 )
@@ -821,7 +849,7 @@ export default function BoardsScreen() {
                         pressed && styles.pressed,
                       ]}>
                       <AppIcon
-                        name={option.label === 'JSON' ? 'curlybraces' : 'square.grid.2x2'}
+                        name={option.mode === EDIT_MODE_JSON ? 'curlybraces' : 'square.grid.2x2'}
                         size="small"
                         tone={isActive ? 'primaryText' : 'textSecondary'}
                       />
@@ -863,36 +891,13 @@ export default function BoardsScreen() {
                     <Button
                       size="sm"
                       variant="outline"
-                      onPress={handleJsonCancel}
-                      disabled={jsonApplying}
-                      style={styles.footerAction}
-                      icon="xmark"
-                      accessibilityLabel="Discard JSON changes"
-                      accessibilityHint="Returns to the visual editor without applying JSON edits.">
-                      Cancel
-                    </Button>
-                    <Button
-                      size="sm"
-                      variant="outline"
                       onPress={handleJsonPreview}
                       disabled={jsonApplying || !jsonText.trim()}
                       style={styles.footerAction}
                       icon="eye"
                       accessibilityLabel="Preview JSON changes"
                       accessibilityHint="Checks the JSON and shows what will change.">
-                      Preview
-                    </Button>
-                    <Button
-                      size="sm"
-                      variant="secondary"
-                      onPress={requestCloseEditSheet}
-                      style={styles.footerAction}
-                      icon="xmark.circle"
-                      accessibilityLabel="Close board editor"
-                      accessibilityHint={
-                        isJsonDirty ? 'Unapplied JSON edits will be discarded.' : undefined
-                      }>
-                      Close
+                      Preview Changes
                     </Button>
                     <Button
                       size="sm"
@@ -904,7 +909,7 @@ export default function BoardsScreen() {
                       icon="checkmark"
                       accessibilityLabel="Apply JSON changes"
                       accessibilityHint="Validates and saves the JSON to this board.">
-                      Apply
+                      Apply Changes
                     </Button>
                   </View>
                 )}
@@ -1039,7 +1044,43 @@ const styles = StyleSheet.create({
     gap: Spacing.three,
   },
   editHeader: {
+    gap: Spacing.one,
+  },
+  editTitleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: Spacing.two,
+  },
+  editTitleCopy: {
+    flex: 1,
+    flexShrink: 1,
     gap: Spacing.half,
+  },
+  dimensionBadge: {
+    paddingHorizontal: Spacing.two,
+    paddingVertical: Spacing.one,
+    borderRadius: BorderRadius.full,
+  },
+  dimensionText: {
+    fontSize: Typography.size.caption,
+    fontWeight: Typography.weight.semibold,
+    fontVariant: ['tabular-nums'],
+  },
+  editorStatus: {
+    fontSize: Typography.size.caption,
+    lineHeight: Typography.lineHeight.caption,
+  },
+  editHint: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: Spacing.two,
+    paddingHorizontal: Spacing.one,
+  },
+  editHintText: {
+    flex: 1,
+    fontSize: Typography.size.caption,
+    lineHeight: Typography.lineHeight.body,
   },
   editFooter: {
     borderTopWidth: StyleSheet.hairlineWidth,
