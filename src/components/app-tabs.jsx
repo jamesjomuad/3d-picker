@@ -1,6 +1,6 @@
 import { NativeTabs } from 'expo-router/native-tabs';
 
-import { Colors } from '@/constants/theme';
+import { Colors, Typography } from '@/constants/theme';
 import { useColorScheme } from '@/hooks/use-color-scheme';
 import { useBasketStore } from '@/store/basketStore';
 import { useContextualSheetStore } from '@/store/contextualSheetStore';
@@ -11,6 +11,7 @@ export default function AppTabs() {
   const basketCount = useBasketStore((state) => state.totalCount);
   const contextualSheetVisible = useContextualSheetStore((state) => state.visible);
   const iconColor = scheme === 'dark' ? { selected: colors.primary } : undefined;
+  const tabLabelFontSize = Typography.size.caption - 1;
 
   return (
     <NativeTabs
@@ -18,7 +19,10 @@ export default function AppTabs() {
       hidden={contextualSheetVisible}
       iconColor={iconColor}
       indicatorColor={colors.backgroundElement}
-      labelStyle={{ selected: { color: colors.text } }}>
+      labelStyle={{
+        default: { fontSize: tabLabelFontSize },
+        selected: { color: colors.text, fontSize: tabLabelFontSize },
+      }}>
       <NativeTabs.Trigger name="index">
         <NativeTabs.Trigger.Label>Picker</NativeTabs.Trigger.Label>
         <NativeTabs.Trigger.Icon sf="house.fill" md="home" />

@@ -197,12 +197,12 @@ const styles = StyleSheet.create({
   filterRow: {
     flexDirection: 'row',
     flexWrap: 'wrap',
-    gap: Spacing.two,
-    marginTop: Spacing.two,
+    gap: Spacing.one,
+    marginTop: Spacing.one,
   },
   filterChip: {
-    minHeight: 48,
-    paddingHorizontal: Spacing.three,
+    minHeight: 44,
+    paddingHorizontal: Spacing.two,
     borderRadius: BorderRadius.full,
     borderWidth: StyleSheet.hairlineWidth,
     alignItems: 'center',

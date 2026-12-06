@@ -5,7 +5,6 @@ import { LotteryCombination } from '@/components/results/lottery-combination';
 import {
   Interaction,
   Spacing,
-  TouchTarget,
   Typography,
 } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
@@ -122,7 +121,7 @@ export const ResultsHistoryRow = memo(function ResultsHistoryRow({
               <View style={styles.combinationBlock}>
                 <LotteryCombination
                   result={record.result}
-                  size={20}
+                  size={22}
                   gap={2}
                   muted={isMuted}
                   accessibilityLabel={`${session.label}: ${combinationLabel(
@@ -144,24 +143,25 @@ export const ResultsHistoryRow = memo(function ResultsHistoryRow({
   );
 });
 
+const ROW_MIN_HEIGHT = 32;
 const DATE_COLUMN_FLEX = 1.35;
 const SESSION_COLUMN_FLEX = 1;
 
 const styles = StyleSheet.create({
   row: {
-    minHeight: TouchTarget,
+    minHeight: ROW_MIN_HEIGHT,
     flexDirection: 'row',
     alignItems: 'center',
-    paddingVertical: Spacing.two,
+    paddingVertical: Spacing.half,
     borderBottomWidth: StyleSheet.hairlineWidth,
   },
   header: {
-    minHeight: TouchTarget,
+    minHeight: ROW_MIN_HEIGHT - Spacing.one,
   },
   dateColumn: {
     flex: DATE_COLUMN_FLEX,
     minWidth: 0,
-    paddingRight: Spacing.one,
+    paddingRight: Spacing.half,
     justifyContent: 'center',
   },
   sessionColumn: {
@@ -171,11 +171,10 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   sessionCell: {
-    minHeight: TouchTarget - Spacing.two,
+    minHeight: ROW_MIN_HEIGHT - Spacing.one,
   },
   combinationBlock: {
     alignItems: 'center',
-    gap: Spacing.half,
   },
   headerText: {
     fontSize: Typography.size.caption,

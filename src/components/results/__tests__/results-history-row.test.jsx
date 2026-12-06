@@ -42,7 +42,7 @@ function ballStyles(node) {
   return searchable(node)
     .findAllByType(View)
     .map((candidate) => StyleSheet.flatten(candidate.props.style))
-    .filter((style) => style?.width === 20 && style?.height === 20);
+    .filter((style) => style?.width === style?.height && [20, 22].includes(style?.width));
 }
 
 function digitColors(node) {

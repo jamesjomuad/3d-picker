@@ -8,8 +8,8 @@ jest.mock('expo-router/native-tabs', () => {
   const React = require('react');
   const { View } = require('react-native');
 
-  function MockNativeTabs({ children, hidden }) {
-    return React.createElement(View, { testID: 'native-tabs', hidden }, children);
+  function MockNativeTabs({ children, hidden, labelStyle }) {
+    return React.createElement(View, { testID: 'native-tabs', hidden, labelStyle }, children);
   }
 
   function MockTrigger({ children, name }) {
@@ -68,6 +68,20 @@ describe('AppTabs', () => {
       useContextualSheetStore.setState({ visible: false });
     });
     expect(nativeTabs().props.hidden).toBe(false);
+
+    act(() => tree.unmount());
+  });
+
+  it('uses compact label sizing while retaining labels on all tabs', () => {
+    let tree;
+    act(() => {
+      tree = TestRenderer.create(<AppTabs />);
+    });
+
+    expect(tree.root.findByProps({ testID: 'native-tabs' }).props.labelStyle).toEqual({
+      default: { fontSize: 11 },
+      selected: { color: '#000000', fontSize: 11 },
+    });
 
     act(() => tree.unmount());
   });
