@@ -15,6 +15,7 @@ import {
   moveCollectionEntriesToToday,
   removeCollectionEntries,
   removeCollectionEntry,
+  replaceCollectionDigits,
   replaceCollectionEntries,
   restoreCollectionEntries,
   saveCollectionEntries,
@@ -65,6 +66,7 @@ jest.mock('@/features/collection/database/collection-repository', () => ({
   }),
   removeCollectionEntries: jest.fn(async () => 0),
   removeCollectionEntry: jest.fn(async () => 0),
+  replaceCollectionDigits: jest.fn(async () => ({ entries: [], conflictCount: 0, unavailableCount: 0 })),
   replaceCollectionEntries: jest.fn(async (entries) => entries),
   restoreCollectionEntries: jest.fn(async () => 0),
   restoreCollectionEntry: jest.fn(async () => 0),
@@ -127,6 +129,43 @@ describe('basketStore', () => {
     useBasketStore.getState().setFilter('all');
     expect(useBasketStore.getState().entries).toEqual([entry]);
     expect(getCollectionSnapshot).toHaveBeenCalledTimes(1);
+  });
+
+  it('updates loaded filtered views after replacement without reloading or changing counts', async () => {
+    mockStored = [
+      { id: 'one', digits: '012', path: [], addedAt: '2026-01-01T00:00:00.000Z', isFavorite: true },
+      { id: 'trash', digits: '999', path: [], deletedAt: '2026-01-02T00:00:00.000Z' },
+    ];
+    await useBasketStore.getState().load();
+    useBasketStore.getState().setFilter('favorites');
+    useBasketStore.getState().setQuery('042');
+    const changed = { ...mockStored[0], digits: '042' };
+    replaceCollectionDigits.mockResolvedValueOnce({ entries: [changed], conflictCount: 2, unavailableCount: 0 });
+    expect(await useBasketStore.getState().replaceDigits([{ id: 'one', digits: '012' }], '1', '4'))
+      .toEqual({ status: 'success', count: 1, conflictCount: 2, unavailableCount: 0 });
+    expect(useBasketStore.getState()).toMatchObject({
+      entries: [changed], activeEntries: [changed], favoriteEntries: [changed],
+      trashedEntries: [mockStored[1]], totalCount: 1, favoriteCount: 1, trashCount: 1,
+      filter: 'favorites', query: '042',
+    });
+    expect(getCollectionSnapshot).toHaveBeenCalledTimes(1);
+  });
+
+  it('guards repeated replacements and reports transaction errors', async () => {
+    await useBasketStore.getState().load();
+    let reject;
+    replaceCollectionDigits.mockImplementationOnce(() => new Promise((resolve, rejectPromise) => { reject = rejectPromise; }));
+    const spy = jest.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      const first = useBasketStore.getState().replaceDigits([{ id: 'one', digits: '123' }], '1', '4');
+      expect(await useBasketStore.getState().replaceDigits([], '1', '4')).toEqual({ status: 'busy' });
+      reject(new Error('disk full'));
+      expect(await first).toMatchObject({ status: 'error', error: { message: 'disk full' } });
+      expect(replaceCollectionDigits).toHaveBeenCalledTimes(1);
+      expect(useBasketStore.getState().entries).toEqual([]);
+    } finally {
+      spy.mockRestore();
+    }
   });
 
   it('moves selected entries into Today in sorted views without changing counts or filters', async () => {

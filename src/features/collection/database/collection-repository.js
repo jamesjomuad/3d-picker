@@ -14,6 +14,7 @@ import {
   isAtLeastAsNew,
   pickLatestMatch,
 } from '../../../utils/collection-match';
+import { previewCollectionReplacement } from '../../../utils/collection-find-replace';
 import {
   COLLECTION_METADATA_KEYS,
   COLLECTION_TABLE_NAME,
@@ -615,6 +616,52 @@ export async function moveCollectionEntriesToToday(ids, timestamp = new Date().t
     });
   });
   return updatedIds;
+}
+
+/** Replace digits in selected active rows, rechecking conflicts inside the transaction. */
+export async function replaceCollectionDigits(selected, findDigit, replaceDigit) {
+  if (!Array.isArray(selected) || selected.some((entry) =>
+    typeof entry?.id !== 'string' || !entry.id || !/^\d{3}$/.test(entry.digits)
+  )) {
+    throw new Error('Selection contains an invalid combination.');
+  }
+  if (!/^\d$/.test(findDigit) || !/^\d$/.test(replaceDigit)) {
+    throw new Error('Find and replacement must be single digits.');
+  }
+  const expected = new Map(selected.map((entry) => [entry.id, entry.digits]));
+  if (expected.size === 0) return { entries: [], conflictCount: 0, unavailableCount: 0 };
+
+  const db = await readyDatabase();
+  let result;
+  await withSQLiteBusyRetry(async () => {
+    await db.withExclusiveTransactionAsync(async (txn) => {
+      const allEntries = await queryEntries(txn, { includeTrashed: true });
+      const current = allEntries.filter((entry) =>
+        !entry.deletedAt && expected.get(entry.id) === entry.digits
+      );
+      const preview = previewCollectionReplacement(current, allEntries, findDigit, replaceDigit);
+      const entries = [];
+      const now = new Date().toISOString();
+      for (const { entry, replacement } of preview.changes) {
+        const update = await txn.runAsync(
+          `UPDATE ${COLLECTION_TABLE_NAME}
+             SET combination = ?, search_text = ?, updated_at = ?
+             WHERE id = ? AND deleted_at IS NULL`,
+          [replacement, buildSearchText(replacement, entry.path), now, entry.id]
+        );
+        if (Number(update?.changes ?? 0) !== 1) {
+          throw new Error('A selected combination could not be updated.');
+        }
+        entries.push({ ...entry, digits: replacement });
+      }
+      result = {
+        entries,
+        conflictCount: preview.conflictCount,
+        unavailableCount: expected.size - current.length,
+      };
+    });
+  });
+  return result;
 }
 
 /** Restore one trashed entry to active. Identity and metadata stay untouched. */

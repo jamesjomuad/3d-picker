@@ -433,6 +433,21 @@ function applyImplementations() {
     }
 
     if (/UPDATE collection_items/i.test(sql)) {
+      const isDigitReplacement =
+        /SET combination = \?, search_text = \?, updated_at = \?/i.test(sql);
+      if (isDigitReplacement) {
+        const [digits, searchText, updatedAt, id] = params;
+        const existing = state.collectionRows.get(id);
+        if (!existing || existing.deleted_at) return { changes: 0 };
+        if ([...state.collectionRows.values()].some((row) => row.id !== id && row.combination === digits)) {
+          throw new Error('UNIQUE constraint failed: collection_items.combination');
+        }
+        state.collectionRows.set(id, {
+          ...existing, combination: digits, search_text: searchText, updated_at: updatedAt,
+        });
+        return { changes: 1 };
+      }
+
       const isMoveToToday =
         /SET added_at = \?, updated_at = \?\s+WHERE id = \? AND deleted_at IS NULL/i.test(sql);
       if (isMoveToToday) {

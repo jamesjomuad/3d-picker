@@ -5,6 +5,7 @@ import { Alert, FlatList, Share, StyleSheet, View } from 'react-native';
 
 import { BasketEntrySheet } from '@/components/basket/basket-entry-sheet';
 import { CollectionEmptyState } from '@/components/basket/collection-empty-state';
+import { CollectionFindReplaceDialog } from '@/components/basket/collection-find-replace-dialog';
 import { CollectionGroupCard } from '@/components/basket/collection-group-card';
 import { CollectionImportModal } from '@/components/basket/collection-import-modal';
 import { CollectionToolbar } from '@/components/basket/collection-toolbar';
@@ -141,6 +142,7 @@ export default function CollectionScreen() {
   const [showBulkRemoveDialog, setShowBulkRemoveDialog] = useState(false);
   const [showBulkDeleteDialog, setShowBulkDeleteDialog] = useState(false);
   const [pendingMoveIds, setPendingMoveIds] = useState(null);
+  const [showFindReplace, setShowFindReplace] = useState(false);
   const [isMoving, setIsMoving] = useState(false);
   const [showAddDialog, setShowAddDialog] = useState(false);
   const [showImport, setShowImport] = useState(false);
@@ -411,6 +413,7 @@ export default function CollectionScreen() {
       setShowBulkRemoveDialog(false);
       setShowBulkDeleteDialog(false);
       setPendingMoveIds(null);
+      setShowFindReplace(false);
       setFilter(nextFilter);
     },
     [closeOpenSwipes, setFilter]
@@ -610,6 +613,22 @@ export default function CollectionScreen() {
     requestDismissContextualSheet(() => setPendingMoveIds(ids));
   }, [closeOpenSwipes, isTrash, requestDismissContextualSheet]);
 
+  const handleOpenFindReplace = useCallback(() => {
+    if (useCollectionSelectionStore.getState().selectedIds.size === 0 || isTrash) return;
+    closeOpenSwipes();
+    requestDismissContextualSheet(() => setShowFindReplace(true));
+  }, [closeOpenSwipes, isTrash, requestDismissContextualSheet]);
+
+  const handleFindReplaceComplete = useCallback(({ count, conflictCount, unavailableCount }) => {
+    useCollectionSelectionStore.getState().cancelSelection();
+    setShowFindReplace(false);
+    const skipped = [
+      conflictCount ? `${conflictCount} conflict${conflictCount === 1 ? '' : 's'} skipped` : null,
+      unavailableCount ? `${unavailableCount} unavailable` : null,
+    ].filter(Boolean);
+    showToast(`Updated ${count} ${count === 1 ? 'pick' : 'picks'}${skipped.length ? ` · ${skipped.join(' · ')}` : ''}`);
+  }, [showToast]);
+
   const handleRequestMoveToToday = useCallback((id) => {
     if (typeof id !== 'string' || !id || isTrash) return;
     closeOpenSwipes();
@@ -747,6 +766,13 @@ export default function CollectionScreen() {
         disabled: selectedCount === 0,
       },
       {
+        id: 'find-replace',
+        label: 'Find & Replace',
+        icon: 'swap',
+        onPress: handleOpenFindReplace,
+        disabled: selectedCount === 0,
+      },
+      {
         id: 'move-to-today',
         label: 'Move to Today',
         icon: 'calendar.clock',
@@ -768,6 +794,7 @@ export default function CollectionScreen() {
     handleOpenBulkDelete,
     handleOpenBulkRemove,
     handleOpenMoveToToday,
+    handleOpenFindReplace,
     handleRestoreSelected,
     handleShareSelected,
     isTrash,
@@ -777,7 +804,7 @@ export default function CollectionScreen() {
   // The sheet follows temporary selection state. The bulk-remove dialog
   // replaces it without losing selected IDs.
   useEffect(() => {
-    if (showBulkRemoveDialog || showBulkDeleteDialog || pendingMoveIds) return;
+    if (showBulkRemoveDialog || showBulkDeleteDialog || pendingMoveIds || showFindReplace) return;
     if (!selectionMode || selectedCount === 0) {
       hideContextualSheet();
       return;
@@ -800,6 +827,7 @@ export default function CollectionScreen() {
     pendingMoveIds,
     showBulkDeleteDialog,
     showBulkRemoveDialog,
+    showFindReplace,
     showContextualSheet,
   ]);
 
@@ -1066,6 +1094,13 @@ export default function CollectionScreen() {
         <CollectionImportModal
           onClose={() => setShowImport(false)}
           onImported={handleImported}
+        />
+      )}
+
+      {showFindReplace && (
+        <CollectionFindReplaceDialog
+          onCancel={() => setShowFindReplace(false)}
+          onComplete={handleFindReplaceComplete}
         />
       )}
 

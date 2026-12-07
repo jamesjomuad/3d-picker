@@ -17,6 +17,7 @@ import {
   moveCollectionEntriesToToday,
   removeCollectionEntries,
   removeCollectionEntry,
+  replaceCollectionDigits,
   restoreCollectionEntries,
   restoreCollectionEntry,
   resetCollectionMigrationForTests,
@@ -203,6 +204,56 @@ describe('collection repository', () => {
       added_at: timestamp,
       updated_at: timestamp,
     });
+  });
+
+  it('replaces selected digits atomically, skips conflicts and preserves metadata across reopen', async () => {
+    const saved = [
+      ['one', '012'], ['existing-conflict', '123'], ['existing', '423'],
+      ['batch-one', '101'], ['batch-two', '104'], ['trash-conflict', '151'],
+      ['trash', '454'], ['untouched', '999'],
+    ];
+    for (const [id, digits] of saved) {
+      await saveCollectionEntry({ id, digits, path, addedAt: '2026-01-01T00:00:00.000Z', isFavorite: id === 'one' });
+    }
+    await removeCollectionEntry('trash');
+    __dbState.collectionRows.get('one').matched_result_id = 'result';
+    const before = new Map([...__dbState.collectionRows].map(([id, row]) => [id, { ...row }]));
+    const selected = saved.filter(([id]) => !['existing', 'untouched'].includes(id))
+      .map(([id, digits]) => ({ id, digits }));
+    __database.withExclusiveTransactionAsync.mockClear();
+
+    const result = await replaceCollectionDigits(selected, '1', '4');
+    expect(result.entries.map(({ id, digits }) => [id, digits])).toEqual([['one', '042']]);
+    expect(result).toMatchObject({ conflictCount: 4, unavailableCount: 1 });
+    expect(__database.withExclusiveTransactionAsync).toHaveBeenCalledTimes(1);
+    const updated = __dbState.collectionRows.get('one');
+    expect(updated).toEqual({ ...before.get('one'), combination: '042', search_text: '042d5', updated_at: expect.any(String) });
+    for (const id of saved.map(([id]) => id).filter((id) => id !== 'one')) {
+      expect(__dbState.collectionRows.get(id)).toEqual(before.get(id));
+    }
+
+    resetResultsDatabaseForTests();
+    resetCollectionMigrationForTests();
+    const snapshot = await getCollectionSnapshot({ includeTrashed: true });
+    expect(snapshot.entries.find((entry) => entry.id === 'one')).toMatchObject({
+      digits: '042', path, addedAt: '2026-01-01T00:00:00.000Z', isFavorite: true, match: { resultId: 'result' },
+    });
+  });
+
+  it('skips stale selections and rolls back if any replacement fails', async () => {
+    await saveCollectionEntry({ id: 'one', digits: '123', path });
+    await saveCollectionEntry({ id: 'two', digits: '112', path });
+    const before = new Map([...__dbState.collectionRows].map(([id, row]) => [id, { ...row }]));
+    const run = __database.runAsync.getMockImplementation();
+    __database.runAsync.mockImplementation(async (sql, params) => {
+      if (/SET combination = \?, search_text/i.test(sql) && params[3] === 'two') throw new Error('disk full');
+      return run(sql, params);
+    });
+    await expect(replaceCollectionDigits([{ id: 'one', digits: '123' }, { id: 'two', digits: '112' }], '1', '4'))
+      .rejects.toThrow('disk full');
+    expect(__dbState.collectionRows).toEqual(before);
+    expect(await replaceCollectionDigits([{ id: 'one', digits: '111' }], '1', '4'))
+      .toMatchObject({ entries: [], unavailableCount: 1 });
   });
 
   it('rejects duplicate digits without changing the original timestamp', async () => {

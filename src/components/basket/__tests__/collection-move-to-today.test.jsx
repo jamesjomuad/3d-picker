@@ -5,6 +5,7 @@ import { Alert } from 'react-native';
 import CollectionScreen from '@/app/(tabs)/collection';
 import { BasketEntrySheet } from '@/components/basket/basket-entry-sheet';
 import { CollectionGroupCard } from '@/components/basket/collection-group-card';
+import { CollectionFindReplaceDialog } from '@/components/basket/collection-find-replace-dialog';
 import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import { Toast } from '@/components/ui/toast';
 import { useBasketStore } from '@/store/basketStore';
@@ -15,6 +16,7 @@ jest.mock('expo-router', () => ({ router: { navigate: jest.fn() } }));
 jest.mock('@/components/basket/basket-entry-sheet', () => ({ BasketEntrySheet: () => null }));
 jest.mock('@/components/basket/collection-empty-state', () => ({ CollectionEmptyState: () => null }));
 jest.mock('@/components/basket/collection-group-card', () => ({ CollectionGroupCard: () => null }));
+jest.mock('@/components/basket/collection-find-replace-dialog', () => ({ CollectionFindReplaceDialog: () => null }));
 jest.mock('@/components/basket/collection-import-modal', () => ({ CollectionImportModal: () => null }));
 jest.mock('@/components/basket/collection-toolbar', () => ({ CollectionToolbar: () => null }));
 jest.mock('@/components/basket/manual-combination-dialog', () => ({
@@ -82,6 +84,24 @@ it('cancels without changes and hides the action in Trash', () => {
     useBasketStore.setState({ filter: 'trash', entries: active, trashedEntries: active });
   });
   expect(useContextualSheetStore.getState().actions.find((item) => item.id === 'move-to-today')).toBeUndefined();
+  expect(useContextualSheetStore.getState().actions.find((item) => item.id === 'find-replace')).toBeUndefined();
+});
+
+it('opens find and replace from selection, preserves cancellation, and reports success', () => {
+  const open = () => {
+    const action = useContextualSheetStore.getState().actions.find((item) => item.id === 'find-replace');
+    expect(action.label).toBe('Find & Replace');
+    act(() => action.onPress());
+  };
+  open();
+  act(() => tree.root.findByType(CollectionFindReplaceDialog).props.onCancel());
+  expect(useCollectionSelectionStore.getState().selectedIds.size).toBe(2);
+  open();
+  act(() => tree.root.findByType(CollectionFindReplaceDialog).props.onComplete({
+    count: 1, conflictCount: 1, unavailableCount: 0,
+  }));
+  expect(useCollectionSelectionStore.getState().selectionMode).toBe(false);
+  expect(tree.root.findByType(Toast).props.message).toBe('Updated 1 pick · 1 conflict skipped');
 });
 
 it('confirms once, clears selection, and reports the actual moved count', async () => {

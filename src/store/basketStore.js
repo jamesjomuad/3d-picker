@@ -11,6 +11,7 @@ import {
   moveCollectionEntriesToToday,
   removeCollectionEntries,
   removeCollectionEntry,
+  replaceCollectionDigits,
   replaceCollectionEntries,
   restoreCollectionEntries,
   restoreCollectionEntry,
@@ -137,6 +138,7 @@ export const useBasketStore = create((set, get) => {
   let changedWhileLoading = false;
   let importing = false;
   let movingToToday = false;
+  let replacingDigits = false;
 
   function noteDatabaseMutation() {
     if (!get().isLoaded || reloadPromise) changedWhileLoading = true;
@@ -467,6 +469,35 @@ export const useBasketStore = create((set, get) => {
         return { status: 'success', count: updatedIds.length };
       } finally {
         movingToToday = false;
+      }
+    },
+
+    /** Apply selected digit replacements without reloading Collection views. */
+    replaceDigits: async (selected, findDigit, replaceDigit) => {
+      if (replacingDigits) return { status: 'busy' };
+      replacingDigits = true;
+      try {
+        let result;
+        try {
+          result = await replaceCollectionDigits(selected, findDigit, replaceDigit);
+        } catch (error) {
+          console.error('Failed to replace selection basket digits:', error);
+          return { status: 'error', error };
+        }
+        try {
+          if (result.entries.length > 0) applyEntryUpdates(result.entries);
+        } catch (error) {
+          console.error('Failed to refresh selection basket after replacing digits:', error);
+          await reload();
+        }
+        return {
+          status: 'success',
+          count: result.entries.length,
+          conflictCount: result.conflictCount,
+          unavailableCount: result.unavailableCount,
+        };
+      } finally {
+        replacingDigits = false;
       }
     },
 
