@@ -189,6 +189,22 @@ describe('collection repository', () => {
     expect(__dbState.collectionRows).toEqual(before);
   });
 
+  it('retries a move after a transient SQLite busy error', async () => {
+    await saveCollectionEntry({ id: 'one', digits: '007', path });
+    __database.withExclusiveTransactionAsync.mockClear();
+    __database.withExclusiveTransactionAsync
+      .mockRejectedValueOnce(new Error('Error code 5: database is locked'));
+    const timestamp = '2026-12-07T04:05:06.000Z';
+
+    await expect(moveCollectionEntriesToToday(['one'], timestamp)).resolves.toEqual(['one']);
+
+    expect(__database.withExclusiveTransactionAsync).toHaveBeenCalledTimes(2);
+    expect(__dbState.collectionRows.get('one')).toMatchObject({
+      added_at: timestamp,
+      updated_at: timestamp,
+    });
+  });
+
   it('rejects duplicate digits without changing the original timestamp', async () => {
     await saveCollectionEntry({ digits: '047', path, addedAt: '2026-01-01T00:00:00.000Z' });
     await saveCollectionEntry({ digits: '047', path, addedAt: '2026-02-01T00:00:00.000Z' });

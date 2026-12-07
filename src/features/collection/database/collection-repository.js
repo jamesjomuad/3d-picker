@@ -21,6 +21,7 @@ import {
 
 const SELECT_COLUMNS =
   'id, combination, coordinates, added_at, is_favorite, source_json, matched_result_id, matched_draw_date, matched_game_code, matched_at, deleted_at';
+const SQLITE_BUSY_RETRY_DELAYS_MS = [100, 200, 400, 800, 1600];
 const SOURCE_KEYS = Object.freeze([
   'drawDate',
   'drawTime',
@@ -30,6 +31,26 @@ const SOURCE_KEYS = Object.freeze([
 ]);
 let legacyMigrationPromise = null;
 const collectionEntryListeners = new Set();
+
+function isSQLiteBusyError(error) {
+  const code = error?.code;
+  return code === 5
+    || code === 'SQLITE_BUSY'
+    || /(?:Error code 5\b|SQLITE_BUSY\b|database is locked)/i.test(error?.message ?? '');
+}
+
+async function withSQLiteBusyRetry(operation) {
+  for (let attempt = 0; ; attempt += 1) {
+    try {
+      return await operation();
+    } catch (error) {
+      if (!isSQLiteBusyError(error) || attempt >= SQLITE_BUSY_RETRY_DELAYS_MS.length) {
+        throw error;
+      }
+      await new Promise((resolve) => setTimeout(resolve, SQLITE_BUSY_RETRY_DELAYS_MS[attempt]));
+    }
+  }
+}
 
 export function subscribeToCollectionEntryUpdates(listener) {
   if (typeof listener !== 'function') return () => {};
@@ -579,16 +600,19 @@ export async function moveCollectionEntriesToToday(ids, timestamp = new Date().t
 
   const db = await readyDatabase();
   const updatedIds = [];
-  await db.withExclusiveTransactionAsync(async (txn) => {
-    for (const id of cleanIds) {
-      const result = await txn.runAsync(
-        `UPDATE ${COLLECTION_TABLE_NAME}
-           SET added_at = ?, updated_at = ?
-           WHERE id = ? AND deleted_at IS NULL`,
-        [timestamp, timestamp, id]
-      );
-      if (Number(result?.changes ?? 0) > 0) updatedIds.push(id);
-    }
+  await withSQLiteBusyRetry(async () => {
+    updatedIds.length = 0;
+    await db.withExclusiveTransactionAsync(async (txn) => {
+      for (const id of cleanIds) {
+        const result = await txn.runAsync(
+          `UPDATE ${COLLECTION_TABLE_NAME}
+             SET added_at = ?, updated_at = ?
+             WHERE id = ? AND deleted_at IS NULL`,
+          [timestamp, timestamp, id]
+        );
+        if (Number(result?.changes ?? 0) > 0) updatedIds.push(id);
+      }
+    });
   });
   return updatedIds;
 }
