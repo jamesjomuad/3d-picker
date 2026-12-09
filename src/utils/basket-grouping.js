@@ -25,6 +25,25 @@ const LONG_MONTHS = [
 ];
 
 export const UNAVAILABLE_KEY = 'unavailable';
+const ROWS_PER_LIST_BLOCK = 8;
+
+export function splitBasketSections(sections) {
+  return sections.flatMap((section) => {
+    const blocks = [];
+    for (let offset = 0; offset < section.data.length; offset += ROWS_PER_LIST_BLOCK) {
+      const blockIndex = offset / ROWS_PER_LIST_BLOCK;
+      blocks.push({
+        ...section,
+        key: blockIndex === 0 ? section.key : `${section.key}:block:${blockIndex}`,
+        data: section.data.slice(offset, offset + ROWS_PER_LIST_BLOCK),
+        groupEntries: section.data,
+        blockIndex,
+        isLastBlock: offset + ROWS_PER_LIST_BLOCK >= section.data.length,
+      });
+    }
+    return blocks;
+  });
+}
 
 /**
  * Local calendar key for a date, e.g. 2026-11-24.

@@ -1,7 +1,7 @@
 import * as Clipboard from 'expo-clipboard';
 import { router } from 'expo-router';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Alert, FlatList, Share, StyleSheet, View } from 'react-native';
+import { ActivityIndicator, Alert, FlatList, Share, StyleSheet, View } from 'react-native';
 
 import { BasketEntrySheet } from '@/components/basket/basket-entry-sheet';
 import { CollectionEmptyState } from '@/components/basket/collection-empty-state';
@@ -9,6 +9,7 @@ import { CollectionFindReplaceDialog } from '@/components/basket/collection-find
 import { CollectionGroupCard } from '@/components/basket/collection-group-card';
 import { CollectionImportModal } from '@/components/basket/collection-import-modal';
 import { CollectionToolbar } from '@/components/basket/collection-toolbar';
+import { ThemedText } from '@/components/themed-text';
 import {
   CombinationFormDialog,
   ManualCombinationDialog,
@@ -29,7 +30,7 @@ import { useCollectionSelectionStore } from '@/store/collectionSelectionStore';
 import { useContextualSheetStore } from '@/store/contextualSheetStore';
 import { useLibraryStore } from '@/store/libraryStore';
 import { buildBasketCopyText, buildBasketShareText, buildSelectedBasketShareText } from '@/utils/basket-format';
-import { groupBasketEntries } from '@/utils/basket-grouping';
+import { groupBasketEntries, splitBasketSections } from '@/utils/basket-grouping';
 import { normalizeCollectionSearchQuery } from '@/utils/basket-search';
 import { areAllVisibleSelected } from '@/utils/basket-selection';
 import { buildPlotHighlights } from '@/utils/plot-highlights';
@@ -47,7 +48,7 @@ function getCachedSections(entries, now) {
   const cached = groupingCache.get(entries);
   if (cached?.dayKey === dayKey) return cached.sections;
 
-  const sections = groupBasketEntries(entries, now);
+  const sections = splitBasketSections(groupBasketEntries(entries, now));
   groupingCache.set(entries, { dayKey, sections });
   return sections;
 }
@@ -70,11 +71,9 @@ function getCachedSections(entries, now) {
  * searching, clearing, switching tabs — touches Fun Pick's generation, search
  * or filter state, and the counts on both sides update from the same source.
  *
- * The list virtualises date groups rather than individual rows: "Add to
- * Collection" can save a whole generated batch at once, so the basket can grow
- * far beyond the number of rows it is sensible to mount at one time. Each
- * group is one always-expanded card with its header outside; there is no
- * collapse control.
+ * The list virtualises bounded blocks within each date group so a large group
+ * does not mount every row at once. Each group remains an expanded card with
+ * one header outside it; there is no collapse control.
  *
  * Tapping a row opens its detail sheet; the sheet's Plot action and embedded
  * board preview plot the pick. Plotting sends only the saved digits and
@@ -163,6 +162,7 @@ export default function CollectionScreen() {
   const [tagSelectionMode, setTagSelectionMode] = useState('single');
   const [bulkTagEntityIds, setBulkTagEntityIds] = useState([]);
   const [tagFilterEntityIds, setTagFilterEntityIds] = useState(null);
+  const [isClearingTagFilter, setIsClearingTagFilter] = useState(false);
   const [isMoving, setIsMoving] = useState(false);
   const [showAddDialog, setShowAddDialog] = useState(false);
   const [showImport, setShowImport] = useState(false);
@@ -188,6 +188,7 @@ export default function CollectionScreen() {
   const scrollOffsetRef = useRef(0);
   const scrollOffsetsByFilterRef = useRef({ all: 0, favorites: 0, trash: 0 });
   const pendingScrollRestoreRef = useRef(null);
+  const clearTagFrameRef = useRef(null);
 
   const tagFilterKey = selectedTagIds.join('\u0000');
   const entries = useMemo(() => {
@@ -298,6 +299,16 @@ export default function CollectionScreen() {
       active = false;
     };
   }, [activeEntries, assignmentVersion, filter, selectedTagIds, tagFilterKey]);
+
+  useEffect(() => {
+    if (!isClearingTagFilter || selectedTagIds.length > 0) return;
+    const frame = requestAnimationFrame(() => setIsClearingTagFilter(false));
+    return () => cancelAnimationFrame(frame);
+  }, [isClearingTagFilter, selectedTagIds.length]);
+
+  useEffect(() => () => {
+    if (clearTagFrameRef.current !== null) cancelAnimationFrame(clearTagFrameRef.current);
+  }, []);
 
   useEffect(() => {
     if (pendingScrollRestoreRef.current !== filter) return;
@@ -476,8 +487,39 @@ export default function CollectionScreen() {
     [toggleFavorite]
   );
 
+  const cancelTagFilterClear = useCallback(() => {
+    if (clearTagFrameRef.current !== null) {
+      cancelAnimationFrame(clearTagFrameRef.current);
+      clearTagFrameRef.current = null;
+    }
+    setIsClearingTagFilter(false);
+  }, []);
+
+  const handleClearTagFilters = useCallback(() => {
+    if (clearTagFrameRef.current !== null || useTagStore.getState().selectedFilterIds.length === 0) return;
+    setIsClearingTagFilter(true);
+    // Let the indicator reach the screen before restoring the larger list.
+    clearTagFrameRef.current = requestAnimationFrame(() => {
+      clearTagFrameRef.current = requestAnimationFrame(() => {
+        clearTagFrameRef.current = null;
+        clearFilterTags();
+      });
+    });
+  }, [clearFilterTags]);
+
+  const handleToggleFilterTag = useCallback((tagId) => {
+    cancelTagFilterClear();
+    const selected = useTagStore.getState().selectedFilterIds;
+    if (selected.length === 1 && selected[0] === tagId) {
+      handleClearTagFilters();
+    } else {
+      toggleFilterTag(tagId);
+    }
+  }, [cancelTagFilterClear, handleClearTagFilters, toggleFilterTag]);
+
   const handleFilterChange = useCallback(
     (nextFilter) => {
+      cancelTagFilterClear();
       closeOpenSwipes();
       const currentFilter = activeFilterRef.current;
       if (currentFilter !== nextFilter) {
@@ -498,7 +540,7 @@ export default function CollectionScreen() {
       if (nextFilter === 'trash') clearFilterTags();
       setFilter(nextFilter);
     },
-    [clearFilterTags, closeOpenSwipes, setFilter]
+    [cancelTagFilterClear, clearFilterTags, closeOpenSwipes, setFilter]
   );
 
   const handleQueryChange = useCallback(
@@ -1088,7 +1130,7 @@ export default function CollectionScreen() {
       <CollectionGroupCard
         section={item}
         width={contentWidth}
-        isFirst={item.index === 0}
+        isFirst={item.index === 0 && item.blockIndex === 0}
         selectedId={selectedId}
         onSelect={handleSelect}
         onToggleGroup={handleToggleGroup}
@@ -1134,7 +1176,7 @@ export default function CollectionScreen() {
       hasTagFilter={selectedTagIds.length > 0 && !isTrash}
       onRetry={reload}
       onClearQuery={handleClearQuery}
-      onClearTagFilters={clearFilterTags}
+      onClearTagFilters={handleClearTagFilters}
       onShowAll={() => handleFilterChange('all')}
       onGoToPicker={() => router.navigate('/')}
       onAdded={showToast}
@@ -1185,24 +1227,37 @@ export default function CollectionScreen() {
         onClearQuery={handleClearQuery}
         tags={tags}
         selectedTagIds={selectedTagIds}
-        onToggleTag={toggleFilterTag}
-        onClearTagFilters={clearFilterTags}
+        onToggleTag={handleToggleFilterTag}
+        onClearTagFilters={handleClearTagFilters}
         onManageTags={handleManageTags}
       />
-      <FlatList
-        ref={listRef}
-        style={styles.list}
-        contentContainerStyle={[styles.contentContainer, listPadding]}
-        data={sections}
-        keyExtractor={keyExtractor}
-        renderItem={renderItem}
-        ListEmptyComponent={emptyState}
-        ListFooterComponent={footer}
-        keyboardShouldPersistTaps="handled"
-        onScroll={handleListScroll}
-        scrollEventThrottle={16}
-        onScrollBeginDrag={closeOpenSwipes}
-      />
+      <View style={styles.list}>
+        <FlatList
+          ref={listRef}
+          style={styles.list}
+          contentContainerStyle={[styles.contentContainer, listPadding]}
+          data={sections}
+          initialNumToRender={4}
+          keyExtractor={keyExtractor}
+          renderItem={renderItem}
+          ListEmptyComponent={emptyState}
+          ListFooterComponent={footer}
+          keyboardShouldPersistTaps="handled"
+          onScroll={handleListScroll}
+          scrollEventThrottle={16}
+          onScrollBeginDrag={closeOpenSwipes}
+        />
+        {isClearingTagFilter ? (
+          <View
+            style={[styles.filterLoading, { backgroundColor: theme.background }]}
+            accessibilityRole="progressbar"
+            accessibilityLabel="Updating Collection"
+            accessibilityLiveRegion="polite">
+            <ActivityIndicator color={theme.primary} />
+            <ThemedText themeColor="textSecondary">Updating Collection...</ThemedText>
+          </View>
+        ) : null}
+      </View>
 
       <BasketEntrySheet
         visible={selectedEntry !== null}
@@ -1385,6 +1440,12 @@ const styles = StyleSheet.create({
   },
   list: {
     flex: 1,
+  },
+  filterLoading: {
+    ...StyleSheet.absoluteFillObject,
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: Spacing.two,
   },
   contentContainer: {
     alignItems: 'center',

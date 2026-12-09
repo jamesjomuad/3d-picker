@@ -68,7 +68,31 @@ function openMove() {
   act(() => action.onPress());
 }
 
-beforeEach(() => {
+function mockAnimationFrames() {
+  let nextId = 0;
+  const pending = new Map();
+  const request = jest.spyOn(global, 'requestAnimationFrame').mockImplementation((callback) => {
+    const id = ++nextId;
+    pending.set(id, callback);
+    return id;
+  });
+  const cancel = jest.spyOn(global, 'cancelAnimationFrame').mockImplementation((id) => {
+    pending.delete(id);
+  });
+  return {
+    flush: () => {
+      const callbacks = [...pending.values()];
+      pending.clear();
+      callbacks.forEach((callback) => callback(0));
+    },
+    restore: () => {
+      request.mockRestore();
+      cancel.mockRestore();
+    },
+  };
+}
+
+beforeEach(async () => {
   useTagStore.getState().reset();
   mockWithAnyTags.mockReset();
   mockWithAnyTags.mockResolvedValue([]);
@@ -80,11 +104,11 @@ beforeEach(() => {
   });
   useCollectionSelectionStore.setState({ selectionMode: true, selectedIds: new Set(['one', 'two']) });
   useContextualSheetStore.getState().hideContextualSheet();
-  act(() => { tree = TestRenderer.create(<CollectionScreen />); });
+  await act(async () => { tree = TestRenderer.create(<CollectionScreen />); });
 });
 
-afterEach(() => {
-  act(() => tree.unmount());
+afterEach(async () => {
+  await act(async () => tree.unmount());
   useCollectionSelectionStore.getState().cancelSelection();
   useContextualSheetStore.getState().hideContextualSheet();
 });
@@ -134,6 +158,77 @@ it('refreshes an active tag filter after assignment changes without blanking the
   expect(visibleIds()).toEqual(['two']);
   act(() => tree.root.findByType(CollectionToolbar).props.onQueryChange('007'));
   expect(visibleIds()).toEqual([]);
+});
+
+it('keeps restored tag-filter results in bounded virtualized blocks', async () => {
+  await act(async () => {});
+  const entries = Array.from({ length: 200 }, (_, index) => ({
+    id: `item-${index}`, digits: String(index), path: [], addedAt: '2026-01-01T12:00:00.000Z',
+  }));
+  mockWithAnyTags.mockResolvedValue(['item-0']);
+  await act(async () => {
+    useBasketStore.setState({ entries, activeEntries: entries, totalCount: entries.length });
+    useTagStore.getState().toggleFilterTag('tag');
+  });
+  expect(tree.root.findByType(FlatList).props.data.flatMap((block) => block.data)).toHaveLength(1);
+  act(() => useTagStore.getState().clearFilterTags());
+  const list = tree.root.findByType(FlatList).props;
+  expect(list.data.flatMap((block) => block.data)).toHaveLength(200);
+  expect(list.data.every((block) => block.data.length <= 8)).toBe(true);
+  expect(list.data[0].groupEntries).toHaveLength(200);
+  expect(list.initialNumToRender).toBe(4);
+});
+
+it('shows a loader before clearing the tag filter and hides it after the list updates', async () => {
+  await act(async () => {});
+  mockWithAnyTags.mockResolvedValue(['one']);
+  await act(async () => useTagStore.getState().toggleFilterTag('tag'));
+  const frames = mockAnimationFrames();
+  try {
+    act(() => tree.root.findByType(CollectionToolbar).props.onClearTagFilters());
+    expect(tree.root.findAllByProps({ accessibilityLabel: 'Updating Collection' }).length).toBeGreaterThan(0);
+    expect(useTagStore.getState().selectedFilterIds).toEqual(['tag']);
+    act(() => frames.flush());
+    expect(useTagStore.getState().selectedFilterIds).toEqual(['tag']);
+    act(() => frames.flush());
+    expect(useTagStore.getState().selectedFilterIds).toEqual([]);
+    expect(tree.root.findByType(FlatList).props.data.flatMap((block) => block.data)).toHaveLength(2);
+    act(() => frames.flush());
+    expect(tree.root.findAllByProps({ accessibilityLabel: 'Updating Collection' })).toHaveLength(0);
+  } finally {
+    frames.restore();
+  }
+});
+
+it('cancels a pending clear when another tab is selected', async () => {
+  await act(async () => {});
+  await act(async () => useTagStore.getState().toggleFilterTag('tag'));
+  const frames = mockAnimationFrames();
+  try {
+    act(() => tree.root.findByType(CollectionToolbar).props.onClearTagFilters());
+    act(() => tree.root.findByType(CollectionToolbar).props.onFilterChange('favorites'));
+    act(() => frames.flush());
+    expect(useTagStore.getState().selectedFilterIds).toEqual(['tag']);
+    expect(tree.root.findAllByProps({ accessibilityLabel: 'Updating Collection' })).toHaveLength(0);
+  } finally {
+    frames.restore();
+  }
+});
+
+it('shows the same loader when deselecting the last tag chip', async () => {
+  await act(async () => useTagStore.getState().toggleFilterTag('tag'));
+  const frames = mockAnimationFrames();
+  try {
+    act(() => tree.root.findByType(CollectionToolbar).props.onToggleTag('tag'));
+    expect(tree.root.findAllByProps({ accessibilityLabel: 'Updating Collection' }).length).toBeGreaterThan(0);
+    act(() => frames.flush());
+    act(() => frames.flush());
+    expect(useTagStore.getState().selectedFilterIds).toEqual([]);
+    act(() => frames.flush());
+    expect(tree.root.findAllByProps({ accessibilityLabel: 'Updating Collection' })).toHaveLength(0);
+  } finally {
+    frames.restore();
+  }
 });
 
 it('opens find and replace from selection, preserves cancellation, and reports success', () => {

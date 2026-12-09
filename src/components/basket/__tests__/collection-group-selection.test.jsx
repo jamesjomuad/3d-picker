@@ -9,7 +9,12 @@ import { Profiler, act } from 'react';
 import TestRenderer from 'react-test-renderer';
 
 import { CollectionSectionHeader } from '@/components/basket/collection-section-header';
+import { CollectionGroupCard } from '@/components/basket/collection-group-card';
+import { CollectionRow } from '@/components/basket/collection-row';
 import { useCollectionSelectionStore } from '@/store/collectionSelectionStore';
+import { splitBasketSections } from '@/utils/basket-grouping';
+
+jest.mock('@/components/basket/collection-row', () => ({ CollectionRow: () => null }));
 
 jest.mock('@/components/themed-text', () => ({
   ThemedText: ({ children }) => children,
@@ -56,6 +61,29 @@ describe('CollectionSectionHeader group checkbox', () => {
 
     expect(tree.root.findAllByProps({ accessibilityRole: 'checkbox' })).toHaveLength(0);
 
+    act(() => tree.unmount());
+  });
+
+  it('selects the whole date group across virtualized blocks and draws the boundary divider', () => {
+    const data = Array.from({ length: 10 }, (_, index) => ({ id: String(index) }));
+    const blocks = splitBasketSections([{ key: 'today', title: 'Today', count: 10, data }]);
+    useCollectionSelectionStore.getState().startSelection();
+    let tree;
+    act(() => {
+      tree = TestRenderer.create(
+        <>
+          {blocks.map((section) => (
+            <CollectionGroupCard key={section.key} section={section} onToggleGroup={toggleGroup} />
+          ))}
+        </>
+      );
+    });
+    expect(tree.root.findAllByType(CollectionSectionHeader)).toHaveLength(1);
+    const rows = tree.root.findAllByType(CollectionRow);
+    expect(rows[0].props.showDivider).toBe(false);
+    expect(rows[8].props.showDivider).toBe(true);
+    act(() => tree.root.findByProps({ accessibilityRole: 'checkbox' }).props.onPress());
+    expect([...useCollectionSelectionStore.getState().selectedIds]).toEqual(data.map((item) => item.id));
     act(() => tree.unmount());
   });
 

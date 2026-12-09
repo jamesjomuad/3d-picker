@@ -9,10 +9,8 @@ import { useTheme } from '@/hooks/use-theme';
 /**
  * One date group in Collection: a header outside a single shared card.
  *
- * Every pick saved on the same local date lives inside one card, so the card
- * is the group container rather than a wrapper around each row. Thin hairline
- * dividers separate rows without making separate cards. There is no collapse
- * control; the group is always expanded.
+ * Each list item renders a bounded block of the date group's shared card.
+ * Only the first block renders the header; the card continues across blocks.
  *
  * @param {Object} props
  * @param {{key: string, title: string, count: number, data: Array}} props.section
@@ -44,19 +42,25 @@ export const CollectionGroupCard = memo(function CollectionGroupCard({
 }) {
   const theme = useTheme();
   const rowWidth = width == null ? undefined : Math.max(0, width - 2);
+  const firstBlock = section.blockIndex === 0;
+  const lastBlock = section.isLastBlock;
 
   return (
-    <View style={[styles.group, isFirst && styles.firstGroup, { width }]}>
-      <CollectionSectionHeader
-        title={section.title}
-        count={section.count}
-        entries={section.data}
-        onToggleGroup={onToggleGroup}
-        width={width}
-      />
+    <View style={[styles.group, lastBlock && styles.lastGroup, isFirst && styles.firstGroup, { width }]}>
+      {firstBlock ? (
+        <CollectionSectionHeader
+          title={section.title}
+          count={section.count}
+          entries={section.groupEntries}
+          onToggleGroup={onToggleGroup}
+          width={width}
+        />
+      ) : null}
       <View
         style={[
           styles.card,
+          firstBlock && styles.firstCard,
+          lastBlock && styles.lastCard,
           { backgroundColor: theme.backgroundElement, borderColor: theme.border },
         ]}
       >
@@ -66,7 +70,7 @@ export const CollectionGroupCard = memo(function CollectionGroupCard({
             entry={entry}
             width={rowWidth}
             selected={entry.id === selectedId}
-            showDivider={index > 0}
+            showDivider={!firstBlock || index > 0}
             onSelect={onSelect}
             onRequestEdit={onRequestEdit}
             onRequestRemove={onRequestRemove}
@@ -84,15 +88,28 @@ export const CollectionGroupCard = memo(function CollectionGroupCard({
 const styles = StyleSheet.create({
   group: {
     alignSelf: 'center',
+  },
+  lastGroup: {
     marginBottom: Spacing.three,
   },
   firstGroup: {
     marginTop: 5,
   },
   card: {
-    borderWidth: 1,
-    borderRadius: BorderRadius.md,
+    borderLeftWidth: 1,
+    borderRightWidth: 1,
     overflow: 'hidden',
-    paddingVertical: Spacing.half,
+  },
+  firstCard: {
+    borderTopWidth: 1,
+    borderTopLeftRadius: BorderRadius.md,
+    borderTopRightRadius: BorderRadius.md,
+    paddingTop: Spacing.half,
+  },
+  lastCard: {
+    borderBottomWidth: 1,
+    borderBottomLeftRadius: BorderRadius.md,
+    borderBottomRightRadius: BorderRadius.md,
+    paddingBottom: Spacing.half,
   },
 });

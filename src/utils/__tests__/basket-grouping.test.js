@@ -2,7 +2,7 @@
  * Tests for date grouping on the Collection screen
  */
 
-import { UNAVAILABLE_KEY, formatGroupTitle, groupBasketEntries } from '@/utils/basket-grouping';
+import { UNAVAILABLE_KEY, formatGroupTitle, groupBasketEntries, splitBasketSections } from '@/utils/basket-grouping';
 
 const localStamp = (year, month, day, hour = 12, minute = 0) =>
   new Date(year, month - 1, day, hour, minute).toISOString();
@@ -15,6 +15,23 @@ describe('formatGroupTitle', () => {
   it('uses Today and Yesterday for adjacent local dates', () => {
     expect(formatGroupTitle(new Date(2026, 10, 25, 0, 30), now)).toBe('Today');
     expect(formatGroupTitle(new Date(2026, 10, 24, 23, 30), now)).toBe('Yesterday');
+  });
+
+  describe('splitBasketSections', () => {
+    it('bounds each virtualized block while preserving order and whole-group selection data', () => {
+      const data = Array.from({ length: 17 }, (_, index) => ({ id: String(index) }));
+      const other = [{ id: 'other' }];
+      const blocks = splitBasketSections([
+        { key: 'today', title: 'Today', count: data.length, index: 0, data },
+        { key: 'yesterday', title: 'Yesterday', count: 1, index: 1, data: other },
+      ]);
+
+      expect(blocks.map((block) => block.data.length)).toEqual([8, 8, 1, 1]);
+      expect(blocks.flatMap((block) => block.data)).toEqual([...data, ...other]);
+      expect(blocks.slice(0, 3).every((block) => block.groupEntries === data)).toBe(true);
+      expect(blocks.map((block) => block.isLastBlock)).toEqual([false, false, true, true]);
+      expect(new Set(blocks.map((block) => block.key)).size).toBe(4);
+    });
   });
 
   it('uses the full month name for older dates', () => {
