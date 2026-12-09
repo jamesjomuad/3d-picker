@@ -59,8 +59,9 @@ export default function PickerScreen() {
     return state.boards.find((b) => b.id === state.activeBoardId) || state.boards[0] || null;
   });
 
-  // Call Zustand hook at top level (not inside callbacks)
+  // Call Zustand hooks at top level (not inside callbacks)
   const consumePendingSearch = usePendingSearchStore((state) => state.consumePendingSearch);
+  const pendingSearch = usePendingSearchStore((state) => state.pendingSearch); // Read the value
   const searchId = usePendingSearchStore((state) => state.id); // Watch id to detect new values
 
   // One-shot plot request from the Collection tab. The raw param is consumed
@@ -123,19 +124,17 @@ export default function PickerScreen() {
 
   // Handle pending search from Results tab: append to search field when value arrives
   useEffect(() => {
-    if (searchId === 0) return; // Skip initial render
-
-    // Consume the value
-    const value = consumePendingSearch();
-    if (!value) return;
+    if (searchId === 0 || !pendingSearch) return;
 
     // Append to existing search field with comma separator
-    setDraft((prev) => (prev ? `${prev},${value}` : value));
+    setDraft((prev) => (prev ? `${prev},${pendingSearch}` : pendingSearch));
     // Clear any active plot view to show search results instead
     setPlot(null);
     // Clear selection so search results take priority
     clearSelection();
-  }, [searchId, consumePendingSearch, clearSelection]);
+    // Consume the value so it's not used again
+    consumePendingSearch();
+  }, [searchId, pendingSearch, clearSelection, consumePendingSearch]);
 
   useEffect(() => {
     setQuery(settledDraft);
