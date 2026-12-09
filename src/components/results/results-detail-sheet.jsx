@@ -124,8 +124,8 @@ export function ResultsDetailSheet({
 
   const handlePlot = useCallback(() => {
     if (!candidate) return;
-    // Set the search in the store - Picker tab is always mounted and listening
-    usePendingSearchStore.setState({ pendingSearch: candidate.digits });
+    // New request id per tap, so repeating the same digits still applies
+    usePendingSearchStore.getState().setPendingSearch(candidate.digits);
     // Navigate to Picker tab
     router.push('/');
     // Close the detail sheet
@@ -438,10 +438,14 @@ const styles = StyleSheet.create({
     fontVariant: ['tabular-nums'],
   },
   actionGroup: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
     gap: Spacing.one,
     marginTop: Spacing.one,
   },
   editButton: {
+    flexGrow: 1,
+    flexBasis: '45%',
     minHeight: 48,
     borderRadius: BorderRadius.md,
     borderWidth: StyleSheet.hairlineWidth,
@@ -455,6 +459,8 @@ const styles = StyleSheet.create({
     fontWeight: Typography.weight.semibold,
   },
   plotButton: {
+    flexGrow: 1,
+    flexBasis: '45%',
     minHeight: 48,
     borderRadius: BorderRadius.md,
     borderWidth: StyleSheet.hairlineWidth,
@@ -468,6 +474,8 @@ const styles = StyleSheet.create({
     fontWeight: Typography.weight.semibold,
   },
   collectionButton: {
+    flexGrow: 1,
+    flexBasis: '45%',
     minHeight: 48,
     borderRadius: BorderRadius.md,
     borderWidth: StyleSheet.hairlineWidth,
@@ -481,6 +489,7 @@ const styles = StyleSheet.create({
     fontWeight: Typography.weight.semibold,
   },
   feedbackText: {
+    width: '100%',
     fontSize: Typography.size.caption,
     lineHeight: Typography.lineHeight.caption,
     textAlign: 'center',

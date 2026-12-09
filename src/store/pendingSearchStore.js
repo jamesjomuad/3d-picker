@@ -5,21 +5,17 @@ import { create } from 'zustand';
  * Since both tabs are mounted simultaneously, we can't rely on route params
  * alone. This store allows Results to request a search and Picker to consume it.
  */
-export const usePendingSearchStore = create((set) => ({
-  pendingSearch: null,
-  id: 0, // Increment to trigger re-renders even with same value
+export const usePendingSearchStore = create((set, get) => ({
+  // Queue, so several Plot taps before Picker handles them are all appended in order.
+  pendingSearches: [],
 
-  setPendingSearch: (combination) => set((state) => ({ 
-    pendingSearch: combination,
-    id: state.id + 1, // Force re-render by changing id
-  })),
+  setPendingSearch: (combination) =>
+    set((state) => ({ pendingSearches: [...state.pendingSearches, combination] })),
 
-  consumePendingSearch: () => {
-    let result = null;
-    set((state) => {
-      result = state.pendingSearch;
-      return { pendingSearch: null };
-    });
-    return result;
+  // Returns every queued combination and empties the queue.
+  consumePendingSearches: () => {
+    const queued = get().pendingSearches;
+    if (queued.length > 0) set({ pendingSearches: [] });
+    return queued;
   },
 }));

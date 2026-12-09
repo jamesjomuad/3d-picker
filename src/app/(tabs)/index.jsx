@@ -1,4 +1,4 @@
-import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
+import { router, useFocusEffect, useIsFocused, useLocalSearchParams } from 'expo-router';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Alert, ScrollView, StyleSheet, View } from 'react-native';
 
@@ -59,20 +59,10 @@ export default function PickerScreen() {
     return state.boards.find((b) => b.id === state.activeBoardId) || state.boards[0] || null;
   });
 
-  // Call Zustand hook at top level (not inside callbacks)
-  const consumePendingSearch = usePendingSearchStore((state) => state.consumePendingSearch);
-  const pendingSearchRef = useRef(null);
-  
-  // Subscribe to store changes to keep ref in sync
-  useEffect(() => {
-    const unsubscribe = usePendingSearchStore.subscribe(
-      (state) => state.pendingSearch,
-      (value) => {
-        pendingSearchRef.current = value;
-      }
-    );
-    return unsubscribe;
-  }, []);
+  // A Plot request from Results; applied when this screen is focused.
+  const pendingSearches = usePendingSearchStore((state) => state.pendingSearches);
+  const consumePendingSearches = usePendingSearchStore((state) => state.consumePendingSearches);
+  const isFocused = useIsFocused();
 
   // One-shot plot request from the Collection tab. The raw param is consumed
   // once so revisiting this tab never replays an old highlight.
@@ -84,6 +74,10 @@ export default function PickerScreen() {
   // Combination search. `draft` is what the field holds; `query` is what the
   // engine has actually run, once typing pauses or the search key commits it.
   const [draft, setDraft] = useState('');
+  const draftRef = useRef('');
+  useEffect(() => {
+    draftRef.current = draft;
+  }, [draft]);
   const [query, setQuery] = useState('');
   const settledDraft = useDebouncedValue(draft);
   const [activeIndex, setActiveIndex] = useState(0);
@@ -132,22 +126,22 @@ export default function PickerScreen() {
     router.setParams({ [PLOT_PARAM]: '' });
   }, [board, clearSelection, isLoaded, rawPlot]);
 
-  // Handle pending search from Results tab: append to search field when tab is focused
-  useFocusEffect(
-    useCallback(() => {
-      const value = pendingSearchRef.current;
-      if (!value) return;
-
-      // Append to existing search field with comma separator
-      setDraft((prev) => (prev ? `${prev},${value}` : value));
-      // Clear any active plot view to show search results instead
-      setPlot(null);
-      // Clear selection so search results take priority
-      clearSelection();
-      // Consume the value from the store
-      consumePendingSearch();
-    }, [clearSelection, consumePendingSearch])
-  );
+  // Apply queued Plot requests from Results: append each new combination to the
+  // current search. Runs on mount and whenever the queue changes while focused.
+  useEffect(() => {
+    if (!isFocused || pendingSearches.length === 0) return;
+    const queued = consumePendingSearches();
+    const tokens = draftRef.current.split(/[,\s]+/).filter(Boolean);
+    for (const combination of queued) {
+      if (!tokens.includes(combination)) tokens.push(combination);
+    }
+    const next = tokens.join(',');
+    draftRef.current = next;
+    setDraft(next);
+    setQuery(next);
+    setPlot(null);
+    clearSelection();
+  }, [isFocused, pendingSearches, consumePendingSearches, clearSelection]);
 
   useEffect(() => {
     setQuery(settledDraft);
