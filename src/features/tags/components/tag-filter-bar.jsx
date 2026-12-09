@@ -1,4 +1,4 @@
-import { Pressable, StyleSheet, View } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
 
 import { ThemedText } from '@/components/themed-text';
 import { Spacing, Typography } from '@/constants/theme';
@@ -14,7 +14,12 @@ export function TagFilterBar({
 
   return (
     <View style={styles.container}>
-      <View style={styles.tags}>
+      <ScrollView
+        horizontal
+        showsHorizontalScrollIndicator={false}
+        keyboardShouldPersistTaps="handled"
+        style={styles.tagsScroll}
+        contentContainerStyle={styles.tags}>
         {tags.map((tag) => (
           <TagChip
             key={tag.id}
@@ -23,7 +28,7 @@ export function TagFilterBar({
             onPress={() => onToggle(tag.id)}
           />
         ))}
-      </View>
+      </ScrollView>
       {selectedIds.length > 0 ? (
         <Pressable
           onPress={onClear}
@@ -47,10 +52,13 @@ const styles = StyleSheet.create({
     marginTop: Spacing.two,
     paddingBottom: Spacing.two,
   },
-  tags: {
+  tagsScroll: {
     flex: 1,
+    minWidth: 0,
+  },
+  tags: {
     flexDirection: 'row',
-    flexWrap: 'wrap',
+    alignItems: 'center',
     gap: Spacing.one,
   },
   clear: {
