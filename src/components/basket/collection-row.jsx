@@ -268,6 +268,13 @@ export const CollectionRow = memo(function CollectionRow({
           <ThemedText numberOfLines={1} style={styles.digits}>
             {digits}
           </ThemedText>
+          {digitSum !== null ? (
+            <ThemedText
+              numberOfLines={1}
+              style={[styles.digitSum, { color: theme.textSecondary }]}>
+              Σ {digitSum}
+            </ThemedText>
+          ) : null}
           {isMatched ? (
             <View
               style={[
@@ -282,13 +289,6 @@ export const CollectionRow = memo(function CollectionRow({
             </View>
           ) : null}
         </View>
-        {digitSum !== null ? (
-          <ThemedText
-            numberOfLines={1}
-            style={[styles.digitSum, { color: theme.textSecondary }]}>
-            Σ {digitSum}
-          </ThemedText>
-        ) : null}
         <ThemedText
           numberOfLines={1}
           style={[styles.coordinates, { color: theme.textSecondary }]}>
