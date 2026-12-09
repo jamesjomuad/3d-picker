@@ -285,6 +285,15 @@ export const CollectionRow = memo(function CollectionRow({
           style={[styles.coordinates, { color: theme.textSecondary }]}>
           {coordinates}
         </ThemedText>
+        {trashed ? (
+          <ThemedText
+            numberOfLines={1}
+            style={[styles.coordinates, { color: theme.textSecondary }]}>
+            {`Moved to Trash ${deletedTime}`}
+          </ThemedText>
+        ) : null}
+      </View>
+      <View style={styles.trailing}>
         {tags.length > 0 ? (
           <View style={styles.tagsLine} accessibilityLabel={`${tags.length} assigned tags`}>
             {tags.slice(0, 2).map((tag) => (
@@ -297,15 +306,6 @@ export const CollectionRow = memo(function CollectionRow({
             ) : null}
           </View>
         ) : null}
-        {trashed ? (
-          <ThemedText
-            numberOfLines={1}
-            style={[styles.coordinates, { color: theme.textSecondary }]}>
-            {`Moved to Trash ${deletedTime}`}
-          </ThemedText>
-        ) : null}
-      </View>
-      <View style={styles.trailing}>
         <ThemedText
           numberOfLines={1}
           style={[styles.time, { color: theme.textSecondary }]}>
@@ -418,16 +418,20 @@ const styles = StyleSheet.create({
   tagsLine: {
     flexDirection: 'row',
     alignItems: 'center',
-    flexWrap: 'wrap',
     gap: Spacing.one,
+    flexShrink: 1,
+    minWidth: 0,
   },
   moreTags: {
     fontSize: Typography.size.caption,
+    flexShrink: 0,
   },
   trailing: {
     flexDirection: 'row',
     alignItems: 'center',
-    flexShrink: 0,
+    flexShrink: 1,
+    minWidth: 0,
+    maxWidth: '60%',
     gap: Spacing.one,
     marginRight: Spacing.two,
     paddingTop: Spacing.one,

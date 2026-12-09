@@ -14,7 +14,7 @@ import {
 import { TAGS_MIGRATION_STATEMENTS } from '../../tags/database/tags-schema';
 
 export const RESULTS_DATABASE_NAME = 'results.db';
-export const RESULTS_SCHEMA_VERSION = 7;
+export const RESULTS_SCHEMA_VERSION = 8;
 export const RESULTS_PAGE_SIZE = 200;
 
 /** Column order for full-row backup export and restore. Keep in schema order. */
@@ -130,6 +130,8 @@ const MIGRATIONS = Object.freeze({
   5: RESULTS_CORRECTION_MIGRATION_STATEMENTS,
   6: COLLECTION_TRASH_MIGRATION_STATEMENTS,
   7: TAGS_MIGRATION_STATEMENTS,
+  // Re-run idempotent tag DDL for databases stamped at version 7 without those tables.
+  8: TAGS_MIGRATION_STATEMENTS,
 });
 
 /** Every migration for one schema version. Unknown versions are no-ops. */

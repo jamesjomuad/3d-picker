@@ -96,7 +96,7 @@ describe('results database initialization', () => {
     expect(sql).toContain('idx_results_game_code');
     expect(sql).toContain('idx_results_slot');
     expect(sql).toContain('CREATE UNIQUE INDEX IF NOT EXISTS idx_results_source_id');
-    expect(__dbState.userVersion).toBe(7);
+    expect(__dbState.userVersion).toBe(8);
     expect(sql).toContain('ALTER TABLE lotto_results ADD COLUMN original_combination TEXT');
     expect(sql).toContain('ALTER TABLE lotto_results ADD COLUMN corrected_combination TEXT');
     expect(sql).toContain('ALTER TABLE lotto_results ADD COLUMN is_manually_corrected INTEGER NOT NULL DEFAULT 0');
@@ -111,12 +111,23 @@ describe('results database initialization', () => {
   });
 
   it('does not downgrade a newer schema', async () => {
-    __dbState.userVersion = 7;
+    __dbState.userVersion = 99;
     await getResultsDatabase();
 
     const sql = __database.execAsync.mock.calls.map(([statement]) => statement).join('\n');
     expect(sql).not.toContain('CREATE TABLE IF NOT EXISTS lotto_results');
-    expect(__dbState.userVersion).toBe(7);
+    expect(__dbState.userVersion).toBe(99);
+  });
+
+  it('repairs tag tables when an existing database already has schema version 7', async () => {
+    __dbState.userVersion = 7;
+
+    await getResultsDatabase();
+
+    const sql = __database.execAsync.mock.calls.map(([statement]) => statement).join('\n');
+    expect(sql).toContain('CREATE TABLE IF NOT EXISTS tags');
+    expect(sql).toContain('CREATE TABLE IF NOT EXISTS taggables');
+    expect(__dbState.userVersion).toBe(8);
   });
 });
 

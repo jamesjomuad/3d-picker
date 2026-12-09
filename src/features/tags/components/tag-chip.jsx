@@ -92,6 +92,7 @@ const styles = StyleSheet.create({
   compact: {
     minHeight: 20,
     paddingHorizontal: Spacing.one,
+    flexShrink: 1,
   },
   label: {
     maxWidth: 160,
@@ -103,6 +104,7 @@ const styles = StyleSheet.create({
     maxWidth: 96,
     fontSize: 10,
     lineHeight: 14,
+    flexShrink: 1,
   },
   removeHitTarget: {
     ...StyleSheet.absoluteFillObject,

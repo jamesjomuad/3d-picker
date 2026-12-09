@@ -9,7 +9,10 @@ import { act } from 'react';
 import TestRenderer from 'react-test-renderer';
 
 import { CollectionRow } from '@/components/basket/collection-row';
+import { ThemedText } from '@/components/themed-text';
 import { useCollectionSelectionStore } from '@/store/collectionSelectionStore';
+import { useTagStore } from '@/features/tags/store/tagStore';
+import { formatAddedTime } from '@/utils/basket-format';
 
 jest.mock('@/components/themed-text', () => ({
   ThemedText: ({ children }) => children,
@@ -79,6 +82,7 @@ function renderedText(tree) {
 
 beforeEach(() => {
   useCollectionSelectionStore.setState({ selectionMode: false, selectedIds: new Set() });
+  useTagStore.setState({ assignments: {} });
 });
 
 describe('Collection match highlight', () => {
@@ -121,6 +125,26 @@ describe('Collection match highlight', () => {
       star.props.onPress({ stopPropagation: jest.fn() });
     });
     expect(onToggleFavorite).toHaveBeenCalledWith('item-first', true);
+
+    act(() => tree.unmount());
+  });
+
+  it('renders compact tags immediately before the time', () => {
+    useTagStore.setState({
+      assignments: {
+        [baseEntry.id]: [{ id: 'tag-1', name: 'Doubles', color: '#D9A441' }],
+      },
+    });
+    const tree = renderRow(baseEntry);
+    const tagContainer = tree.root.findByProps({ accessibilityLabel: '1 assigned tags' });
+
+    const siblings = tagContainer.parent.children;
+    const time = siblings.find((node) =>
+      node.type === ThemedText && node.props.children === formatAddedTime(baseEntry.addedAt)
+    );
+    expect(siblings.indexOf(time)).toBe(siblings.indexOf(tagContainer) + 1);
+    expect(tagContainer.parent.props.style.flexDirection).toBe('row');
+    expect(renderedText(tree)).toContain('Doubles');
 
     act(() => tree.unmount());
   });

@@ -44,6 +44,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: Spacing.two,
+    marginTop: Spacing.two,
     paddingBottom: Spacing.two,
   },
   tags: {
