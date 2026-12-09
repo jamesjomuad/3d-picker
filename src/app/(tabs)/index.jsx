@@ -121,7 +121,7 @@ export default function PickerScreen() {
     router.setParams({ [PLOT_PARAM]: '' });
   }, [board, clearSelection, isLoaded, rawPlot]);
 
-  // Handle pending search from Results tab: populate search field when value arrives
+  // Handle pending search from Results tab: append to search field when value arrives
   useEffect(() => {
     if (!pendingSearch) return;
 
@@ -129,8 +129,8 @@ export default function PickerScreen() {
     const value = consumePendingSearch();
     if (!value) return;
 
-    // Set the search field to the combination digits
-    setDraft(value);
+    // Append to existing search field with comma separator
+    setDraft((prev) => (prev ? `${prev},${value}` : value));
     // Clear any active plot view to show search results instead
     setPlot(null);
     // Clear selection so search results take priority
