@@ -61,7 +61,7 @@ export default function PickerScreen() {
 
   // Call Zustand hook at top level (not inside callbacks)
   const consumePendingSearch = usePendingSearchStore((state) => state.consumePendingSearch);
-  const pendingSearch = usePendingSearchStore((state) => state.pendingSearch);
+  const searchId = usePendingSearchStore((state) => state.id); // Watch id to detect new values
 
   // One-shot plot request from the Collection tab. The raw param is consumed
   // once so revisiting this tab never replays an old highlight.
@@ -123,9 +123,9 @@ export default function PickerScreen() {
 
   // Handle pending search from Results tab: append to search field when value arrives
   useEffect(() => {
-    if (!pendingSearch) return;
+    if (searchId === 0) return; // Skip initial render
 
-    // Consume the value immediately
+    // Consume the value
     const value = consumePendingSearch();
     if (!value) return;
 
@@ -135,7 +135,7 @@ export default function PickerScreen() {
     setPlot(null);
     // Clear selection so search results take priority
     clearSelection();
-  }, [pendingSearch, consumePendingSearch, clearSelection]);
+  }, [searchId, consumePendingSearch, clearSelection]);
 
   useEffect(() => {
     setQuery(settledDraft);

@@ -7,8 +7,12 @@ import { create } from 'zustand';
  */
 export const usePendingSearchStore = create((set) => ({
   pendingSearch: null,
+  id: 0, // Increment to trigger re-renders even with same value
 
-  setPendingSearch: (combination) => set({ pendingSearch: combination }),
+  setPendingSearch: (combination) => set((state) => ({ 
+    pendingSearch: combination,
+    id: state.id + 1, // Force re-render by changing id
+  })),
 
   consumePendingSearch: () => {
     let result = null;
