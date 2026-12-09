@@ -61,6 +61,7 @@ export default function PickerScreen() {
 
   // Call Zustand hook at top level (not inside callbacks)
   const consumePendingSearch = usePendingSearchStore((state) => state.consumePendingSearch);
+  const pendingSearch = usePendingSearchStore((state) => state.pendingSearch);
 
   // One-shot plot request from the Collection tab. The raw param is consumed
   // once so revisiting this tab never replays an old highlight.
@@ -120,20 +121,21 @@ export default function PickerScreen() {
     router.setParams({ [PLOT_PARAM]: '' });
   }, [board, clearSelection, isLoaded, rawPlot]);
 
-  // Handle pending search from Results tab: populate search field when tab is focused
-  useFocusEffect(
-    useCallback(() => {
-      const pending = consumePendingSearch();
-      if (!pending) return;
+  // Handle pending search from Results tab: populate search field when value arrives
+  useEffect(() => {
+    if (!pendingSearch) return;
 
-      // Set the search field to the combination digits
-      setDraft(pending);
-      // Clear any active plot view to show search results instead
-      setPlot(null);
-      // Clear selection so search results take priority
-      clearSelection();
-    }, [clearSelection, consumePendingSearch])
-  );
+    // Consume the value immediately
+    const value = consumePendingSearch();
+    if (!value) return;
+
+    // Set the search field to the combination digits
+    setDraft(value);
+    // Clear any active plot view to show search results instead
+    setPlot(null);
+    // Clear selection so search results take priority
+    clearSelection();
+  }, [pendingSearch, consumePendingSearch, clearSelection]);
 
   useEffect(() => {
     setQuery(settledDraft);
