@@ -3,6 +3,18 @@
 All notable changes to 3D Picker are documented in this file.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project adheres to [semantic versioning](https://semver.org/).
 
+## [2.7.0] - 2026-12-10
+
+### Added
+- Results preview has a Copy action that copies the winning combination, keeping leading zeros.
+- Plot appends each combination to the Angle Board search as a comma-separated list, skipping exact duplicates.
+
+### Improved
+- Results preview actions use a compact two-row layout, and Outcome and duplicate draw-date details are removed.
+
+### Fixed
+- Plot now fills the Angle Board search field, whether the Picker tab is already mounted or not.
+
 ## [2.6.0] - 2026-12-09
 
 ### Added

@@ -2,6 +2,15 @@ import { InfoLink, InfoScreen } from '@/components/info/info-screen';
 
 const SECTIONS = [
   {
+    title: 'Version 2.7.0 — December 10, 2026',
+    items: [
+      'Copy the winning combination from the Results preview, keeping leading zeros',
+      'Plot appends combinations to the Angle Board search as a comma-separated list, skipping duplicates',
+      'Compact two-row Results preview actions without Outcome details',
+      'Fixed Plot not filling the Angle Board search field',
+    ],
+  },
+  {
     title: 'Version 2.6.0 — December 9, 2026',
     items: [
       'Create and manage tags, assign them to Collection picks, and filter by tags',
