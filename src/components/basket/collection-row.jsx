@@ -27,6 +27,7 @@ import {
 } from '@/store/collectionSelectionVisuals';
 import { formatAddedTime } from '@/utils/basket-format';
 import { getPathReference } from '@/utils/cell-reference';
+import { getDigitSum } from '@/utils/digit-sum';
 import { TagChip } from '@/features/tags/components/tag-chip';
 
 const CHECKBOX_SIZE = 22;
@@ -91,6 +92,7 @@ export const CollectionRow = memo(function CollectionRow({
     () => getPathReference(entry.path).split(' → ').join(' · '),
     [entry.path]
   );
+  const digitSum = useMemo(() => getDigitSum(digits), [digits]);
 
   // Read once for initial native props. Later mode changes are applied to the
   // mounted view, not through a React subscription.
@@ -280,6 +282,13 @@ export const CollectionRow = memo(function CollectionRow({
             </View>
           ) : null}
         </View>
+        {digitSum !== null ? (
+          <ThemedText
+            numberOfLines={1}
+            style={[styles.digitSum, { color: theme.textSecondary }]}>
+            Σ {digitSum}
+          </ThemedText>
+        ) : null}
         <ThemedText
           numberOfLines={1}
           style={[styles.coordinates, { color: theme.textSecondary }]}>
@@ -396,6 +405,10 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     flexShrink: 1,
     gap: Spacing.one,
+  },
+  digitSum: {
+    fontSize: Typography.size.caption,
+    lineHeight: Typography.lineHeight.caption,
   },
   matchBadge: {
     flexShrink: 0,

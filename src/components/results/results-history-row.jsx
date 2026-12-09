@@ -14,6 +14,7 @@ import {
   formatDrawDate,
   getDrawDisplayState,
 } from '@/utils/results-history';
+import { getDigitSum } from '@/utils/digit-sum';
 
 const DRAW_STATE_LABELS = {
   [DRAW_DISPLAY_STATES.PENDING]: 'PENDING',
@@ -129,6 +130,8 @@ export const ResultsHistoryRow = memo(function ResultsHistoryRow({
             ? theme.primary
             : theme.textSecondary;
 
+        const digitSum = isAvailable ? getDigitSum(record.result) : null;
+
         return (
           <Pressable
             key={session.key}
@@ -152,6 +155,16 @@ export const ResultsHistoryRow = memo(function ResultsHistoryRow({
                     record.result
                   )}`}
                 />
+                {digitSum !== null && (
+                  <Text
+                    maxFontSizeMultiplier={1.2}
+                    style={[
+                      styles.digitSum,
+                      { color: theme.textSecondary },
+                    ]}>
+                    Σ {digitSum}
+                  </Text>
+                )}
               </View>
             ) : (
               <Text
@@ -199,6 +212,11 @@ const styles = StyleSheet.create({
   },
   combinationBlock: {
     alignItems: 'center',
+  },
+  digitSum: {
+    fontSize: Typography.size.caption,
+    lineHeight: Typography.lineHeight.caption,
+    marginTop: Spacing.half,
   },
   headerText: {
     fontSize: Typography.size.caption,
