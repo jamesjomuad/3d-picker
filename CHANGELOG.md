@@ -3,6 +3,21 @@
 All notable changes to 3D Picker are documented in this file.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project adheres to [semantic versioning](https://semver.org/).
 
+## [2.6.0] - 2026-12-09
+
+### Added
+- Create and manage custom tags, assign them to Collection picks individually or in bulk, and filter by tags.
+- Include tags and assignments in backups.
+- Suggest adding a valid new combination when a Collection search has no match.
+
+### Improved
+- Collection batches tag updates and uses smaller virtualized groups for smoother filtering.
+- Tag filter chips scroll horizontally, and a loading indicator appears while clearing filters.
+- Collection pick tag chips appear inline before the time.
+
+### Fixed
+- Initialize tag tables for existing databases before loading tags.
+
 ## [2.5.0] - 2026-12-07
 
 ### Added

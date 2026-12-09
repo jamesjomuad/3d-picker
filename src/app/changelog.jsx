@@ -2,6 +2,17 @@ import { InfoLink, InfoScreen } from '@/components/info/info-screen';
 
 const SECTIONS = [
   {
+    title: 'Version 2.6.0 — December 9, 2026',
+    items: [
+      'Create and manage tags, assign them to Collection picks, and filter by tags',
+      'Tags and assignments are included in backups',
+      'Add valid new combinations directly from an empty Collection search',
+      'Faster Collection tag updates and smaller virtualized groups',
+      'Tag filters scroll horizontally, with a loading indicator while clearing filters',
+      'Fixed tag table initialization for existing databases',
+    ],
+  },
+  {
     title: 'Version 2.5.0 — December 7, 2026',
     items: [
       'Import combinations into Collection from pasted text, with a preview of duplicates and existing picks',
