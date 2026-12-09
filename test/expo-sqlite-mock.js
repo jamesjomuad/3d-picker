@@ -623,17 +623,30 @@ function applyImplementations() {
       const columns = sql.match(/INTO taggables\s*\(([^)]*)\)/i)?.[1]
         ?.split(',')
         .map((column) => column.trim()) ?? TAGGABLE_COLUMNS;
-      const row = Object.fromEntries(columns.map((column, index) => [column, params[index] ?? null]));
-      if (!state.tags.has(row.tag_id)) {
-        throw new Error('FOREIGN KEY constraint failed');
+      let changes = 0;
+      for (let offset = 0; offset < params.length; offset += columns.length) {
+        const row = Object.fromEntries(columns.map((column, index) => [column, params[offset + index] ?? null]));
+        if (!state.tags.has(row.tag_id)) {
+          throw new Error('FOREIGN KEY constraint failed');
+        }
+        const key = `${row.tag_id}\u0000${row.taggable_type}\u0000${row.taggable_id}`;
+        if (state.taggables.has(key)) {
+          if (/OR IGNORE/i.test(sql)) continue;
+          throw new Error('UNIQUE constraint failed: taggables');
+        }
+        state.taggables.set(key, row);
+        changes += 1;
       }
-      const key = `${row.tag_id}\u0000${row.taggable_type}\u0000${row.taggable_id}`;
-      if (state.taggables.has(key)) {
-        if (/OR IGNORE/i.test(sql)) return { changes: 0 };
-        throw new Error('UNIQUE constraint failed: taggables');
+      return { changes };
+    }
+
+    if (/DELETE FROM taggables\s+WHERE tag_id = \? AND taggable_type = \?\s+AND taggable_id IN/i.test(sql)) {
+      const [tagId, type, ...ids] = params;
+      let changes = 0;
+      for (const id of ids) {
+        if (state.taggables.delete(`${tagId}\u0000${type}\u0000${id}`)) changes += 1;
       }
-      state.taggables.set(key, row);
-      return { changes: 1 };
+      return { changes };
     }
 
     if (/DELETE FROM taggables\s+WHERE tag_id = \? AND taggable_type = \? AND taggable_id = \?/i.test(sql)) {

@@ -9,10 +9,21 @@ import { CollectionFindReplaceDialog } from '@/components/basket/collection-find
 import { CollectionToolbar } from '@/components/basket/collection-toolbar';
 import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import { Toast } from '@/components/ui/toast';
+import { useTagStore } from '@/features/tags/store/tagStore';
 import { useBasketStore } from '@/store/basketStore';
 import { useCollectionSelectionStore } from '@/store/collectionSelectionStore';
 import { useContextualSheetStore } from '@/store/contextualSheetStore';
 
+const mockWithAnyTags = jest.fn(async () => []);
+jest.mock('@/features/tags', () => ({
+  Tag: { getWithUsageCounts: jest.fn(async () => []) },
+  Taggable: {
+    getTagsForEntities: jest.fn(async (_type, ids) =>
+      Object.fromEntries(ids.map((id) => [id, []]))),
+    withAnyTags: (...args) => mockWithAnyTags(...args),
+  },
+  deleteTaggableAssignmentsForEntity: jest.fn(),
+}));
 jest.mock('expo-router', () => ({ router: { navigate: jest.fn() } }));
 jest.mock('@/components/basket/basket-entry-sheet', () => ({ BasketEntrySheet: () => null }));
 jest.mock('@/components/basket/collection-empty-state', () => ({ CollectionEmptyState: () => null }));
@@ -28,6 +39,7 @@ jest.mock('@/components/ui/button', () => ({ Button: () => null }));
 jest.mock('@/components/ui/confirm-dialog', () => ({ ConfirmDialog: () => null }));
 jest.mock('@/components/ui/toast', () => ({ Toast: () => null }));
 jest.mock('@/components/ui/swipe-action-row', () => ({ closeAllSwipeActions: jest.fn() }));
+jest.mock('@/features/tags/components/tag-selection-modal', () => ({ TagSelectionModal: () => null }));
 jest.mock('@/hooks/use-theme', () => ({ useTheme: () => ({ background: '#fff' }) }));
 jest.mock('@/hooks/use-color-scheme', () => ({ useColorScheme: () => 'light' }));
 jest.mock('@/hooks/use-screen-insets', () => ({
@@ -57,6 +69,9 @@ function openMove() {
 }
 
 beforeEach(() => {
+  useTagStore.getState().reset();
+  mockWithAnyTags.mockReset();
+  mockWithAnyTags.mockResolvedValue([]);
   move = jest.fn();
   useBasketStore.setState({
     entries: active, activeEntries: active, favoriteEntries: [], trashedEntries: [],
@@ -97,6 +112,28 @@ it('retains the original search input for suggestion validation without changing
   expect(useBasketStore.getState().entries.map((entry) => entry.digits)).toEqual(['123']);
   act(() => useBasketStore.getState().reset());
   expect(tree.root.findByType(CollectionToolbar).props.query).toBe('');
+});
+
+it('refreshes an active tag filter after assignment changes without blanking the list', async () => {
+  await act(async () => {});
+  mockWithAnyTags.mockResolvedValueOnce(['one']);
+  await act(async () => {
+    useTagStore.getState().toggleFilterTag('tag');
+  });
+  const visibleIds = () => tree.root.findByType(FlatList).props.data
+    .flatMap((section) => section.data.map((entry) => entry.id));
+  expect(visibleIds()).toEqual(['one']);
+
+  let resolveFilter;
+  mockWithAnyTags.mockReturnValueOnce(new Promise((resolve) => { resolveFilter = resolve; }));
+  act(() => {
+    useTagStore.getState().setEntityTags('two', [{ id: 'tag', name: 'Tag' }]);
+  });
+  expect(visibleIds()).toEqual(['one']);
+  await act(async () => resolveFilter(['two']));
+  expect(visibleIds()).toEqual(['two']);
+  act(() => tree.root.findByType(CollectionToolbar).props.onQueryChange('007'));
+  expect(visibleIds()).toEqual([]);
 });
 
 it('opens find and replace from selection, preserves cancellation, and reports success', () => {

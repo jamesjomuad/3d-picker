@@ -218,6 +218,7 @@ export const useBasketStore = create((set, get) => {
         const state = get();
         set({
           ...snapshotState(snapshot, state.filter, state.query),
+          snapshotVersion: state.snapshotVersion + 1,
           isLoaded: true,
           isLoading: false,
           loadError: null,
@@ -242,6 +243,8 @@ export const useBasketStore = create((set, get) => {
   return {
     /** @type {Array<Object>} Current tab/search view */
     entries: [],
+
+    snapshotVersion: 0,
 
     /** @type {Array<Object>} Complete active Collection dataset */
     activeEntries: [],
@@ -631,11 +634,12 @@ export const useBasketStore = create((set, get) => {
      * Does not touch SQLite; Clear Data clears every table in one transaction.
      */
     reset: () => {
-      set({
+      set((state) => ({
         entries: [],
         activeEntries: [],
         favoriteEntries: [],
         trashedEntries: [],
+        snapshotVersion: state.snapshotVersion + 1,
         filter: 'all',
         query: '',
         totalCount: 0,
@@ -644,7 +648,7 @@ export const useBasketStore = create((set, get) => {
         isLoaded: true,
         isLoading: false,
         loadError: null,
-      });
+      }));
     },
 
     /** Move all active picks to Trash. Legacy data never returns. */
@@ -674,6 +678,7 @@ export const useBasketStore = create((set, get) => {
         const state = get();
         set({
           ...snapshotState(snapshot, state.filter, state.query),
+          snapshotVersion: state.snapshotVersion + 1,
           isLoaded: true,
           isLoading: false,
           loadError: null,

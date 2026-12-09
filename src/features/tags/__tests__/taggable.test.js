@@ -100,6 +100,27 @@ describe('reusable Tag and Taggable API', () => {
       .toEqual([existing.id]);
   });
 
+  it('batches bulk writes across SQLite parameter boundaries', async () => {
+    const ids = Array.from({ length: 405 }, (_, index) => `bulk-${index}`);
+    for (let index = 0; index < ids.length; index += 1) {
+      await save(ids[index], `bulk-${index}`);
+    }
+    const tag = await Tag.create({ name: 'Batch' });
+    __database.runAsync.mockClear();
+    expect(await Taggable.attachToMany('collection_item', ids, [tag.id])).toBe(405);
+    expect(__database.runAsync.mock.calls.filter(([sql]) => /INSERT OR IGNORE INTO taggables/i.test(sql)))
+      .toHaveLength(5);
+    expect(await Taggable.attachToMany('collection_item', ids, [tag.id])).toBe(0);
+    const assignments = await Taggable.getTagsForEntities('collection_item', ids);
+    expect(Object.values(assignments)).toHaveLength(405);
+    expect(assignments[ids[404]]).toEqual([expect.objectContaining({ id: tag.id })]);
+    __database.runAsync.mockClear();
+    expect(await Taggable.detachFromMany('collection_item', ids, [tag.id])).toBe(405);
+    expect(__database.runAsync.mock.calls.filter(([sql]) => /DELETE FROM taggables/i.test(sql)))
+      .toHaveLength(2);
+    expect(__dbState.taggables.size).toBe(0);
+  });
+
   it('filters with OR and AND semantics and omits trashed Collection entries', async () => {
     await save('normal', '010');
     await save('double', '011');

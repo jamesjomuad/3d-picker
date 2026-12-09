@@ -223,16 +223,21 @@ async function updateBulkAssignments(type, entityIds, tagReferences, operation) 
     await assertEntitiesExist(txn, type, ids);
     const tagIds = await resolveRequestedTagIds(txn, references);
     const now = new Date().toISOString();
-    for (const entityId of ids) {
-      for (const tagId of tagIds) {
+    for (const tagId of tagIds) {
+      const batchSize = operation === 'attach'
+        ? SQLITE_PARAMETER_BATCH_SIZE / 4
+        : SQLITE_PARAMETER_BATCH_SIZE;
+      for (let index = 0; index < ids.length; index += batchSize) {
+        const batch = ids.slice(index, index + batchSize);
         const sql = operation === 'attach'
           ? `INSERT OR IGNORE INTO taggables
-             (tag_id, taggable_type, taggable_id, created_at) VALUES (?, ?, ?, ?)`
-          : `DELETE FROM taggables
-             WHERE tag_id = ? AND taggable_type = ? AND taggable_id = ?`;
+             (tag_id, taggable_type, taggable_id, created_at)
+             VALUES ${batch.map(() => '(?, ?, ?, ?)').join(', ')}`
+          : `DELETE FROM taggables WHERE tag_id = ? AND taggable_type = ?
+             AND taggable_id IN (${batch.map(() => '?').join(', ')})`;
         const params = operation === 'attach'
-          ? [tagId, type, entityId, now]
-          : [tagId, type, entityId];
+          ? batch.flatMap((id) => [tagId, type, id, now])
+          : [tagId, type, ...batch];
         const result = await txn.runAsync(sql, params);
         changes += Number(result?.changes ?? 0);
       }

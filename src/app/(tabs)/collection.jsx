@@ -107,6 +107,7 @@ export default function CollectionScreen() {
         : state.activeEntries
   );
   const isLoaded = useBasketStore((state) => state.isLoaded);
+  const snapshotVersion = useBasketStore((state) => state.snapshotVersion);
   const isLoading = useBasketStore((state) => state.isLoading);
   const loadError = useBasketStore((state) => state.loadError);
   const filter = useBasketStore((state) => state.filter);
@@ -136,6 +137,8 @@ export default function CollectionScreen() {
   const loadTags = useTagStore((state) => state.load);
   const reloadTags = useTagStore((state) => state.reloadTags);
   const setEntityTags = useTagStore((state) => state.setEntityTags);
+  const setEntitiesTags = useTagStore((state) => state.setEntitiesTags);
+  const assignmentVersion = useTagStore((state) => state.assignmentVersion);
   const toggleFilterTag = useTagStore((state) => state.toggleFilterTag);
   const clearFilterTags = useTagStore((state) => state.clearFilterTags);
 
@@ -186,11 +189,12 @@ export default function CollectionScreen() {
   const scrollOffsetsByFilterRef = useRef({ all: 0, favorites: 0, trash: 0 });
   const pendingScrollRestoreRef = useRef(null);
 
+  const tagFilterKey = selectedTagIds.join('\u0000');
   const entries = useMemo(() => {
     if (filter === 'trash' || selectedTagIds.length === 0) return collectionEntries;
-    if (!tagFilterEntityIds) return [];
-    return collectionEntries.filter((entry) => tagFilterEntityIds.has(entry.id));
-  }, [collectionEntries, filter, selectedTagIds.length, tagFilterEntityIds]);
+    if (tagFilterEntityIds?.key !== tagFilterKey) return [];
+    return collectionEntries.filter((entry) => tagFilterEntityIds.ids.has(entry.id));
+  }, [collectionEntries, filter, selectedTagIds.length, tagFilterEntityIds, tagFilterKey]);
   const collectionEntityIds = useMemo(
     () => [...activeEntries, ...trashedEntries].map((entry) => entry.id),
     [activeEntries, trashedEntries]
@@ -255,7 +259,7 @@ export default function CollectionScreen() {
   useEffect(() => {
     if (!isLoaded) return;
     let active = true;
-    loadTags(collectionEntityIds).then((success) => {
+    loadTags(collectionEntityIds, { snapshotVersion }).then((success) => {
       if (!active || success) return;
       const error = useTagStore.getState().loadError;
       Alert.alert(
@@ -266,7 +270,7 @@ export default function CollectionScreen() {
     return () => {
       active = false;
     };
-  }, [collectionEntityIds, isLoaded, loadTags]);
+  }, [collectionEntityIds, isLoaded, loadTags, snapshotVersion]);
 
   useEffect(() => {
     let active = true;
@@ -277,15 +281,13 @@ export default function CollectionScreen() {
       };
     }
 
-    setTagFilterEntityIds(new Set());
     Taggable.withAnyTags('collection_item', selectedTagIds)
       .then((ids) => {
-        if (active) setTagFilterEntityIds(new Set(ids));
+        if (active) setTagFilterEntityIds({ key: tagFilterKey, ids: new Set(ids) });
       })
       .catch((error) => {
         console.error('Failed to filter Collection by tags:', error);
         if (active) {
-          setTagFilterEntityIds(new Set());
           Alert.alert(
             'Could not filter by tags',
             error?.message || 'Please try again.'
@@ -295,7 +297,7 @@ export default function CollectionScreen() {
     return () => {
       active = false;
     };
-  }, [filter, selectedTagIds]);
+  }, [activeEntries, assignmentVersion, filter, selectedTagIds, tagFilterKey]);
 
   useEffect(() => {
     if (pendingScrollRestoreRef.current !== filter) return;
@@ -727,9 +729,7 @@ export default function CollectionScreen() {
           'collection_item',
           bulkTagEntityIds
         );
-        for (const id of bulkTagEntityIds) {
-          setEntityTags(id, refreshed[id] ?? EMPTY_TAGS);
-        }
+        setEntitiesTags(refreshed);
         const tagsRefreshed = await reloadTags();
         if (!tagsRefreshed) {
           Alert.alert('Tags assigned', 'Assignments were saved, but tag counts could not be refreshed.');
@@ -764,6 +764,7 @@ export default function CollectionScreen() {
     bulkTagEntityIds,
     reloadTags,
     setEntityTags,
+    setEntitiesTags,
     showMutationError,
     showToast,
     tagSelectionMode,
@@ -777,9 +778,7 @@ export default function CollectionScreen() {
         'collection_item',
         bulkTagEntityIds
       );
-      for (const id of bulkTagEntityIds) {
-        setEntityTags(id, refreshed[id] ?? EMPTY_TAGS);
-      }
+      setEntitiesTags(refreshed);
       const tagsRefreshed = await reloadTags();
       if (!tagsRefreshed) {
         Alert.alert('Tags removed', 'Assignments were updated, but tag counts could not be refreshed.');
@@ -796,7 +795,7 @@ export default function CollectionScreen() {
   }, [
     bulkTagEntityIds,
     reloadTags,
-    setEntityTags,
+    setEntitiesTags,
     showMutationError,
     showToast,
     tagSelectionMode,

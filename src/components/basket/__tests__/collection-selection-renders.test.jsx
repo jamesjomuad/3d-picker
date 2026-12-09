@@ -9,6 +9,7 @@ import { Profiler, act } from 'react';
 import TestRenderer from 'react-test-renderer';
 
 import { CollectionRow } from '@/components/basket/collection-row';
+import { useTagStore } from '@/features/tags/store/tagStore';
 import { useCollectionSelectionStore } from '@/store/collectionSelectionStore';
 
 jest.mock('@/components/themed-text', () => ({
@@ -69,6 +70,7 @@ const second = {
 
 beforeEach(() => {
   useCollectionSelectionStore.setState({ selectionMode: false, selectedIds: new Set() });
+  useTagStore.getState().reset();
   mockSwipeActions = [];
 });
 
@@ -144,6 +146,29 @@ describe('Collection selection render isolation', () => {
     expect(renders.first).toBe(2);
     expect(renders.second).toBe(1);
 
+    act(() => tree.unmount());
+  });
+
+  it('re-renders only the row whose tag assignment changes', () => {
+    const renders = { first: 0, second: 0 };
+    let tree;
+    act(() => {
+      tree = TestRenderer.create(
+        <>
+          <Profiler id="first" onRender={() => (renders.first += 1)}>
+            <CollectionRow entry={first} width={320} />
+          </Profiler>
+          <Profiler id="second" onRender={() => (renders.second += 1)}>
+            <CollectionRow entry={second} width={320} />
+          </Profiler>
+        </>
+      );
+    });
+    const tag = { id: 'tag', name: 'Test', slug: 'test', color: null };
+    act(() => useTagStore.getState().setEntitiesTags({ 'item-first': [tag] }));
+    expect(renders).toEqual({ first: 2, second: 1 });
+    act(() => useTagStore.getState().setEntityTags('item-first', [{ ...tag }]));
+    expect(renders).toEqual({ first: 2, second: 1 });
     act(() => tree.unmount());
   });
 
