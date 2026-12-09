@@ -21,11 +21,13 @@ import {
 } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 import { useCollectionSelectionStore } from '@/store/collectionSelectionStore';
+import { EMPTY_TAGS, useTagStore } from '@/features/tags/store/tagStore';
 import {
   selectionModeProgress,
 } from '@/store/collectionSelectionVisuals';
 import { formatAddedTime } from '@/utils/basket-format';
 import { getPathReference } from '@/utils/cell-reference';
+import { TagChip } from '@/features/tags/components/tag-chip';
 
 const CHECKBOX_SIZE = 22;
 const FAVORITE_ICON_SIZE = IconSize.small;
@@ -79,6 +81,7 @@ export const CollectionRow = memo(function CollectionRow({
   const isMatched = Boolean(match);
   const rowRef = useRef(null);
   const checked = useCollectionSelectionStore((state) => state.selectedIds.has(entryId));
+  const tags = useTagStore((state) => state.assignments[entryId] ?? EMPTY_TAGS);
   const time = useMemo(() => formatAddedTime(entry.addedAt), [entry.addedAt]);
   const deletedTime = useMemo(
     () => (trashed ? formatAddedTime(entry.deletedAt) : ''),
@@ -282,6 +285,18 @@ export const CollectionRow = memo(function CollectionRow({
           style={[styles.coordinates, { color: theme.textSecondary }]}>
           {coordinates}
         </ThemedText>
+        {tags.length > 0 ? (
+          <View style={styles.tagsLine} accessibilityLabel={`${tags.length} assigned tags`}>
+            {tags.slice(0, 2).map((tag) => (
+              <TagChip key={tag.id} tag={tag} compact />
+            ))}
+            {tags.length > 2 ? (
+              <ThemedText themeColor="textSecondary" style={styles.moreTags}>
+                {`+${tags.length - 2}`}
+              </ThemedText>
+            ) : null}
+          </View>
+        ) : null}
         {trashed ? (
           <ThemedText
             numberOfLines={1}
@@ -399,6 +414,15 @@ const styles = StyleSheet.create({
     fontSize: Typography.size.caption,
     lineHeight: Typography.lineHeight.caption,
     fontVariant: ['tabular-nums'],
+  },
+  tagsLine: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    flexWrap: 'wrap',
+    gap: Spacing.one,
+  },
+  moreTags: {
+    fontSize: Typography.size.caption,
   },
   trailing: {
     flexDirection: 'row',

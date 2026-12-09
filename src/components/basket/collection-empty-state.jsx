@@ -19,11 +19,13 @@ export function CollectionEmptyState({
   rawQuery,
   isTrash,
   hasFavoritesFilter,
+  hasTagFilter = false,
   onRetry,
   onClearQuery,
   onShowAll,
   onGoToPicker,
   onAdded,
+  onClearTagFilters,
 }) {
   const theme = useTheme();
 
@@ -57,7 +59,16 @@ export function CollectionEmptyState({
 
   return (
     <View style={[styles.container, { width }]}>
-      {hasQuery ? (
+      {hasTagFilter ? (
+        <>
+          <ThemedText themeColor="textSecondary" style={styles.text}>
+            No picks match the selected tags and current filters.
+          </ThemedText>
+          <Button size="sm" onPress={onClearTagFilters} icon="xmark.circle">
+            Clear tag filters
+          </Button>
+        </>
+      ) : hasQuery ? (
         <>
           <ThemedText themeColor="textSecondary" style={styles.text}>
             No {isTrash ? 'trashed ' : ''}picks match that search. Try a shorter digit

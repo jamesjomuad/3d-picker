@@ -17,6 +17,7 @@ import { formatAddedAt } from '@/utils/basket-format';
 import { HEADER_WIDTH, calculateCellSize, getBoardSize } from '@/utils/board-layout';
 import { MAX_RESULTS } from '@/utils/combination-search';
 import { AppIcon } from '@/components/ui/app-icon';
+import { TagChip } from '@/features/tags/components/tag-chip';
 
 /**
  * Detail sheet for one saved basket pick.
@@ -48,6 +49,9 @@ import { AppIcon } from '@/components/ui/app-icon';
  * @param {boolean} [props.trashed=false] - show Trash detail and actions
  * @param {(id: string) => void} [props.onRestore] - restore this Trash entry
  * @param {(id: string) => void} [props.onRequestPermanentDelete] - confirm permanent deletion
+ * @param {Array<Object>} [props.tags=[]] - Tags assigned to this active entry
+ * @param {() => void} [props.onOpenTagSelector] - Open the entry tag selector
+ * @param {(tagId: string) => void} [props.onRemoveTag] - Detach one tag
  */
 export function BasketEntrySheet({
   visible,
@@ -63,6 +67,9 @@ export function BasketEntrySheet({
   trashed = false,
   onRestore,
   onRequestPermanentDelete,
+  tags = [],
+  onOpenTagSelector,
+  onRemoveTag,
 }) {
   const theme = useTheme();
   const insets = useSafeAreaInsets();
@@ -154,6 +161,33 @@ export function BasketEntrySheet({
               <ThemedText themeColor="destructive" style={styles.errorText}>
                 {plotError}
               </ThemedText>
+            ) : null}
+            {tags.length > 0 || !trashed ? (
+              <View style={styles.tagsSection}>
+                <ThemedText style={styles.tagsTitle}>Tags</ThemedText>
+                <View style={styles.tagsRow}>
+                  {tags.map((tag) => (
+                    <TagChip
+                      key={tag.id}
+                      tag={tag}
+                      onRemove={trashed ? undefined : () => onRemoveTag?.(tag.id)}
+                    />
+                  ))}
+                  {tags.length === 0 ? (
+                    <ThemedText themeColor="textSecondary" style={styles.noTags}>
+                      No tags assigned
+                    </ThemedText>
+                  ) : null}
+                </View>
+                {!trashed ? (
+                  <SheetAction
+                    label={tags.length > 0 ? 'Edit Tags' : 'Assign Tags'}
+                    icon="tag"
+                    onPress={onOpenTagSelector}
+                    theme={theme}
+                  />
+                ) : null}
+              </View>
             ) : null}
           </ScrollView>
           <View style={styles.actionArea}>
@@ -315,6 +349,24 @@ const styles = StyleSheet.create({
     paddingHorizontal: Spacing.three,
     fontSize: Typography.size.body,
     lineHeight: Typography.lineHeight.body,
+  },
+  tagsSection: {
+    gap: Spacing.one,
+    paddingHorizontal: Spacing.three,
+    paddingVertical: Spacing.two,
+  },
+  tagsTitle: {
+    fontSize: Typography.size.body,
+    fontWeight: Typography.weight.semibold,
+  },
+  tagsRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    gap: Spacing.one,
+  },
+  noTags: {
+    fontSize: Typography.size.caption,
   },
   actionRow: {
     flexDirection: 'row',

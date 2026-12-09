@@ -8,6 +8,7 @@ import { Button } from '@/components/ui/button';
 import { IconButton } from '@/components/ui/icon-button';
 import { BorderRadius, Spacing, TouchTarget, Typography } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
+import { TagFilterBar } from '@/features/tags/components/tag-filter-bar';
 
 import { CollectionSearchField } from './collection-search-field';
 
@@ -22,6 +23,7 @@ export function CollectionToolbar({
   totalCount, favoriteCount, trashCount, visibleCount, isTrash,
   allVisibleSelected, onCancelSelection, onSelectAll, onOpenManual, onOpenImport,
   onStartSelection, onShare, onClearAll, onFilterChange, onQueryChange, onClearQuery,
+  tags = [], selectedTagIds = [], onToggleTag, onClearTagFilters, onManageTags,
 }) {
   const theme = useTheme();
   const insets = useSafeAreaInsets();
@@ -121,6 +123,14 @@ export function CollectionToolbar({
             );
           })}
         </View>
+        {!isTrash && (
+          <TagFilterBar
+            tags={tags}
+            selectedIds={selectedTagIds}
+            onToggle={onToggleTag}
+            onClear={onClearTagFilters}
+          />
+        )}
       </View>
       <Modal visible={moreOpen && !selectionMode} transparent animationType="fade" onRequestClose={() => setMoreOpen(false)}>
         <Pressable style={styles.backdrop} onPress={() => setMoreOpen(false)} accessibilityRole="button" accessibilityLabel="Close Collection actions">
@@ -131,6 +141,7 @@ export function CollectionToolbar({
             <ScrollView keyboardShouldPersistTaps="handled">
               <MenuAction label="Add combination" icon="plus" onPress={() => chooseAction(onOpenManual)} />
               <MenuAction label="Import combinations" icon="doc.text" onPress={() => chooseAction(onOpenImport)} />
+              <MenuAction label="Manage Tags" icon="tag" onPress={() => chooseAction(onManageTags)} />
               {totalCount > 0 && <MenuAction label="Share Collection" icon="square.and.arrow.up" onPress={() => chooseAction(onShare)} />}
               {!isTrash && totalCount > 0 && <MenuAction label="Clear All" icon="trash" onPress={() => chooseAction(onClearAll)} destructive />}
             </ScrollView>

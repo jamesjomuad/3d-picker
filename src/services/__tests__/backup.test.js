@@ -12,6 +12,10 @@ import {
   RESULTS_SCHEMA_VERSION,
   RESULTS_TABLE_COLUMNS,
 } from '@/features/results/database/results-schema';
+import {
+  TAGGABLES_TABLE_COLUMNS,
+  TAGS_TABLE_COLUMNS,
+} from '@/features/tags/database/tags-schema';
 import * as boardStorage from '../board-storage';
 
 import {
@@ -84,6 +88,29 @@ function seedCollection(entry) {
   return row;
 }
 
+function tagRow(overrides = {}) {
+  return {
+    id: 'tag-doubles',
+    name: 'Doubles',
+    slug: 'doubles-tag-doubles',
+    name_key: 'doubles',
+    color: '#D9A441',
+    created_at: '2026-01-03T00:00:00.000Z',
+    updated_at: '2026-01-03T00:00:00.000Z',
+    ...overrides,
+  };
+}
+
+function taggableRow(overrides = {}) {
+  return {
+    tag_id: 'tag-doubles',
+    taggable_type: 'collection_item',
+    taggable_id: ENTRY.id,
+    created_at: '2026-01-03T00:00:00.000Z',
+    ...overrides,
+  };
+}
+
 function rowsFrom(columns, rows) {
   return rows.map((row) => columns.map((column) => (row[column] === undefined ? null : row[column])));
 }
@@ -93,6 +120,8 @@ function databasePayload({
   resultMetadata = [],
   collection = [],
   collectionMetadata = [],
+  tags = [],
+  taggables = [],
 } = {}) {
   return {
     version: 1,
@@ -117,6 +146,16 @@ function databasePayload({
         table: 'collection_metadata',
         columns: COLLECTION_METADATA_TABLE_COLUMNS,
         rows: rowsFrom(COLLECTION_METADATA_TABLE_COLUMNS, collectionMetadata),
+      },
+      tags: {
+        table: 'tags',
+        columns: TAGS_TABLE_COLUMNS,
+        rows: rowsFrom(TAGS_TABLE_COLUMNS, tags),
+      },
+      taggables: {
+        table: 'taggables',
+        columns: TAGGABLES_TABLE_COLUMNS,
+        rows: rowsFrom(TAGGABLES_TABLE_COLUMNS, taggables),
       },
     },
   };
@@ -149,6 +188,8 @@ describe('backup service', () => {
     __dbState.metadata.clear();
     __dbState.collectionRows.clear();
     __dbState.collectionMetadata.clear();
+    __dbState.tags.clear();
+    __dbState.taggables.clear();
     __dbState.userVersion = 0;
     resetResultsDatabaseForTests();
     await AsyncStorage.clear();
@@ -167,6 +208,13 @@ describe('backup service', () => {
     __dbState.metadata.set('display_limit', '200');
     const collectionRow = seedCollection(ENTRY);
     __dbState.collectionMetadata.set('collection_legacy_imported', 'true');
+    const tag = tagRow();
+    const assignment = taggableRow();
+    __dbState.tags.set(tag.id, tag);
+    __dbState.taggables.set(
+      `${assignment.tag_id}\u0000${assignment.taggable_type}\u0000${assignment.taggable_id}`,
+      assignment
+    );
 
     const backup = await createBackup();
 
@@ -188,6 +236,12 @@ describe('backup service', () => {
     ]);
     expect(backup.data.database.tables.collection_metadata.rows).toEqual([
       ['collection_legacy_imported', 'true', null],
+    ]);
+    expect(backup.data.database.tables.tags.rows).toEqual([
+      TAGS_TABLE_COLUMNS.map((column) => tag[column] ?? null),
+    ]);
+    expect(backup.data.database.tables.taggables.rows).toEqual([
+      TAGGABLES_TABLE_COLUMNS.map((column) => assignment[column] ?? null),
     ]);
   });
 
@@ -262,6 +316,20 @@ describe('backup service', () => {
     );
   });
 
+  it('accepts older v2 database snapshots without tag tables', () => {
+    const legacy = backupDocument();
+    legacy.schemaVersion = RESULTS_SCHEMA_VERSION - 1;
+    legacy.data.database.schemaVersion = RESULTS_SCHEMA_VERSION - 1;
+    delete legacy.data.database.tables.tags;
+    delete legacy.data.database.tables.taggables;
+
+    const parsed = parseBackup(JSON.stringify(legacy));
+
+    expect(parsed.valid).toBe(true);
+    expect(parsed.backup.data.database.tables.tags.rows).toEqual([]);
+    expect(parsed.backup.data.database.tables.taggables.rows).toEqual([]);
+  });
+
   it('rejects invalid and incompatible files', () => {
     expect(parseBackup('{')).toEqual({
       valid: false,
@@ -308,6 +376,8 @@ describe('backup service', () => {
         resultMetadata: [{ key: 'display_limit', value: '200' }],
         collection: [buildCollectionRow(ENTRY)],
         collectionMetadata: [{ key: 'collection_legacy_imported', value: 'true' }],
+        tags: [tagRow()],
+        taggables: [taggableRow()],
       }),
     }));
     await restoreBackup(incoming);
@@ -318,6 +388,10 @@ describe('backup service', () => {
     expect(__dbState.metadata.get('display_limit')).toBe('200');
     expect([...__dbState.collectionRows.values()][0].combination).toBe('007');
     expect(__dbState.collectionMetadata.get('collection_legacy_imported')).toBe('true');
+    expect(__dbState.tags.get('tag-doubles')).toEqual(tagRow());
+    expect(__dbState.taggables.get('tag-doubles\u0000collection_item\u0000entry-007')).toEqual(
+      taggableRow()
+    );
     expect(await AsyncStorage.getItem('***')).toBe(
       JSON.stringify({ version: 1, themeMode: 'dark' })
     );
@@ -439,6 +513,40 @@ describe('backup service', () => {
     );
   });
 
+  it('merges tags before their assignments and keeps existing assignments', async () => {
+    await saveLibrary(LIBRARY);
+    seedCollection(ENTRY);
+    const existingTag = tagRow();
+    const existingAssignment = taggableRow();
+    __dbState.tags.set(existingTag.id, existingTag);
+    __dbState.taggables.set(
+      `${existingAssignment.tag_id}\u0000${existingAssignment.taggable_type}\u0000${existingAssignment.taggable_id}`,
+      existingAssignment
+    );
+    const addedTag = tagRow({
+      id: 'tag-lucky',
+      name: 'Lucky',
+      slug: 'lucky-tag-lucky',
+      name_key: 'lucky',
+      color: '#79A88A',
+    });
+    const addedAssignment = taggableRow({ tag_id: addedTag.id });
+    const incoming = parseDocument(backupDocument({
+      database: databasePayload({
+        tags: [existingTag, addedTag],
+        taggables: [existingAssignment, addedAssignment],
+      }),
+    }));
+
+    const summary = await mergeBackup(incoming);
+
+    expect(summary.tables.tags).toMatchObject({ added: 1, skipped: 1, conflicts: 0 });
+    expect(summary.tables.taggables).toMatchObject({ added: 1, skipped: 1, conflicts: 0 });
+    expect(__dbState.tags.has(addedTag.id)).toBe(true);
+    expect(__dbState.taggables.size).toBe(2);
+    expect(__dbState.collectionRows.has(ENTRY.id)).toBe(true);
+  });
+
   it('rolls back a failed merge before returning an error', async () => {
     await saveLibrary(LIBRARY);
     seedResult(resultRow({ id: 'original', source_id: 'original-source' }));
@@ -461,6 +569,13 @@ describe('backup service', () => {
     seedResult(resultRow());
     seedCollection(ENTRY);
     __dbState.metadata.set('history_cursors', 'cursor-1');
+    const tag = tagRow();
+    const assignment = taggableRow();
+    __dbState.tags.set(tag.id, tag);
+    __dbState.taggables.set(
+      `${assignment.tag_id}\u0000${assignment.taggable_type}\u0000${assignment.taggable_id}`,
+      assignment
+    );
 
     const snapshot = createBackup();
     await restoreBackup(parseDocument(await snapshot));

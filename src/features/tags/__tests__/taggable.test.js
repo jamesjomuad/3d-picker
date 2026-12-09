@@ -1,0 +1,151 @@
+import { __database, __dbState, __resetSqliteMock } from '../../../../test/expo-sqlite-mock';
+import {
+  deleteCollectionEntryPermanently,
+  getCollectionEntryByDigits,
+  removeCollectionEntry,
+  restoreCollectionEntry,
+  saveCollectionEntry,
+} from '@/features/collection/database/collection-repository';
+import { resetResultsDatabaseForTests } from '@/features/results/database/results-database';
+import { Tag, Taggable } from '@/features/tags';
+
+const path = [{ row: 0, column: 0 }];
+
+beforeEach(() => {
+  __resetSqliteMock();
+  resetResultsDatabaseForTests();
+});
+
+async function save(id, digits) {
+  return saveCollectionEntry({ id, digits, path });
+}
+
+describe('reusable Tag and Taggable API', () => {
+  it('creates, renames, recolors, and deletes tags with normalized validation', async () => {
+    const tag = await Tag.create({ name: '  Doubles  ', color: '#d9a441' });
+    expect(tag).toMatchObject({
+      name: 'Doubles',
+      slug: 'doubles',
+      color: '#D9A441',
+    });
+
+    await expect(Tag.create({ name: 'doubles' })).rejects.toThrow(/already exists/i);
+    await expect(Tag.create({ name: '  ' })).rejects.toThrow(/required/i);
+    await expect(Tag.create({ name: 'valid', color: 'red' })).rejects.toThrow(/hex color/i);
+    await Tag.create({ name: 'A Tag' });
+    await expect(Tag.create({ name: 'a-tag' })).rejects.toThrow(/already exists/i);
+
+    const updated = await Tag.update(tag.id, {
+      name: 'Repeated Digits',
+      color: '#79A88A',
+    });
+    expect(updated).toMatchObject({
+      id: tag.id,
+      name: 'Repeated Digits',
+      slug: 'repeated-digits',
+      color: '#79A88A',
+    });
+    expect(await Tag.updateColor(tag.id, null)).toMatchObject({ color: null });
+    expect(await Tag.delete(tag.id)).toBe(true);
+    expect(await Tag.delete(tag.id)).toBe(false);
+  });
+
+  it('attaches, detaches, and syncs by either tag ID or normalized slug', async () => {
+    await save('one', '001');
+    const first = await Tag.create({ name: 'Normal' });
+    const second = await Tag.create({ name: 'Lucky' });
+
+    await Taggable.attach('collection_item', 'one', ['normal', first.id, 'lucky']);
+    expect(__dbState.taggables.size).toBe(2);
+    expect(await Taggable.getTags('collection_item', 'one')).toEqual(
+      expect.arrayContaining([expect.objectContaining({ id: first.id }), expect.objectContaining({ id: second.id })])
+    );
+
+    await expect(
+      Taggable.attach('collection_item', 'one', ['missing'])
+    ).rejects.toThrow(/unknown tag/i);
+    await Taggable.detach('collection_item', 'one', [first.id]);
+    expect((await Taggable.getTags('collection_item', 'one')).map((tag) => tag.id)).toEqual([second.id]);
+
+    await Taggable.sync('collection_item', 'one', [first.id]);
+    expect((await Taggable.getTags('collection_item', 'one')).map((tag) => tag.id)).toEqual([first.id]);
+    await Taggable.sync('collection_item', 'one', []);
+    expect(await Taggable.getTags('collection_item', 'one')).toEqual([]);
+  });
+
+  it('uses one transaction for bulk operations, preserves other tags, and excludes Trash', async () => {
+    await save('one', '001');
+    await save('two', '002');
+    await save('trashed', '003');
+    await removeCollectionEntry('trashed');
+    const existing = await Tag.create({ name: 'Existing' });
+    const selected = await Tag.create({ name: 'Selected' });
+
+    await Taggable.attach('collection_item', 'one', [existing.id]);
+    __database.withExclusiveTransactionAsync.mockClear();
+    await Taggable.attachToMany('collection_item', ['one', 'two'], [selected.id]);
+    expect(__database.withExclusiveTransactionAsync).toHaveBeenCalledTimes(1);
+    expect((await Taggable.getTags('collection_item', 'one')).map((tag) => tag.id).sort())
+      .toEqual([existing.id, selected.id].sort());
+    expect((await Taggable.getTags('collection_item', 'two')).map((tag) => tag.id))
+      .toEqual([selected.id]);
+
+    await Taggable.detachFromMany('collection_item', ['one', 'two'], [selected.id]);
+    expect((await Taggable.getTags('collection_item', 'one')).map((tag) => tag.id))
+      .toEqual([existing.id]);
+    await expect(
+      Taggable.attachToMany('collection_item', ['one', 'trashed'], [selected.id])
+    ).rejects.toThrow(/unknown or inactive/i);
+    expect((await Taggable.getTags('collection_item', 'one')).map((tag) => tag.id))
+      .toEqual([existing.id]);
+  });
+
+  it('filters with OR and AND semantics and omits trashed Collection entries', async () => {
+    await save('normal', '010');
+    await save('double', '011');
+    await save('both', '012');
+    await save('trash', '013');
+    const normal = await Tag.create({ name: 'Normal' });
+    const doubles = await Tag.create({ name: 'Doubles' });
+    await Taggable.attach('collection_item', 'normal', [normal.id]);
+    await Taggable.attach('collection_item', 'double', [doubles.id]);
+    await Taggable.attach('collection_item', 'both', [normal.id, doubles.id]);
+    await Taggable.attach('collection_item', 'trash', [normal.id]);
+    await removeCollectionEntry('trash');
+
+    expect(new Set(await Taggable.withAnyTags('collection_item', [normal.id, doubles.id])))
+      .toEqual(new Set(['normal', 'double', 'both']));
+    expect(await Taggable.withAllTags('collection_item', [normal.id, doubles.id]))
+      .toEqual(['both']);
+    expect(new Set(await Taggable.withAnyTags('collection_item', [])))
+      .toEqual(new Set(['normal', 'double', 'both']));
+    await expect(Taggable.withAnyTags('unknown_type', [])).rejects.toThrow(/unsupported/i);
+  });
+
+  it('keeps assignments through Trash and removes them only on permanent deletion', async () => {
+    const entry = await save('one', '001');
+    const tag = await Tag.create({ name: 'Keep' });
+    await Taggable.attach('collection_item', entry.id, [tag.id]);
+
+    await removeCollectionEntry(entry.id);
+    expect(await Taggable.getTags('collection_item', entry.id)).toHaveLength(1);
+    await restoreCollectionEntry(entry.id);
+    expect(await Taggable.getTags('collection_item', entry.id)).toHaveLength(1);
+
+    await removeCollectionEntry(entry.id);
+    expect(await deleteCollectionEntryPermanently(entry.id)).toBe(1);
+    expect(await Taggable.getTags('collection_item', entry.id)).toEqual([]);
+    expect(await getCollectionEntryByDigits('001')).toBeNull();
+    expect(__dbState.taggables.size).toBe(0);
+  });
+
+  it('deleting a tag never deletes its Collection item', async () => {
+    const entry = await save('one', '001');
+    const tag = await Tag.create({ name: 'Temporary' });
+    await Taggable.attach('collection_item', entry.id, [tag.id]);
+
+    await Tag.delete(tag.id);
+    expect(await getCollectionEntryByDigits('001')).toMatchObject({ id: entry.id });
+    expect(__dbState.taggables.size).toBe(0);
+  });
+});

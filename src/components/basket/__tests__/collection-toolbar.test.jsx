@@ -30,6 +30,7 @@ function props(overrides = {}) {
     onOpenImport: jest.fn(), onStartSelection: jest.fn(), onShare: jest.fn(),
     onClearAll: jest.fn(), onFilterChange: jest.fn(), onQueryChange: jest.fn(),
     onClearQuery: jest.fn(),
+    onManageTags: jest.fn(), onToggleTag: jest.fn(), onClearTagFilters: jest.fn(),
     ...overrides,
   };
 }
@@ -85,6 +86,25 @@ describe('CollectionToolbar action hierarchy', () => {
     expect(tree.root.findAllByProps({ accessibilityLabel: 'Share Collection' })).toHaveLength(0);
     expect(tree.root.findAllByProps({ accessibilityLabel: 'Clear All' })).toHaveLength(0);
     expect(tree.root.findByProps({ accessibilityLabel: 'Import combinations' })).toBeTruthy();
+    act(() => tree.unmount());
+  });
+
+  it('opens tag management and applies clearable tag filters', () => {
+    const handlers = props({
+      tags: [{ id: 'tag-1', name: 'Doubles', color: '#D9A441' }],
+      selectedTagIds: ['tag-1'],
+    });
+    let tree;
+    act(() => { tree = TestRenderer.create(<CollectionToolbar {...handlers} />); });
+
+    act(() => tree.root.findByProps({ accessibilityLabel: 'Deselect Doubles tag' }).props.onPress());
+    expect(handlers.onToggleTag).toHaveBeenCalledWith('tag-1');
+    act(() => tree.root.findByProps({ accessibilityLabel: 'Clear tag filters' }).props.onPress());
+    expect(handlers.onClearTagFilters).toHaveBeenCalledTimes(1);
+
+    act(() => tree.root.findByProps({ accessibilityLabel: 'More Collection actions' }).props.onPress());
+    act(() => tree.root.findByProps({ accessibilityLabel: 'Manage Tags' }).props.onPress());
+    expect(handlers.onManageTags).toHaveBeenCalledTimes(1);
     act(() => tree.unmount());
   });
 });

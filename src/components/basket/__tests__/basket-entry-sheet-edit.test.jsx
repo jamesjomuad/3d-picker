@@ -122,9 +122,7 @@ describe('BasketEntrySheet edit action', () => {
     ).toEqual(['Plot on Active Board', 'Edit', 'Remove from Collection', 'Move to Today', 'Close']);
 
     const scrollView = tree.root.findByType('ScrollView');
-    expect(
-      scrollView.findAll((node) => typeof node.props.accessibilityLabel === 'string')
-    ).toHaveLength(0);
+    expect(scrollView.findByProps({ accessibilityLabel: 'Assign Tags' })).toBeTruthy();
 
     const sheet = tree.root.find(
       (node) => node.type === 'View' && typeof node.props.onStartShouldSetResponder === 'function'
@@ -185,6 +183,45 @@ describe('BasketEntrySheet edit action', () => {
     });
     act(() => tree.root.findByProps({ accessibilityLabel: 'Move to Today' }).props.onPress());
     expect(onMoveToToday).toHaveBeenCalledWith('entry-1');
+    act(() => tree.unmount());
+  });
+
+  it('shows assigned tags and opens the tag selector for active entries', () => {
+    const onOpenTagSelector = jest.fn();
+    const onRemoveTag = jest.fn();
+    const tag = { id: 'tag-1', name: 'Doubles', color: '#D9A441' };
+    let tree;
+    act(() => {
+      tree = create(
+        <BasketEntrySheet
+          visible
+          entry={{ id: 'entry-1', digits: '007', path: [] }}
+          tags={[tag]}
+          onClose={jest.fn()}
+          onOpenTagSelector={onOpenTagSelector}
+          onRemoveTag={onRemoveTag}
+        />
+      );
+    });
+
+    expect(tree.root.findAllByType('Text').some((node) => node.props.children === 'Doubles')).toBe(true);
+    act(() => tree.root.findByProps({ accessibilityLabel: 'Remove Doubles tag' }).props.onPress());
+    expect(onRemoveTag).toHaveBeenCalledWith('tag-1');
+    act(() => tree.root.findByProps({ accessibilityLabel: 'Edit Tags' }).props.onPress());
+    expect(onOpenTagSelector).toHaveBeenCalledTimes(1);
+    act(() => tree.update(
+      <BasketEntrySheet
+        visible
+        entry={{ id: 'entry-1', digits: '007', path: [] }}
+        tags={[tag]}
+        trashed
+        onClose={jest.fn()}
+        onOpenTagSelector={onOpenTagSelector}
+        onRemoveTag={onRemoveTag}
+      />
+    ));
+    expect(tree.root.findAllByProps({ accessibilityLabel: 'Remove Doubles tag' })).toHaveLength(0);
+    expect(tree.root.findAllByProps({ accessibilityLabel: 'Edit Tags' })).toHaveLength(0);
     act(() => tree.unmount());
   });
 });

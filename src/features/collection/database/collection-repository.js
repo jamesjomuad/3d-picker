@@ -19,6 +19,7 @@ import {
   COLLECTION_METADATA_KEYS,
   COLLECTION_TABLE_NAME,
 } from './collection-schema';
+import { deleteTaggableAssignmentsForEntity } from '@/features/tags';
 
 const SELECT_COLUMNS =
   'id, combination, coordinates, added_at, is_favorite, source_json, matched_result_id, matched_draw_date, matched_game_code, matched_at, deleted_at';
@@ -703,16 +704,25 @@ export async function restoreCollectionEntries(ids) {
 export async function deleteCollectionEntryPermanently(id) {
   if (typeof id !== 'string' || id.length === 0) return 0;
   const db = await readyDatabase();
-  const result = await db.runAsync(
-    `DELETE FROM ${COLLECTION_TABLE_NAME} WHERE id = ? AND deleted_at IS NOT NULL`,
-    [id]
-  );
-  return Number(result?.changes ?? 0);
+  let deleted = 0;
+  await db.withExclusiveTransactionAsync(async (txn) => {
+    const result = await txn.runAsync(
+      `DELETE FROM ${COLLECTION_TABLE_NAME} WHERE id = ? AND deleted_at IS NOT NULL`,
+      [id]
+    );
+    deleted = Number(result?.changes ?? 0);
+    if (deleted > 0) {
+      await deleteTaggableAssignmentsForEntity(txn, 'collection_item', id);
+    }
+  });
+  return deleted;
 }
 
 /** Permanently delete several trashed entries in one transaction. */
 export async function deleteCollectionEntriesPermanently(ids) {
-  const cleanIds = Array.isArray(ids) ? ids.filter((id) => typeof id === 'string' && id) : [];
+  const cleanIds = [...new Set(
+    Array.isArray(ids) ? ids.filter((id) => typeof id === 'string' && id) : []
+  )];
   if (cleanIds.length === 0) return 0;
 
   const db = await readyDatabase();
@@ -723,7 +733,11 @@ export async function deleteCollectionEntriesPermanently(ids) {
         `DELETE FROM ${COLLECTION_TABLE_NAME} WHERE id = ? AND deleted_at IS NOT NULL`,
         [id]
       );
-      deleted += Number(result?.changes ?? 0);
+      const changes = Number(result?.changes ?? 0);
+      deleted += changes;
+      if (changes > 0) {
+        await deleteTaggableAssignmentsForEntity(txn, 'collection_item', id);
+      }
     }
   });
   return deleted;
@@ -732,10 +746,20 @@ export async function deleteCollectionEntriesPermanently(ids) {
 /** Permanently remove every Trash entry. Active rows are never touched. */
 export async function emptyCollectionTrash() {
   const db = await readyDatabase();
-  const result = await db.runAsync(
-    `DELETE FROM ${COLLECTION_TABLE_NAME} WHERE deleted_at IS NOT NULL`
-  );
-  return Number(result?.changes ?? 0);
+  let deleted = 0;
+  await db.withExclusiveTransactionAsync(async (txn) => {
+    const rows = await txn.getAllAsync(
+      `SELECT id FROM ${COLLECTION_TABLE_NAME} WHERE deleted_at IS NOT NULL`
+    );
+    for (const row of rows) {
+      await deleteTaggableAssignmentsForEntity(txn, 'collection_item', row.id);
+    }
+    const result = await txn.runAsync(
+      `DELETE FROM ${COLLECTION_TABLE_NAME} WHERE deleted_at IS NOT NULL`
+    );
+    deleted = Number(result?.changes ?? 0);
+  });
+  return deleted;
 }
 
 /**
@@ -771,6 +795,10 @@ export async function replaceCollectionEntries(entries) {
 
   const db = await readyDatabase();
   await db.withExclusiveTransactionAsync(async (txn) => {
+    await txn.runAsync(
+      'DELETE FROM taggables WHERE taggable_type = ?',
+      ['collection_item']
+    );
     await txn.runAsync(`DELETE FROM ${COLLECTION_TABLE_NAME}`);
     for (const entry of normalized) {
       await insertEntry(txn, entry);

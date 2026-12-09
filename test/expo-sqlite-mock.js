@@ -35,11 +35,30 @@ const COLLECTION_COLUMNS = [
   'source_json',
 ];
 
+const TAG_COLUMNS = [
+  'id',
+  'name',
+  'slug',
+  'name_key',
+  'color',
+  'created_at',
+  'updated_at',
+];
+
+const TAGGABLE_COLUMNS = [
+  'tag_id',
+  'taggable_type',
+  'taggable_id',
+  'created_at',
+];
+
 const state = {
   rows: new Map(),
   metadata: new Map(),
   collectionRows: new Map(),
   collectionMetadata: new Map(),
+  tags: new Map(),
+  taggables: new Map(),
   userVersion: 0,
   openedNames: [],
   activeTransactions: 0,
@@ -53,6 +72,8 @@ function snapshotState() {
       [...state.collectionRows].map(([key, value]) => [key, { ...value }])
     ),
     collectionMetadata: new Map(state.collectionMetadata),
+    tags: new Map([...state.tags].map(([key, value]) => [key, { ...value }])),
+    taggables: new Map([...state.taggables].map(([key, value]) => [key, { ...value }])),
     userVersion: state.userVersion,
   };
 }
@@ -62,6 +83,8 @@ function restoreState(snapshot) {
   state.metadata = snapshot.metadata;
   state.collectionRows = snapshot.collectionRows;
   state.collectionMetadata = snapshot.collectionMetadata;
+  state.tags = snapshot.tags;
+  state.taggables = snapshot.taggables;
   state.userVersion = snapshot.userVersion;
 }
 
@@ -224,11 +247,15 @@ function applyImplementations() {
       );
       return row ? { ...row } : null;
     }
+    if (/FROM tags WHERE id = \?/i.test(sql)) {
+      const row = state.tags.get(params[0]);
+      return row ? { ...row } : null;
+    }
     return null;
   });
 
   database.getAllAsync.mockImplementation(async (sql, params = []) => {
-    if (/SELECT id, source_id, game_code, game_name, draw_date, slot, numbers, extra_numbers, prize_amount, currency, winners_count, winners_status, server_time, fetched_at, updated_at, record_json FROM lotto_results/i.test(sql)) {
+    if (/SELECT id, source_id, game_code, game_name, draw_date, slot, numbers, original_combination, corrected_combination, is_manually_corrected, extra_numbers, prize_amount, currency, winners_count, winners_status, server_time, fetched_at, updated_at, record_json FROM lotto_results/i.test(sql)) {
       return [...state.rows.values()]
         .sort((a, b) => String(a.id).localeCompare(String(b.id)))
         .map((row) => Object.fromEntries(
@@ -307,6 +334,112 @@ function applyImplementations() {
       return [...state.collectionMetadata]
         .sort(([a], [b]) => String(a).localeCompare(String(b)))
         .map(([key, value]) => ({ key, value, updated_at: null }));
+    }
+
+    if (/FROM tags AS tags/i.test(sql)) {
+      const type = params[0];
+      return [...state.tags.values()]
+        .sort((a, b) => String(a.name).localeCompare(String(b.name)))
+        .map((tag) => ({
+          ...tag,
+          usage_count: [...state.taggables.values()].filter(
+            (row) => row.tag_id === tag.id && row.taggable_type === type
+          ).length,
+        }));
+    }
+
+    if (/FROM tags WHERE id IN/i.test(sql)) {
+      const half = Math.floor(params.length / 2);
+      const identifiers = new Set(params.slice(0, half).map((value) => String(value).toLowerCase()));
+      return [...state.tags.values()]
+        .filter((tag) =>
+          identifiers.has(tag.id.toLowerCase()) ||
+          identifiers.has(tag.slug.toLowerCase())
+        )
+        .map(({ id, slug }) => ({ id, slug }));
+    }
+
+    if (/FROM tags/i.test(sql)) {
+      const tags = [...state.tags.values()];
+      if (/WHERE id = \?/i.test(sql)) {
+        return tags.filter((tag) => tag.id === params[0]);
+      }
+      if (/ORDER BY name COLLATE NOCASE/i.test(sql)) {
+        tags.sort((a, b) => String(a.name).localeCompare(String(b.name)));
+      } else {
+        tags.sort((a, b) => String(a.id).localeCompare(String(b.id)));
+      }
+      if (/SELECT id, name, slug, color, created_at, updated_at/i.test(sql)) {
+        return tags.map(({ id, name, slug, color, created_at, updated_at }) => ({
+          id, name, slug, color, created_at, updated_at,
+        }));
+      }
+      return tags.map((tag) => ({ ...tag }));
+    }
+
+    if (/FROM taggables\s+JOIN collection_items AS entities/i.test(sql)) {
+      const type = params[0];
+      const tagPlaceholders = sql.match(/taggables\.tag_id IN \(([^)]*)\)/i)?.[1] ?? '';
+      const tagCount = (tagPlaceholders.match(/\?/g) ?? []).length;
+      const tagIds = new Set(params.slice(1, tagCount + 1));
+      const matching = new Map();
+      for (const row of state.taggables.values()) {
+        if (row.taggable_type !== type || !tagIds.has(row.tag_id)) continue;
+        const entity = state.collectionRows.get(row.taggable_id);
+        if (!entity || entity.deleted_at) continue;
+        matching.set(row.taggable_id, (matching.get(row.taggable_id) ?? new Set()).add(row.tag_id));
+      }
+      const requireAll = /HAVING COUNT\(DISTINCT taggables\.tag_id\)/i.test(sql);
+      return [...matching]
+        .filter(([, values]) => !requireAll || values.size >= tagCount)
+        .map(([id]) => ({ id }));
+    }
+
+    if (/FROM taggables\s+JOIN tags/i.test(sql)) {
+      const type = params[0];
+      let links = [...state.taggables.values()].filter((row) => row.taggable_type === type);
+      if (/taggable_id = \?/i.test(sql)) {
+        links = links.filter((row) => row.taggable_id === params[1]);
+      } else if (/taggable_id IN \(/i.test(sql)) {
+        const ids = new Set(params.slice(1));
+        links = links.filter((row) => ids.has(row.taggable_id));
+      }
+      return links
+        .map((link) => {
+          const tag = state.tags.get(link.tag_id);
+          return tag ? { ...tag, taggable_id: link.taggable_id } : null;
+        })
+        .filter(Boolean)
+        .sort((a, b) => String(a.name).localeCompare(String(b.name)));
+    }
+
+    if (/SELECT id AS id FROM collection_items WHERE id IN/i.test(sql)) {
+      const ids = new Set(params);
+      return [...state.collectionRows.values()]
+        .filter((row) => ids.has(row.id) && (!/deleted_at IS NULL/i.test(sql) || !row.deleted_at))
+        .map((row) => ({ id: row.id }));
+    }
+
+    if (/FROM collection_items AS entities/i.test(sql)) {
+      return [...state.collectionRows.values()]
+        .filter((row) => !row.deleted_at)
+        .map((row) => ({ id: row.id }));
+    }
+
+    if (/SELECT id FROM collection_items WHERE deleted_at IS NOT NULL/i.test(sql)) {
+      return [...state.collectionRows.values()]
+        .filter((row) => Boolean(row.deleted_at))
+        .map((row) => ({ id: row.id }));
+    }
+
+    if (/SELECT id, name, slug, name_key, color, created_at, updated_at FROM tags/i.test(sql)) {
+      return [...state.tags.values()]
+        .sort((a, b) => String(a.id).localeCompare(String(b.id)))
+        .map((row) => ({ ...row }));
+    }
+
+    if (/SELECT tag_id, taggable_type, taggable_id, created_at FROM taggables/i.test(sql)) {
+      return [...state.taggables.values()].map((row) => ({ ...row }));
     }
 
     if (/SELECT id, combination, coordinates, search_text, added_at, is_favorite, created_at, updated_at, source_json FROM collection_items/i.test(sql)) {
@@ -417,6 +550,126 @@ function applyImplementations() {
     if (/INSERT INTO collection_metadata/i.test(sql)) {
       state.collectionMetadata.set(params[0], params[1]);
       return { changes: 1 };
+    }
+
+    if (/INSERT(?: OR IGNORE)? INTO tags/i.test(sql)) {
+      const columns = sql.match(/INTO tags\s*\(([^)]*)\)/i)?.[1]
+        ?.split(',')
+        .map((column) => column.trim()) ?? TAG_COLUMNS;
+      const row = Object.fromEntries(columns.map((column, index) => [column, params[index] ?? null]));
+      const duplicate = [...state.tags.values()].some((tag) =>
+        tag.id === row.id ||
+        tag.slug === row.slug ||
+        tag.name_key === row.name_key
+      );
+      if (duplicate) {
+        if (/OR IGNORE/i.test(sql)) return { changes: 0 };
+        throw new Error('UNIQUE constraint failed: tags.name_key');
+      }
+      state.tags.set(row.id, row);
+      return { changes: 1 };
+    }
+
+    if (/UPDATE tags\s+SET name = \?, name_key = \?, slug = \?, color = \?, updated_at = \?/i.test(sql)) {
+      const [name, nameKey, slug, color, updatedAt, id] = params;
+      const existing = state.tags.get(id);
+      if (!existing) return { changes: 0 };
+      const duplicate = [...state.tags.values()].some((tag) =>
+        tag.id !== id && (tag.slug === slug || tag.name_key === nameKey)
+      );
+      if (duplicate) throw new Error('UNIQUE constraint failed: tags.name_key');
+      state.tags.set(id, { ...existing, name, name_key: nameKey, slug, color, updated_at: updatedAt });
+      return { changes: 1 };
+    }
+
+    if (/UPDATE tags\s+SET name = \?, name_key = \?, slug = \?, updated_at = \?/i.test(sql)) {
+      const [name, nameKey, slug, updatedAt, id] = params;
+      const existing = state.tags.get(id);
+      if (!existing) return { changes: 0 };
+      const duplicate = [...state.tags.values()].some((tag) =>
+        tag.id !== id && (tag.slug === slug || tag.name_key === nameKey)
+      );
+      if (duplicate) throw new Error('UNIQUE constraint failed: tags.name_key');
+      state.tags.set(id, { ...existing, name, name_key: nameKey, slug, updated_at: updatedAt });
+      return { changes: 1 };
+    }
+
+    if (/UPDATE tags SET color = \?, updated_at = \? WHERE id = \?/i.test(sql)) {
+      const [color, updatedAt, id] = params;
+      const existing = state.tags.get(id);
+      if (!existing) return { changes: 0 };
+      state.tags.set(id, { ...existing, color, updated_at: updatedAt });
+      return { changes: 1 };
+    }
+
+    if (/DELETE FROM tags WHERE id = \?/i.test(sql)) {
+      const id = params[0];
+      if (!state.tags.has(id)) return { changes: 0 };
+      state.tags.delete(id);
+      for (const [key, row] of state.taggables) {
+        if (row.tag_id === id) state.taggables.delete(key);
+      }
+      return { changes: 1 };
+    }
+
+    if (/DELETE FROM tags\s*$/i.test(sql)) {
+      const count = state.tags.size;
+      state.tags.clear();
+      state.taggables.clear();
+      return { changes: count };
+    }
+
+    if (/INSERT(?: OR IGNORE)? INTO taggables/i.test(sql)) {
+      const columns = sql.match(/INTO taggables\s*\(([^)]*)\)/i)?.[1]
+        ?.split(',')
+        .map((column) => column.trim()) ?? TAGGABLE_COLUMNS;
+      const row = Object.fromEntries(columns.map((column, index) => [column, params[index] ?? null]));
+      if (!state.tags.has(row.tag_id)) {
+        throw new Error('FOREIGN KEY constraint failed');
+      }
+      const key = `${row.tag_id}\u0000${row.taggable_type}\u0000${row.taggable_id}`;
+      if (state.taggables.has(key)) {
+        if (/OR IGNORE/i.test(sql)) return { changes: 0 };
+        throw new Error('UNIQUE constraint failed: taggables');
+      }
+      state.taggables.set(key, row);
+      return { changes: 1 };
+    }
+
+    if (/DELETE FROM taggables\s+WHERE tag_id = \? AND taggable_type = \? AND taggable_id = \?/i.test(sql)) {
+      const key = `${params[0]}\u0000${params[1]}\u0000${params[2]}`;
+      const changed = state.taggables.delete(key);
+      return { changes: changed ? 1 : 0 };
+    }
+
+    if (/DELETE FROM taggables\s+WHERE taggable_type = \? AND taggable_id = \?/i.test(sql)) {
+      const [type, id] = params;
+      let changes = 0;
+      for (const [key, row] of state.taggables) {
+        if (row.taggable_type === type && row.taggable_id === id) {
+          state.taggables.delete(key);
+          changes += 1;
+        }
+      }
+      return { changes };
+    }
+
+    if (/DELETE FROM taggables\s+WHERE taggable_type = \?/i.test(sql)) {
+      const type = params[0];
+      let changes = 0;
+      for (const [key, row] of state.taggables) {
+        if (row.taggable_type === type) {
+          state.taggables.delete(key);
+          changes += 1;
+        }
+      }
+      return { changes };
+    }
+
+    if (/DELETE FROM taggables\s*$/i.test(sql)) {
+      const count = state.taggables.size;
+      state.taggables.clear();
+      return { changes: count };
     }
 
     if (/INSERT INTO collection_items/i.test(sql)) {
@@ -628,6 +881,8 @@ function reset() {
   state.metadata.clear();
   state.collectionRows.clear();
   state.collectionMetadata.clear();
+  state.tags.clear();
+  state.taggables.clear();
   state.userVersion = 0;
   state.openedNames.length = 0;
   state.activeTransactions = 0;

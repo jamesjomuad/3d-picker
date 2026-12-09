@@ -2,7 +2,7 @@
  * Raw SQLite backup operations.
  *
  * The app has one local database (`results.db`) shared by Results and
- * Collection. Backups store its four tables as column arrays so exact IDs,
+ * Collection. Backups store its six tables as column arrays so exact IDs,
  * timestamps and text values such as leading-zero digits survive a round trip.
  * All writes use the shared connection and one `withTransactionAsync` call.
  */
@@ -21,6 +21,12 @@ import {
   RESULTS_SCHEMA_VERSION,
   RESULTS_TABLE_COLUMNS,
 } from '@/features/results/database/results-schema';
+import {
+  TAGGABLES_TABLE_COLUMNS,
+  TAGGABLES_TABLE_NAME,
+  TAGS_TABLE_COLUMNS,
+  TAGS_TABLE_NAME,
+} from '@/features/tags/database/tags-schema';
 
 export const BACKUP_DATABASE_VERSION = 1;
 
@@ -52,6 +58,20 @@ export const BACKUP_TABLES = Object.freeze({
     idColumn: 'key',
     naturalKey: null,
     orderBy: 'key',
+  },
+  tags: {
+    table: TAGS_TABLE_NAME,
+    columns: TAGS_TABLE_COLUMNS,
+    idColumn: 'id',
+    naturalKey: 'slug',
+    uniqueColumns: ['name_key'],
+    orderBy: 'id',
+  },
+  taggables: {
+    table: TAGGABLES_TABLE_NAME,
+    columns: TAGGABLES_TABLE_COLUMNS,
+    identityColumns: ['tag_id', 'taggable_type', 'taggable_id'],
+    orderBy: 'taggable_type, taggable_id, tag_id',
   },
 });
 
@@ -163,6 +183,10 @@ function isSameRow(existing, incoming, columns) {
   return columns.every((column, index) => existing[column] === incoming[index]);
 }
 
+function rowIdentity(row, columns) {
+  return JSON.stringify(columns.map((column) => row[column]));
+}
+
 /**
  * Inserts rows whose identity and natural key are both free.
  * Local rows always win a conflict; identical rows are skipped.
@@ -182,21 +206,26 @@ export async function mergeDatabaseSnapshot(snapshot) {
       const localRows = await db.getAllAsync(
         `SELECT ${columnsSql(spec.columns)} FROM ${spec.table}`
       );
+      const identityColumns = spec.identityColumns ?? [spec.idColumn];
       const byId = new Map(
-        localRows.map((row) => [row[spec.idColumn], row])
+        localRows.map((row) => [rowIdentity(row, identityColumns), row])
       );
-      const byNaturalKey = spec.naturalKey
+      const naturalKeyColumns = spec.naturalKeyColumns
+        ?? (spec.naturalKey ? [spec.naturalKey] : null);
+      const byNaturalKey = naturalKeyColumns
         ? new Map(
           localRows
-            .filter((row) => row[spec.naturalKey] !== null && row[spec.naturalKey] !== undefined)
-            .map((row) => [row[spec.naturalKey], row])
+            .filter((row) => naturalKeyColumns.every((column) =>
+              row[column] !== null && row[column] !== undefined
+            ))
+            .map((row) => [rowIdentity(row, naturalKeyColumns), row])
         )
         : null;
 
       const stats = emptyTableSummary();
       for (const row of table.rows) {
-        const id = row[spec.columns.indexOf(spec.idColumn)];
-        const exactMatch = byId.get(id);
+        const incoming = Object.fromEntries(spec.columns.map((column, index) => [column, row[index]]));
+        const exactMatch = byId.get(rowIdentity(incoming, identityColumns));
 
         if (exactMatch) {
           if (isSameRow(exactMatch, row, spec.columns)) stats.skipped += 1;
@@ -204,10 +233,9 @@ export async function mergeDatabaseSnapshot(snapshot) {
           continue;
         }
 
-        const naturalKeyIndex = spec.naturalKey
-          ? spec.columns.indexOf(spec.naturalKey)
-          : -1;
-        const naturalValue = naturalKeyIndex >= 0 ? row[naturalKeyIndex] : null;
+        const naturalValue = naturalKeyColumns
+          ? rowIdentity(incoming, naturalKeyColumns)
+          : null;
         if (byNaturalKey?.has(naturalValue)) {
           stats.conflicts += 1;
           continue;
@@ -218,9 +246,9 @@ export async function mergeDatabaseSnapshot(snapshot) {
           row
         );
         stats.added += 1;
-        byId.set(id, Object.fromEntries(spec.columns.map((column, index) => [column, row[index]])));
-        if (byNaturalKey && naturalValue !== null && naturalValue !== undefined) {
-          byNaturalKey.set(naturalValue, byId.get(id));
+        byId.set(rowIdentity(incoming, identityColumns), incoming);
+        if (naturalKeyColumns) {
+          byNaturalKey.set(naturalValue, incoming);
         }
       }
       summary[key] = stats;

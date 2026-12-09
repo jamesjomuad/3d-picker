@@ -96,7 +96,7 @@ describe('results database initialization', () => {
     expect(sql).toContain('idx_results_game_code');
     expect(sql).toContain('idx_results_slot');
     expect(sql).toContain('CREATE UNIQUE INDEX IF NOT EXISTS idx_results_source_id');
-    expect(__dbState.userVersion).toBe(6);
+    expect(__dbState.userVersion).toBe(7);
     expect(sql).toContain('ALTER TABLE lotto_results ADD COLUMN original_combination TEXT');
     expect(sql).toContain('ALTER TABLE lotto_results ADD COLUMN corrected_combination TEXT');
     expect(sql).toContain('ALTER TABLE lotto_results ADD COLUMN is_manually_corrected INTEGER NOT NULL DEFAULT 0');

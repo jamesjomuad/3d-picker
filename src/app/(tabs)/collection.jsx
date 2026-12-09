@@ -18,6 +18,9 @@ import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import { Toast } from '@/components/ui/toast';
 import { closeAllSwipeActions } from '@/components/ui/swipe-action-row';
 import { Spacing } from '@/constants/theme';
+import { TagSelectionModal } from '@/features/tags/components/tag-selection-modal';
+import { Taggable } from '@/features/tags';
+import { EMPTY_TAGS, useTagStore } from '@/features/tags/store/tagStore';
 import { useColorScheme } from '@/hooks/use-color-scheme';
 import { useScreenInsets } from '@/hooks/use-screen-insets';
 import { useTheme } from '@/hooks/use-theme';
@@ -93,7 +96,9 @@ export default function CollectionScreen() {
   const mode = useColorScheme() === 'dark' ? 'dark' : 'light';
   const { contentPadding, contentWidth } = useScreenInsets();
 
-  const entries = useBasketStore((state) => state.entries);
+  const collectionEntries = useBasketStore((state) => state.entries);
+  const activeEntries = useBasketStore((state) => state.activeEntries);
+  const trashedEntries = useBasketStore((state) => state.trashedEntries);
   const selectableEntries = useBasketStore((state) =>
     state.filter === 'trash'
       ? state.trashedEntries
@@ -126,6 +131,13 @@ export default function CollectionScreen() {
   const deletePermanently = useBasketStore((state) => state.deletePermanently);
   const deleteManyPermanently = useBasketStore((state) => state.deleteManyPermanently);
   const emptyTrash = useBasketStore((state) => state.emptyTrash);
+  const tags = useTagStore((state) => state.tags);
+  const selectedTagIds = useTagStore((state) => state.selectedFilterIds);
+  const loadTags = useTagStore((state) => state.load);
+  const reloadTags = useTagStore((state) => state.reloadTags);
+  const setEntityTags = useTagStore((state) => state.setEntityTags);
+  const toggleFilterTag = useTagStore((state) => state.toggleFilterTag);
+  const clearFilterTags = useTagStore((state) => state.clearFilterTags);
 
   const boards = useLibraryStore((state) => state.boards);
   const activeBoardId = useLibraryStore((state) => state.activeBoardId);
@@ -144,6 +156,10 @@ export default function CollectionScreen() {
   const [showBulkDeleteDialog, setShowBulkDeleteDialog] = useState(false);
   const [pendingMoveIds, setPendingMoveIds] = useState(null);
   const [showFindReplace, setShowFindReplace] = useState(false);
+  const [showTagSelector, setShowTagSelector] = useState(false);
+  const [tagSelectionMode, setTagSelectionMode] = useState('single');
+  const [bulkTagEntityIds, setBulkTagEntityIds] = useState([]);
+  const [tagFilterEntityIds, setTagFilterEntityIds] = useState(null);
   const [isMoving, setIsMoving] = useState(false);
   const [showAddDialog, setShowAddDialog] = useState(false);
   const [showImport, setShowImport] = useState(false);
@@ -170,6 +186,16 @@ export default function CollectionScreen() {
   const scrollOffsetsByFilterRef = useRef({ all: 0, favorites: 0, trash: 0 });
   const pendingScrollRestoreRef = useRef(null);
 
+  const entries = useMemo(() => {
+    if (filter === 'trash' || selectedTagIds.length === 0) return collectionEntries;
+    if (!tagFilterEntityIds) return [];
+    return collectionEntries.filter((entry) => tagFilterEntityIds.has(entry.id));
+  }, [collectionEntries, filter, selectedTagIds.length, tagFilterEntityIds]);
+  const collectionEntityIds = useMemo(
+    () => [...activeEntries, ...trashedEntries].map((entry) => entry.id),
+    [activeEntries, trashedEntries]
+  );
+
   const sections = getCachedSections(entries, new Date());
   const visibleIds = useMemo(() => entries.map((entry) => entry.id), [entries]);
   const selectableIds = useMemo(
@@ -192,6 +218,9 @@ export default function CollectionScreen() {
   const selectedEntry = useMemo(
     () => entries.find((entry) => entry.id === selectedId) ?? null,
     [entries, selectedId]
+  );
+  const selectedEntryTags = useTagStore(
+    (state) => (selectedId ? state.assignments[selectedId] ?? EMPTY_TAGS : EMPTY_TAGS)
   );
   const editingEntry = useMemo(
     () => entries.find((entry) => entry.id === editingId) ?? null,
@@ -222,6 +251,51 @@ export default function CollectionScreen() {
   useEffect(() => {
     load();
   }, [load]);
+
+  useEffect(() => {
+    if (!isLoaded) return;
+    let active = true;
+    loadTags(collectionEntityIds).then((success) => {
+      if (!active || success) return;
+      const error = useTagStore.getState().loadError;
+      Alert.alert(
+        'Could not load tags',
+        error?.message || 'Please try again.'
+      );
+    });
+    return () => {
+      active = false;
+    };
+  }, [collectionEntityIds, isLoaded, loadTags]);
+
+  useEffect(() => {
+    let active = true;
+    if (filter === 'trash' || selectedTagIds.length === 0) {
+      setTagFilterEntityIds(null);
+      return () => {
+        active = false;
+      };
+    }
+
+    setTagFilterEntityIds(new Set());
+    Taggable.withAnyTags('collection_item', selectedTagIds)
+      .then((ids) => {
+        if (active) setTagFilterEntityIds(new Set(ids));
+      })
+      .catch((error) => {
+        console.error('Failed to filter Collection by tags:', error);
+        if (active) {
+          setTagFilterEntityIds(new Set());
+          Alert.alert(
+            'Could not filter by tags',
+            error?.message || 'Please try again.'
+          );
+        }
+      });
+    return () => {
+      active = false;
+    };
+  }, [filter, selectedTagIds]);
 
   useEffect(() => {
     if (pendingScrollRestoreRef.current !== filter) return;
@@ -419,9 +493,10 @@ export default function CollectionScreen() {
       setShowBulkDeleteDialog(false);
       setPendingMoveIds(null);
       setShowFindReplace(false);
+      if (nextFilter === 'trash') clearFilterTags();
       setFilter(nextFilter);
     },
-    [closeOpenSwipes, setFilter]
+    [clearFilterTags, closeOpenSwipes, setFilter]
   );
 
   const handleQueryChange = useCallback(
@@ -626,6 +701,130 @@ export default function CollectionScreen() {
     requestDismissContextualSheet(() => setShowFindReplace(true));
   }, [closeOpenSwipes, isTrash, requestDismissContextualSheet]);
 
+  const handleOpenEntryTagSelector = useCallback(() => {
+    if (!selectedEntry || isTrash) return;
+    setTagSelectionMode('single');
+    setBulkTagEntityIds([selectedEntry.id]);
+    setShowTagSelector(true);
+  }, [isTrash, selectedEntry]);
+
+  const handleOpenBulkTagSelector = useCallback(() => {
+    const ids = [...useCollectionSelectionStore.getState().selectedIds];
+    if (ids.length === 0 || isTrash) return;
+    closeOpenSwipes();
+    requestDismissContextualSheet(() => {
+      setTagSelectionMode('bulk');
+      setBulkTagEntityIds(ids);
+      setShowTagSelector(true);
+    });
+  }, [closeOpenSwipes, isTrash, requestDismissContextualSheet]);
+
+  const handleSaveTagSelection = useCallback(async (tagIds) => {
+    if (tagSelectionMode === 'bulk') {
+      try {
+        await Taggable.attachToMany('collection_item', bulkTagEntityIds, tagIds);
+        const refreshed = await Taggable.getTagsForEntities(
+          'collection_item',
+          bulkTagEntityIds
+        );
+        for (const id of bulkTagEntityIds) {
+          setEntityTags(id, refreshed[id] ?? EMPTY_TAGS);
+        }
+        const tagsRefreshed = await reloadTags();
+        if (!tagsRefreshed) {
+          Alert.alert('Tags assigned', 'Assignments were saved, but tag counts could not be refreshed.');
+        }
+        setShowTagSelector(false);
+        useCollectionSelectionStore.getState().cancelSelection();
+        showToast(`Assigned tags to ${bulkTagEntityIds.length} ${
+          bulkTagEntityIds.length === 1 ? 'pick' : 'picks'
+        }`);
+      } catch (error) {
+        console.error('Failed to assign tags to selected Collection items:', error);
+        showMutationError(error?.message || 'The selected tags could not be assigned.');
+      }
+      return;
+    }
+
+    const entityId = bulkTagEntityIds[0];
+    if (!entityId) return;
+    try {
+      const updatedTags = await Taggable.sync('collection_item', entityId, tagIds);
+      setEntityTags(entityId, updatedTags);
+      const tagsRefreshed = await reloadTags();
+      if (!tagsRefreshed) {
+        Alert.alert('Tags saved', 'Assignments were saved, but tag counts could not be refreshed.');
+      }
+      setShowTagSelector(false);
+    } catch (error) {
+      console.error('Failed to update Collection item tags:', error);
+      showMutationError(error?.message || 'Tags could not be saved.');
+    }
+  }, [
+    bulkTagEntityIds,
+    reloadTags,
+    setEntityTags,
+    showMutationError,
+    showToast,
+    tagSelectionMode,
+  ]);
+
+  const handleRemoveBulkTags = useCallback(async (tagIds) => {
+    if (bulkTagEntityIds.length === 0 || tagSelectionMode !== 'bulk') return;
+    try {
+      await Taggable.detachFromMany('collection_item', bulkTagEntityIds, tagIds);
+      const refreshed = await Taggable.getTagsForEntities(
+        'collection_item',
+        bulkTagEntityIds
+      );
+      for (const id of bulkTagEntityIds) {
+        setEntityTags(id, refreshed[id] ?? EMPTY_TAGS);
+      }
+      const tagsRefreshed = await reloadTags();
+      if (!tagsRefreshed) {
+        Alert.alert('Tags removed', 'Assignments were updated, but tag counts could not be refreshed.');
+      }
+      setShowTagSelector(false);
+      useCollectionSelectionStore.getState().cancelSelection();
+      showToast(`Removed selected tags from ${bulkTagEntityIds.length} ${
+        bulkTagEntityIds.length === 1 ? 'pick' : 'picks'
+      }`);
+    } catch (error) {
+      console.error('Failed to remove tags from selected Collection items:', error);
+      showMutationError(error?.message || 'The selected tags could not be removed.');
+    }
+  }, [
+    bulkTagEntityIds,
+    reloadTags,
+    setEntityTags,
+    showMutationError,
+    showToast,
+    tagSelectionMode,
+  ]);
+
+  const handleRemoveEntryTag = useCallback(async (tagId) => {
+    if (!selectedEntry || isTrash) return;
+    try {
+      const updatedTags = await Taggable.detach(
+        'collection_item',
+        selectedEntry.id,
+        [tagId]
+      );
+      setEntityTags(selectedEntry.id, updatedTags);
+      const tagsRefreshed = await reloadTags();
+      if (!tagsRefreshed) {
+        Alert.alert('Tag removed', 'The assignment was removed, but tag counts could not be refreshed.');
+      }
+    } catch (error) {
+      console.error('Failed to remove tag from Collection item:', error);
+      showMutationError(error?.message || 'The tag could not be removed.');
+    }
+  }, [isTrash, reloadTags, selectedEntry, setEntityTags, showMutationError]);
+
+  const handleManageTags = useCallback(() => {
+    router.push('/tags');
+  }, []);
+
   const handleFindReplaceComplete = useCallback(({ count, conflictCount, unavailableCount }) => {
     useCollectionSelectionStore.getState().cancelSelection();
     setShowFindReplace(false);
@@ -759,6 +958,13 @@ export default function CollectionScreen() {
 
     return [
       {
+        id: 'assign-tags',
+        label: 'Assign Tags',
+        icon: 'tag',
+        onPress: handleOpenBulkTagSelector,
+        disabled: selectedCount === 0,
+      },
+      {
         id: 'copy-selected',
         label: copyStatus === 'error' ? 'Copy Failed' : 'Copy Selected',
         icon: 'doc.on.doc',
@@ -798,6 +1004,7 @@ export default function CollectionScreen() {
   }, [
     copyStatus,
     handleCopySelected,
+    handleOpenBulkTagSelector,
     handleOpenBulkDelete,
     handleOpenBulkRemove,
     handleOpenMoveToToday,
@@ -811,7 +1018,13 @@ export default function CollectionScreen() {
   // The sheet follows temporary selection state. The bulk-remove dialog
   // replaces it without losing selected IDs.
   useEffect(() => {
-    if (showBulkRemoveDialog || showBulkDeleteDialog || pendingMoveIds || showFindReplace) return;
+    if (
+      showBulkRemoveDialog ||
+      showBulkDeleteDialog ||
+      pendingMoveIds ||
+      showFindReplace ||
+      showTagSelector
+    ) return;
     if (!selectionMode || selectedCount === 0) {
       hideContextualSheet();
       return;
@@ -835,6 +1048,7 @@ export default function CollectionScreen() {
     showBulkDeleteDialog,
     showBulkRemoveDialog,
     showFindReplace,
+    showTagSelector,
     showContextualSheet,
   ]);
 
@@ -918,8 +1132,10 @@ export default function CollectionScreen() {
       rawQuery={searchInput}
       isTrash={isTrash}
       hasFavoritesFilter={hasFavoritesFilter}
+      hasTagFilter={selectedTagIds.length > 0 && !isTrash}
       onRetry={reload}
       onClearQuery={handleClearQuery}
+      onClearTagFilters={clearFilterTags}
       onShowAll={() => handleFilterChange('all')}
       onGoToPicker={() => router.navigate('/')}
       onAdded={showToast}
@@ -968,6 +1184,11 @@ export default function CollectionScreen() {
         onFilterChange={handleFilterChange}
         onQueryChange={handleQueryChange}
         onClearQuery={handleClearQuery}
+        tags={tags}
+        selectedTagIds={selectedTagIds}
+        onToggleTag={toggleFilterTag}
+        onClearTagFilters={clearFilterTags}
+        onManageTags={handleManageTags}
       />
       <FlatList
         ref={listRef}
@@ -1007,6 +1228,9 @@ export default function CollectionScreen() {
         onRemove={handleRequestRemove}
         onRestore={handleRestore}
         onRequestPermanentDelete={handleRequestPermanentDelete}
+        tags={selectedEntryTags}
+        onOpenTagSelector={handleOpenEntryTagSelector}
+        onRemoveTag={handleRemoveEntryTag}
       />
 
       <ConfirmDialog
@@ -1125,6 +1349,22 @@ export default function CollectionScreen() {
         onCancel={handleCancelEdit}
         onClearError={handleClearEditError}
         onSubmit={handleSubmitEdit}
+      />
+
+      <TagSelectionModal
+        visible={showTagSelector}
+        title={tagSelectionMode === 'bulk' ? 'Assign Tags' : 'Edit Tags'}
+        tags={tags}
+        initialSelectedIds={
+          tagSelectionMode === 'single'
+            ? selectedEntryTags.map((tag) => tag.id)
+            : EMPTY_TAGS
+        }
+        selectionCount={tagSelectionMode === 'bulk' ? bulkTagEntityIds.length : undefined}
+        bulk={tagSelectionMode === 'bulk'}
+        onCancel={() => setShowTagSelector(false)}
+        onApply={handleSaveTagSelection}
+        onRemove={handleRemoveBulkTags}
       />
 
       {toast && <Toast key={toast.id} message={toast.message} onHide={hideToast} />}

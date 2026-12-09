@@ -18,6 +18,7 @@ let databasePromise = null;
 
 async function applyMigrations(db) {
   await db.execAsync('PRAGMA journal_mode = WAL;');
+  await db.execAsync('PRAGMA foreign_keys = ON;');
 
   const currentRow = await db.getFirstAsync('PRAGMA user_version');
   const parsedVersion = Number(currentRow?.user_version ?? 0);

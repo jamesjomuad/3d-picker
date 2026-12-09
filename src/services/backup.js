@@ -19,6 +19,12 @@ import {
   saveSettings,
 } from '@/services/settings-storage';
 import { validateBoard } from '@/utils/board-validation';
+import {
+  TAGGABLES_TABLE_COLUMNS,
+  TAGGABLES_TABLE_NAME,
+  TAGS_TABLE_COLUMNS,
+  TAGS_TABLE_NAME,
+} from '@/features/tags/database/tags-schema';
 
 import {
   BACKUP_DATABASE_VERSION,
@@ -183,14 +189,13 @@ function tableError(name, spec, table) {
   }
   if (!Array.isArray(table.rows)) return `Backup table ${name} has invalid rows.`;
 
-  const required = new Map([
-    ['id', spec.idColumn],
-    ['natural', spec.naturalKey],
-  ]);
-  const seen = new Map([
-    ['id', new Set()],
-    ['natural', new Set()],
-  ]);
+  const identityColumns = spec.identityColumns ?? [spec.idColumn].filter(Boolean);
+  const uniqueColumns = [
+    ...(spec.naturalKey ? [spec.naturalKey] : []),
+    ...(spec.uniqueColumns ?? []),
+  ];
+  const seenIdentity = new Set();
+  const seenUnique = new Map(uniqueColumns.map((column) => [column, new Set()]));
 
   for (const row of table.rows) {
     if (!Array.isArray(row) || row.length !== spec.columns.length) {
@@ -200,17 +205,26 @@ function tableError(name, spec, table) {
       return `Backup table ${name} contains an unsupported value.`;
     }
 
-    for (const [label, column] of required) {
-      if (!column) continue;
+    for (const column of new Set([...identityColumns, ...uniqueColumns])) {
       const index = spec.columns.indexOf(column);
       const value = row[index];
       if (typeof value !== 'string' || value.length === 0) {
         return `Backup table ${name} contains an invalid ${column}.`;
       }
-      if (seen.get(label).has(value)) {
+    }
+
+    const identity = JSON.stringify(identityColumns.map((column) => row[spec.columns.indexOf(column)]));
+    if (identityColumns.length > 0 && seenIdentity.has(identity)) {
+      return `Backup table ${name} contains duplicate identity values.`;
+    }
+    if (identityColumns.length > 0) seenIdentity.add(identity);
+
+    for (const column of uniqueColumns) {
+      const value = row[spec.columns.indexOf(column)];
+      if (seenUnique.get(column).has(value)) {
         return `Backup table ${name} contains duplicate ${column} values.`;
       }
-      seen.get(label).add(value);
+      seenUnique.get(column).add(value);
     }
   }
 
@@ -241,9 +255,19 @@ function parseDatabase(database) {
 
   const tables = {};
   for (const [name, spec] of Object.entries(BACKUP_TABLES)) {
-    const error = tableError(name, spec, database.tables[name]);
+    const isNewTagTable = name === 'tags' || name === 'taggables';
+    const sourceTable = database.tables[name];
+    if (isNewTagTable && !sourceTable) {
+      tables[name] = normalizeTable({
+        table: spec.table,
+        columns: spec.columns,
+        rows: [],
+      });
+      continue;
+    }
+    const error = tableError(name, spec, sourceTable);
     if (error) return { error };
-    tables[name] = normalizeTable(database.tables[name]);
+    tables[name] = normalizeTable(sourceTable);
   }
 
   return {
@@ -355,6 +379,16 @@ export function parseBackup(text) {
               collection_metadata: normalizeTable({
                 table: BACKUP_TABLES.collection_metadata.table,
                 columns: BACKUP_TABLES.collection_metadata.columns,
+                rows: [],
+              }),
+              [TAGS_TABLE_NAME]: normalizeTable({
+                table: TAGS_TABLE_NAME,
+                columns: TAGS_TABLE_COLUMNS,
+                rows: [],
+              }),
+              [TAGGABLES_TABLE_NAME]: normalizeTable({
+                table: TAGGABLES_TABLE_NAME,
+                columns: TAGGABLES_TABLE_COLUMNS,
                 rows: [],
               }),
             },
