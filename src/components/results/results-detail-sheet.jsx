@@ -8,6 +8,7 @@ import {
 } from 'react-native';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { router } from 'expo-router';
 
 import { LotteryCombination } from '@/components/results/lottery-combination';
 import { ResultsPermutationDialog } from '@/components/results/results-permutation-dialog';
@@ -125,6 +126,8 @@ export function ResultsDetailSheet({
     if (!candidate) return;
     // Set the search in the store - Picker tab is always mounted and listening
     usePendingSearchStore.setState({ pendingSearch: candidate.digits });
+    // Navigate to Picker tab
+    router.push('/');
     // Close the detail sheet
     onClose();
   }, [candidate, onClose]);
