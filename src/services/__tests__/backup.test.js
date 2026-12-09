@@ -393,7 +393,7 @@ describe('backup service', () => {
       taggableRow()
     );
     expect(await AsyncStorage.getItem('***')).toBe(
-      JSON.stringify({ version: 1, themeMode: 'dark' })
+      JSON.stringify({ version: 1, themeMode: 'dark', backgroundSync: true })
     );
 
     const statements = await Promise.all(
@@ -431,7 +431,7 @@ describe('backup service', () => {
     expect([...__dbState.rows.values()][0].numbers).toBe('999');
     expect(__dbState.metadata.get('history_cursors')).toBe('cursor-1');
     expect(await AsyncStorage.getItem('***')).toBe(
-      JSON.stringify({ version: 1, themeMode: 'light' })
+      JSON.stringify({ version: 1, themeMode: 'light', backgroundSync: true })
     );
     expect([...__dbState.collectionRows.values()][0].combination).toBe('007');
   });
@@ -509,7 +509,7 @@ describe('backup service', () => {
       (row) => row.combination === '222'
     )).toBe(true);
     expect(await AsyncStorage.getItem('***')).toBe(
-      JSON.stringify({ version: 1, themeMode: 'light' })
+      JSON.stringify({ version: 1, themeMode: 'light', backgroundSync: true })
     );
   });
 
