@@ -243,6 +243,7 @@ const styles = StyleSheet.create({
   },
   combinationBlock: {
     alignItems: 'center',
+    flexShrink: 0,
   },
   digitSum: {
     fontSize: Typography.size.caption,
