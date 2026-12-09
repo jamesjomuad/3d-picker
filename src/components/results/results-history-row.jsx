@@ -39,7 +39,7 @@ export const ResultsHistoryHeader = memo(function ResultsHistoryHeader({ width }
       ]}>
       <View style={styles.dateColumn}>
         <Text style={[styles.headerText, { color: theme.textSecondary }]}>
-          DRAW DATE
+          DATE
         </Text>
       </View>
       {DRAW_SESSIONS.map((session) => (
@@ -51,7 +51,7 @@ export const ResultsHistoryHeader = memo(function ResultsHistoryHeader({ width }
       ))}
       <View style={styles.totalColumn}>
         <Text style={[styles.headerText, { color: theme.textSecondary }]}>
-          TOTAL
+          SUM
         </Text>
       </View>
     </View>
