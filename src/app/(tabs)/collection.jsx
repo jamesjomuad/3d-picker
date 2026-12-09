@@ -27,6 +27,7 @@ import { useContextualSheetStore } from '@/store/contextualSheetStore';
 import { useLibraryStore } from '@/store/libraryStore';
 import { buildBasketCopyText, buildBasketShareText, buildSelectedBasketShareText } from '@/utils/basket-format';
 import { groupBasketEntries } from '@/utils/basket-grouping';
+import { normalizeCollectionSearchQuery } from '@/utils/basket-search';
 import { areAllVisibleSelected } from '@/utils/basket-selection';
 import { buildPlotHighlights } from '@/utils/plot-highlights';
 import {
@@ -151,6 +152,10 @@ export default function CollectionScreen() {
   const [editingId, setEditingId] = useState(null);
   const [isSavingEdit, setIsSavingEdit] = useState(false);
   const [editError, setEditError] = useState(null);
+  const [rawSearchQuery, setRawSearchQuery] = useState(query);
+  const searchInput = normalizeCollectionSearchQuery(rawSearchQuery) === query
+    ? rawSearchQuery
+    : query;
   const [toast, setToast] = useState(null);
   const [copyStatus, setCopyStatus] = useState('idle');
   const submittingManualRef = useRef(false);
@@ -422,6 +427,7 @@ export default function CollectionScreen() {
   const handleQueryChange = useCallback(
     (nextQuery) => {
       closeOpenSwipes();
+      setRawSearchQuery(nextQuery);
       setQuery(nextQuery);
     },
     [closeOpenSwipes, setQuery]
@@ -429,6 +435,7 @@ export default function CollectionScreen() {
 
   const handleClearQuery = useCallback(() => {
     closeOpenSwipes();
+    setRawSearchQuery('');
     setQuery('');
   }, [closeOpenSwipes, setQuery]);
 
@@ -908,12 +915,14 @@ export default function CollectionScreen() {
       loadError={loadError}
       width={contentWidth}
       hasQuery={hasQuery}
+      rawQuery={searchInput}
       isTrash={isTrash}
       hasFavoritesFilter={hasFavoritesFilter}
       onRetry={reload}
       onClearQuery={handleClearQuery}
       onShowAll={() => handleFilterChange('all')}
       onGoToPicker={() => router.navigate('/')}
+      onAdded={showToast}
     />
   );
 
@@ -940,7 +949,7 @@ export default function CollectionScreen() {
         contentPadding={contentPadding}
         contentWidth={contentWidth}
         filter={filter}
-        query={query}
+        query={searchInput}
         selectionMode={selectionMode}
         selectedCount={selectedCount}
         totalCount={totalCount}
@@ -969,6 +978,7 @@ export default function CollectionScreen() {
         renderItem={renderItem}
         ListEmptyComponent={emptyState}
         ListFooterComponent={footer}
+        keyboardShouldPersistTaps="handled"
         onScroll={handleListScroll}
         scrollEventThrottle={16}
         onScrollBeginDrag={closeOpenSwipes}

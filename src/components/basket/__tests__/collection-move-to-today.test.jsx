@@ -1,11 +1,12 @@
 import { act } from 'react';
 import TestRenderer from 'react-test-renderer';
-import { Alert } from 'react-native';
+import { Alert, FlatList } from 'react-native';
 
 import CollectionScreen from '@/app/(tabs)/collection';
 import { BasketEntrySheet } from '@/components/basket/basket-entry-sheet';
 import { CollectionGroupCard } from '@/components/basket/collection-group-card';
 import { CollectionFindReplaceDialog } from '@/components/basket/collection-find-replace-dialog';
+import { CollectionToolbar } from '@/components/basket/collection-toolbar';
 import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import { Toast } from '@/components/ui/toast';
 import { useBasketStore } from '@/store/basketStore';
@@ -83,8 +84,19 @@ it('cancels without changes and hides the action in Trash', () => {
   act(() => {
     useBasketStore.setState({ filter: 'trash', entries: active, trashedEntries: active });
   });
+
   expect(useContextualSheetStore.getState().actions.find((item) => item.id === 'move-to-today')).toBeUndefined();
   expect(useContextualSheetStore.getState().actions.find((item) => item.id === 'find-replace')).toBeUndefined();
+});
+
+it('retains the original search input for suggestion validation without changing search filtering', () => {
+  act(() => tree.root.findByType(CollectionToolbar).props.onQueryChange('1,23'));
+  expect(tree.root.findByType(CollectionToolbar).props.query).toBe('1,23');
+  expect(useBasketStore.getState().query).toBe('123');
+  expect(tree.root.findByType(FlatList).props.ListEmptyComponent.props.rawQuery).toBe('1,23');
+  expect(useBasketStore.getState().entries.map((entry) => entry.digits)).toEqual(['123']);
+  act(() => useBasketStore.getState().reset());
+  expect(tree.root.findByType(CollectionToolbar).props.query).toBe('');
 });
 
 it('opens find and replace from selection, preserves cancellation, and reports success', () => {
