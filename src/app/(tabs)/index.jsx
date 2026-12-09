@@ -59,17 +59,14 @@ export default function PickerScreen() {
     return state.boards.find((b) => b.id === state.activeBoardId) || state.boards[0] || null;
   });
 
-  // Call Zustand hooks at top level (not inside callbacks)
+  // Call Zustand hook at top level (not inside callbacks)
   const consumePendingSearch = usePendingSearchStore((state) => state.consumePendingSearch);
-  const pendingSearch = usePendingSearchStore((state) => state.pendingSearch); // Read the value
-  const searchId = usePendingSearchStore((state) => state.id); // Watch id to detect new values
 
   // One-shot plot request from the Collection tab. The raw param is consumed
   // once so revisiting this tab never replays an old highlight.
   const params = useLocalSearchParams();
   const rawPlot = params[PLOT_PARAM];
   const consumedPlot = useRef(null);
-  const consumedSearchId = useRef(0); // Track which search ID we've already consumed
   const [plot, setPlot] = useState(null);
 
   // Combination search. `draft` is what the field holds; `query` is what the
@@ -123,21 +120,20 @@ export default function PickerScreen() {
     router.setParams({ [PLOT_PARAM]: '' });
   }, [board, clearSelection, isLoaded, rawPlot]);
 
-  // Handle pending search from Results tab: append to search field when value arrives
-  useEffect(() => {
-    if (searchId === 0 || searchId === consumedSearchId.current || !pendingSearch) return;
-    
-    consumedSearchId.current = searchId;
+  // Handle pending search from Results tab: append to search field when tab is focused
+  useFocusEffect(
+    useCallback(() => {
+      const value = consumePendingSearch();
+      if (!value) return;
 
-    // Append to existing search field with comma separator
-    setDraft((prev) => (prev ? `${prev},${pendingSearch}` : pendingSearch));
-    // Clear any active plot view to show search results instead
-    setPlot(null);
-    // Clear selection so search results take priority
-    clearSelection();
-    // Consume the value from the store
-    consumePendingSearch();
-  }, [searchId, pendingSearch, clearSelection, consumePendingSearch]);
+      // Append to existing search field with comma separator
+      setDraft((prev) => (prev ? `${prev},${value}` : value));
+      // Clear any active plot view to show search results instead
+      setPlot(null);
+      // Clear selection so search results take priority
+      clearSelection();
+    }, [clearSelection, consumePendingSearch])
+  );
 
   useEffect(() => {
     setQuery(settledDraft);
