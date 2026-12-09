@@ -266,7 +266,7 @@ function SheetAction({ label, onPress, theme, icon, destructive = false }) {
       accessibilityLabel={label}
       style={({ pressed }) => [
         styles.action,
-        { borderColor: destructive ? theme.destructive : theme.border },
+        { borderColor: theme.buttonBorder ?? (destructive ? theme.destructive : theme.border) },
         pressed && styles.pressed,
       ]}>
       <View style={styles.actionContent}>

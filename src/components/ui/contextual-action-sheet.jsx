@@ -277,7 +277,7 @@ export const ContextualActionSheet = forwardRef(function ContextualActionSheet(
               styles.cancel,
               {
                 backgroundColor: theme.background,
-                borderColor: theme.border,
+                borderColor: theme.buttonBorder ?? theme.border,
               },
               pressed && styles.pressed,
             ]}>

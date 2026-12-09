@@ -32,9 +32,10 @@ function DigitSelector({ label, value, onChange, disabled }) {
                 styles.digit,
                 {
                   backgroundColor: selected ? theme.lotteryBall : theme.backgroundElement,
-                  borderColor: selected ? theme.lotteryBallBorder : theme.border,
+                  borderColor: theme.buttonBorder ?? (selected ? theme.lotteryBallBorder : theme.border),
                 },
                 pressed && styles.pressed,
+                disabled && theme.buttonBorder && styles.disabled,
               ]}>
               <ThemedText style={[styles.digitText, { color: selected ? theme.lotteryBallText : theme.text }]}>
                 {digit}
@@ -154,6 +155,7 @@ const styles = StyleSheet.create({
   section: { gap: Spacing.one },
   grid: { flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.one },
   digit: { width: '18%', flexGrow: 1, minHeight: TouchTarget, borderWidth: 1, borderRadius: BorderRadius.sm, alignItems: 'center', justifyContent: 'center' },
+  disabled: { opacity: Interaction.disabledOpacity },
   digitText: { fontSize: Typography.size.subtitle, fontWeight: Typography.weight.semibold },
   pressed: { opacity: Interaction.pressedOpacity },
   actions: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'flex-end', gap: Spacing.two, paddingTop: Spacing.two },

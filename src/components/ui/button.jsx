@@ -78,9 +78,9 @@ function getVariantColors(variant, theme) {
     case 'primary':
       return { bg: theme.primary, text: theme.primaryText, border: 'transparent' };
     case 'secondary':
-      return { bg: theme.backgroundElement, text: theme.text, border: 'transparent' };
+      return { bg: theme.backgroundElement, text: theme.text, border: theme.buttonBorder ?? 'transparent' };
     case 'outline':
-      return { bg: 'transparent', text: theme.text, border: theme.border };
+      return { bg: 'transparent', text: theme.text, border: theme.buttonBorder ?? theme.border };
     case 'ghost':
       return { bg: 'transparent', text: theme.text, border: 'transparent' };
     case 'destructive':

@@ -16,6 +16,7 @@ export const Colors = {
     textSecondary: '#60646C',
     border: '#D8D8DB',
     primary: '#f48c06',
+    buttonBorder: null,
     primaryText: '#ffffff',
     match: '#FFB340',
     success: '#1E8E3E',
@@ -38,6 +39,9 @@ export const Colors = {
     textSecondary: '#B0B4BA',
     border: '#3A3D41',
     primary: '#f48c06',
+    get buttonBorder() {
+      return this.primary;
+    },
     primaryText: '#ffffff',
     match: '#FFB340',
     success: '#66BB6A',

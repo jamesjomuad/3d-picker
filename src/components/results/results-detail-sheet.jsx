@@ -240,7 +240,7 @@ export function ResultsDetailSheet({
                 accessibilityLabel="Edit winning combination"
                 style={({ pressed }) => [
                   styles.editButton,
-                  { borderColor: theme.border },
+                  { borderColor: theme.buttonBorder ?? theme.border },
                   pressed && styles.pressed,
                 ]}>
                 <AppIcon name="square.and.pencil" size="small" tone="text" />
@@ -258,7 +258,7 @@ export function ResultsDetailSheet({
                 accessibilityState={{ disabled: isActionDisabled }}
                 style={({ pressed }) => [
                   styles.plotButton,
-                  { borderColor: theme.border },
+                  { borderColor: theme.buttonBorder ?? theme.border },
                   pressed && !isActionDisabled && styles.pressed,
                   isActionDisabled && styles.disabled,
                 ]}>
@@ -317,7 +317,7 @@ export function ResultsDetailSheet({
             accessibilityRole="button"
             style={({ pressed }) => [
               styles.closeButton,
-              { borderColor: theme.border },
+              { borderColor: theme.buttonBorder ?? theme.border },
               pressed && styles.pressed,
             ]}>
             <View style={styles.closeContent}>

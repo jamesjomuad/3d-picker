@@ -30,7 +30,9 @@ export function TagChip({
         compact && styles.compact,
         {
           backgroundColor: color,
-          borderColor: selected ? theme.primary : color,
+          borderColor: (onPress || onRemove) && theme.buttonBorder
+            ? theme.buttonBorder
+            : selected ? theme.primary : color,
         },
       ]}>
       <Text

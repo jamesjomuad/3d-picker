@@ -61,7 +61,7 @@ export const BoardCard = memo(function BoardCard({
         styles.card,
         {
           backgroundColor: theme.backgroundElement,
-          borderColor: isActive ? theme.primary : theme.border,
+          borderColor: theme.buttonBorder ?? (isActive ? theme.primary : theme.border),
         },
         isActive && styles.activeCard,
         pressed && styles.cardPressed,
@@ -88,7 +88,7 @@ export const BoardCard = memo(function BoardCard({
                 styles.favoriteButton,
                 {
                   backgroundColor: board.isFavorite ? theme.primary : theme.background,
-                  borderColor: board.isFavorite ? theme.primary : theme.border,
+                  borderColor: theme.buttonBorder ?? (board.isFavorite ? theme.primary : theme.border),
                 },
                 pressed && styles.pressed,
               ]}>
@@ -156,7 +156,7 @@ function PillButton({ label, onPress, theme, accessibilityLabel, icon }) {
       accessibilityLabel={accessibilityLabel ?? label}
       style={({ pressed }) => [
         styles.pill,
-        { borderColor: theme.border, backgroundColor: theme.background },
+        { borderColor: theme.buttonBorder ?? theme.border, backgroundColor: theme.background },
         pressed && styles.pressed,
       ]}>
       <View style={styles.pillContent}>

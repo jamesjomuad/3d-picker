@@ -410,7 +410,7 @@ export default function ResultsScreen() {
                 styles.filterChip,
                 {
                   backgroundColor: dateFilter === FILTER_ALL ? theme.primary : theme.backgroundElement,
-                  borderColor: dateFilter === FILTER_ALL ? theme.primary : theme.border,
+                  borderColor: theme.buttonBorder ?? (dateFilter === FILTER_ALL ? theme.primary : theme.border),
                 },
                 pressed && styles.pressed,
               ]}>
@@ -434,7 +434,7 @@ export default function ResultsScreen() {
                   styles.filterChip,
                   {
                     backgroundColor: theme.backgroundElement,
-                    borderColor: theme.border,
+                    borderColor: theme.buttonBorder ?? theme.border,
                   },
                   pressed && styles.pressed,
                 ]}>
@@ -456,7 +456,7 @@ export default function ResultsScreen() {
                     styles.filterChip,
                     {
                       backgroundColor: isActive ? theme.primary : theme.backgroundElement,
-                      borderColor: isActive ? theme.primary : theme.border,
+                      borderColor: theme.buttonBorder ?? (isActive ? theme.primary : theme.border),
                     },
                     pressed && styles.pressed,
                   ]}>
@@ -487,9 +487,9 @@ export default function ResultsScreen() {
                   backgroundColor: selectedDays.length === 0
                     ? theme.primary
                     : theme.backgroundElement,
-                  borderColor: selectedDays.length === 0
+                  borderColor: theme.buttonBorder ?? (selectedDays.length === 0
                     ? theme.primary
-                    : theme.border,
+                    : theme.border),
                 },
                 pressed && styles.pressed,
               ]}>
@@ -518,7 +518,7 @@ export default function ResultsScreen() {
                     styles.filterChipCompact,
                     {
                       backgroundColor: isActive ? theme.primary : theme.backgroundElement,
-                      borderColor: isActive ? theme.primary : theme.border,
+                      borderColor: theme.buttonBorder ?? (isActive ? theme.primary : theme.border),
                     },
                     pressed && styles.pressed,
                   ]}>

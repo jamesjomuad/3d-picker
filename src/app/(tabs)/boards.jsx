@@ -844,7 +844,7 @@ export default function BoardsScreen() {
                         styles.modeTab,
                         {
                           backgroundColor: isActive ? theme.primary : theme.backgroundElement,
-                          borderColor: isActive ? theme.primary : theme.border,
+                          borderColor: theme.buttonBorder ?? (isActive ? theme.primary : theme.border),
                         },
                         pressed && styles.pressed,
                       ]}>
@@ -935,7 +935,7 @@ function FilterTab({ label, count, isActive, onPress, theme }) {
         styles.filterTab,
         {
           backgroundColor: isActive ? theme.primary : theme.backgroundElement,
-          borderColor: isActive ? theme.primary : theme.border,
+          borderColor: theme.buttonBorder ?? (isActive ? theme.primary : theme.border),
         },
         pressed && styles.pressed,
       ]}>

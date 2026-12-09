@@ -3,7 +3,7 @@ import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Button } from '@/components/ui/button';
-import { BorderRadius, Spacing, TouchTarget, Typography } from '@/constants/theme';
+import { BorderRadius, Interaction, Spacing, TouchTarget, Typography } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 import { getDigitPermutations } from '@/utils/digit-permutations';
 
@@ -58,7 +58,8 @@ export function ResultsPermutationDialog({ digits, submitting, error, onCancel, 
                   onPress={() => toggle(permutation)}
                   style={[
                     styles.option,
-                    { borderColor: checked ? theme.primary : theme.border, backgroundColor: theme.backgroundElement },
+                    { borderColor: theme.buttonBorder ?? (checked ? theme.primary : theme.border), backgroundColor: theme.backgroundElement },
+                    submitting && theme.buttonBorder && styles.disabled,
                   ]}>
                   <Text style={[styles.indicator, { color: checked ? theme.primary : theme.textSecondary }]}>
                     {checked ? '☑' : '☐'}
@@ -93,6 +94,7 @@ const styles = StyleSheet.create({
   selectAllText: { fontWeight: Typography.weight.semibold },
   grid: { flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.one },
   option: { flexBasis: '30%', flexGrow: 1, minHeight: TouchTarget, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: Spacing.one, borderWidth: 1, borderRadius: BorderRadius.md },
+  disabled: { opacity: Interaction.disabledOpacity },
   indicator: { fontSize: Typography.size.bodyLarge },
   digits: { fontSize: Typography.size.bodyLarge, fontWeight: Typography.weight.semibold, fontVariant: ['tabular-nums'] },
 });

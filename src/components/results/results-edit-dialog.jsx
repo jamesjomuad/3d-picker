@@ -125,7 +125,7 @@ export function ResultsEditDialog({
           accessibilityLabel="Restore original combination"
           style={({ pressed }) => [
             styles.restoreButton,
-            { borderColor: theme.border },
+            { borderColor: theme.buttonBorder ?? theme.border },
             pressed && styles.pressed,
             submitting && styles.disabled,
           ]}>

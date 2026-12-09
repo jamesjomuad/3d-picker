@@ -96,7 +96,7 @@ export function TagEditorModal({ visible, tag, onCancel, onSave }) {
               accessibilityState={{ selected: color === null }}
               style={[
                 styles.noColor,
-                { borderColor: color === null ? theme.primary : theme.border },
+                { borderColor: theme.buttonBorder ?? (color === null ? theme.primary : theme.border) },
               ]}>
               <ThemedText style={styles.noColorText}>Default</ThemedText>
             </Pressable>
@@ -111,7 +111,7 @@ export function TagEditorModal({ visible, tag, onCancel, onSave }) {
                   styles.swatch,
                   {
                     backgroundColor: value,
-                    borderColor: color === value ? theme.text : 'transparent',
+                    borderColor: color === value ? (theme.buttonBorder ?? theme.text) : 'transparent',
                   },
                 ]}
               />

@@ -447,7 +447,7 @@ function FilterChip({ option, count, checked, onToggle }) {
         styles.chip,
         {
           backgroundColor: checked ? theme.backgroundSelected : theme.backgroundElement,
-          borderColor: checked ? theme.primary : theme.border,
+          borderColor: theme.buttonBorder ?? (checked ? theme.primary : theme.border),
         },
         pressed && styles.pressed,
       ]}>

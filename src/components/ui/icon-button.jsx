@@ -30,7 +30,7 @@ export function IconButton({
 
   const isOutline = variant === 'outline';
   const backgroundColor = isOutline ? 'transparent' : theme.backgroundElement;
-  const borderColor = isOutline ? theme.border : 'transparent';
+  const borderColor = isOutline ? (theme.buttonBorder ?? theme.border) : 'transparent';
 
   return (
     <Pressable
