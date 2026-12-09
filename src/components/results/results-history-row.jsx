@@ -156,7 +156,7 @@ export const ResultsHistoryRow = memo(function ResultsHistoryRow({
                 <LotteryCombination
                   result={record.result}
                   size={22}
-                  gap={6}
+                  gap={4}
                   muted={isMuted}
                   accessibilityLabel={`${session.label}: ${combinationLabel(
                     record.result
@@ -218,7 +218,7 @@ const styles = StyleSheet.create({
     minHeight: ROW_MIN_HEIGHT,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: Spacing.two,
+    gap: Spacing.three,
     paddingVertical: Spacing.half,
     borderBottomWidth: StyleSheet.hairlineWidth,
   },
