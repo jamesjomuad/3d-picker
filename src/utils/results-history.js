@@ -377,3 +377,36 @@ export function groupRecordsByDrawDate(records) {
 
   return [...byDate.values()].sort((a, b) => b.date.localeCompare(a.date));
 }
+
+/**
+ * Calculate the daily total by summing all available digit sums for a date group.
+ *
+ * @param {Object} group - Date group with sessions object
+ * @param {Function} digitSumFn - Function to calculate digit sum (e.g., getDigitSum)
+ * @returns {number|null} Sum of all available draws, or null if none are available
+ */
+export function calculateDailyTotal(group, digitSumFn) {
+  if (!group || !group.sessions || typeof digitSumFn !== 'function') {
+    return null;
+  }
+
+  let total = 0;
+  let hasAnyAvailable = false;
+
+  // Sum digit sums for all three sessions
+  for (const session of DRAW_SESSIONS) {
+    const record = group.sessions[session.key];
+    
+    // Only include records with valid published numbers
+    if (record && hasPublishedNumbers(record.result)) {
+      const sum = digitSumFn(record.result);
+      if (typeof sum === 'number') {
+        total += sum;
+        hasAnyAvailable = true;
+      }
+    }
+  }
+
+  // Return null if no draws are available
+  return hasAnyAvailable ? total : null;
+}

@@ -1,4 +1,4 @@
-import { memo } from 'react';
+import { memo, useMemo } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { LotteryCombination } from '@/components/results/lottery-combination';
@@ -13,6 +13,7 @@ import {
   DRAW_SESSIONS,
   formatDrawDate,
   getDrawDisplayState,
+  calculateDailyTotal,
 } from '@/utils/results-history';
 import { getDigitSum } from '@/utils/digit-sum';
 
@@ -48,6 +49,11 @@ export const ResultsHistoryHeader = memo(function ResultsHistoryHeader({ width }
           </Text>
         </View>
       ))}
+      <View style={styles.totalColumn}>
+        <Text style={[styles.headerText, { color: theme.textSecondary }]}>
+          TOTAL
+        </Text>
+      </View>
     </View>
   );
 });
@@ -87,6 +93,7 @@ export const ResultsHistoryRow = memo(function ResultsHistoryRow({
 }) {
   const theme = useTheme();
   const fullDate = formatDrawDate(group.date);
+  const dailyTotal = useMemo(() => calculateDailyTotal(group, getDigitSum), [group]);
 
   return (
     <View
@@ -176,6 +183,28 @@ export const ResultsHistoryRow = memo(function ResultsHistoryRow({
           </Pressable>
         );
       })}
+
+      <View style={[styles.totalColumn, styles.totalCell]}>
+        {dailyTotal !== null ? (
+          <Text
+            maxFontSizeMultiplier={1.2}
+            style={[
+              styles.totalText,
+              { color: theme.text },
+            ]}>
+            {dailyTotal}
+          </Text>
+        ) : (
+          <Text
+            maxFontSizeMultiplier={1.2}
+            style={[
+              styles.statusText,
+              { color: theme.textSecondary },
+            ]}>
+            —
+          </Text>
+        )}
+      </View>
     </View>
   );
 }, areRowPropsEqual);
@@ -234,6 +263,20 @@ const styles = StyleSheet.create({
     fontWeight: Typography.weight.semibold,
     letterSpacing: 0.3,
     textAlign: 'center',
+  },
+  totalColumn: {
+    flex: SESSION_COLUMN_FLEX,
+    minWidth: 0,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  totalCell: {
+    minHeight: ROW_MIN_HEIGHT - Spacing.one,
+  },
+  totalText: {
+    fontSize: Typography.size.caption,
+    lineHeight: Typography.lineHeight.caption,
+    fontWeight: Typography.weight.semibold,
   },
   pressed: {
     opacity: Interaction.pressedOpacity,
