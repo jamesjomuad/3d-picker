@@ -132,9 +132,17 @@ export default function PickerScreen() {
     setPlot(null);
     // Clear selection so search results take priority
     clearSelection();
-    // Consume the value so it's not used again
-    consumePendingSearch();
-  }, [searchId, pendingSearch, clearSelection, consumePendingSearch]);
+  }, [searchId, pendingSearch, clearSelection]);
+
+  // Clear the pending search after using it
+  useEffect(() => {
+    if (searchId > 0 && pendingSearch) {
+      const timer = setTimeout(() => {
+        consumePendingSearch();
+      }, 0);
+      return () => clearTimeout(timer);
+    }
+  }, [searchId, pendingSearch, consumePendingSearch]);
 
   useEffect(() => {
     setQuery(settledDraft);
