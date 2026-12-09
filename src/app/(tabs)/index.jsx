@@ -69,6 +69,7 @@ export default function PickerScreen() {
   const params = useLocalSearchParams();
   const rawPlot = params[PLOT_PARAM];
   const consumedPlot = useRef(null);
+  const consumedSearchId = useRef(0); // Track which search ID we've already consumed
   const [plot, setPlot] = useState(null);
 
   // Combination search. `draft` is what the field holds; `query` is what the
@@ -124,7 +125,9 @@ export default function PickerScreen() {
 
   // Handle pending search from Results tab: append to search field when value arrives
   useEffect(() => {
-    if (searchId === 0 || !pendingSearch) return;
+    if (searchId === 0 || searchId === consumedSearchId.current || !pendingSearch) return;
+    
+    consumedSearchId.current = searchId;
 
     // Append to existing search field with comma separator
     setDraft((prev) => (prev ? `${prev},${pendingSearch}` : pendingSearch));
@@ -132,17 +135,9 @@ export default function PickerScreen() {
     setPlot(null);
     // Clear selection so search results take priority
     clearSelection();
-  }, [searchId, pendingSearch, clearSelection]);
-
-  // Clear the pending search after using it
-  useEffect(() => {
-    if (searchId > 0 && pendingSearch) {
-      const timer = setTimeout(() => {
-        consumePendingSearch();
-      }, 0);
-      return () => clearTimeout(timer);
-    }
-  }, [searchId, pendingSearch, consumePendingSearch]);
+    // Consume the value from the store
+    consumePendingSearch();
+  }, [searchId, pendingSearch, clearSelection, consumePendingSearch]);
 
   useEffect(() => {
     setQuery(settledDraft);
