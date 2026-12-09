@@ -233,6 +233,7 @@ const styles = StyleSheet.create({
   sessionColumn: {
     flex: SESSION_COLUMN_FLEX,
     minWidth: 0,
+    paddingHorizontal: Spacing.half,
     alignItems: 'center',
     justifyContent: 'center',
   },
