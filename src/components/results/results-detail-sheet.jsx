@@ -8,6 +8,7 @@ import {
 } from 'react-native';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { router } from 'expo-router';
 
 import { LotteryCombination } from '@/components/results/lottery-combination';
 import { ResultsPermutationDialog } from '@/components/results/results-permutation-dialog';
@@ -119,6 +120,21 @@ export function ResultsDetailSheet({
       setIsSaving(false);
     }
   }, [importCombinations, candidate]);
+
+  const handlePlot = useCallback(() => {
+    if (!candidate) return;
+    // Navigate to Picker tab and populate search field with the combination
+    router.push({
+      pathname: '/',
+      params: {
+        // Pass combination digits as a search param, not as plot coordinates
+        // since Results entries don't have saved board coordinates
+        search: candidate.digits,
+      },
+    });
+    // Close the detail sheet
+    onClose();
+  }, [candidate, onClose]);
 
   if (!record) return null;
 
@@ -234,6 +250,25 @@ export function ResultsDetailSheet({
                 <AppIcon name="square.and.pencil" size="small" tone="text" />
                 <Text style={[styles.editButtonText, { color: theme.text }]}>
                   Edit Combination
+                </Text>
+              </Pressable>
+            ) : null}
+            {isCombinationAvailable ? (
+              <Pressable
+                onPress={handlePlot}
+                disabled={isActionDisabled}
+                accessibilityRole="button"
+                accessibilityLabel="Plot combination on board"
+                accessibilityState={{ disabled: isActionDisabled }}
+                style={({ pressed }) => [
+                  styles.plotButton,
+                  { borderColor: theme.border },
+                  pressed && !isActionDisabled && styles.pressed,
+                  isActionDisabled && styles.disabled,
+                ]}>
+                <AppIcon name="square.grid.2x2" size="small" tone="text" />
+                <Text style={[styles.plotButtonText, { color: theme.text }]}>
+                  Plot
                 </Text>
               </Pressable>
             ) : null}
@@ -420,6 +455,19 @@ const styles = StyleSheet.create({
     gap: Spacing.two,
   },
   editButtonText: {
+    fontSize: Typography.size.bodyLarge,
+    fontWeight: Typography.weight.semibold,
+  },
+  plotButton: {
+    minHeight: 48,
+    borderRadius: BorderRadius.md,
+    borderWidth: StyleSheet.hairlineWidth,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: Spacing.two,
+  },
+  plotButtonText: {
     fontSize: Typography.size.bodyLarge,
     fontWeight: Typography.weight.semibold,
   },
