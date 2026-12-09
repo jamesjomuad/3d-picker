@@ -33,6 +33,7 @@ export const LotteryBall = memo(function LotteryBall({ digit, size = 20, muted =
           backgroundColor,
           borderColor,
           shadowColor: borderColor,
+          marginHorizontal: -2,
         },
       ]}>
       <View
