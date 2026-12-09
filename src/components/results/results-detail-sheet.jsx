@@ -9,6 +9,7 @@ import {
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { router } from 'expo-router';
+import * as Clipboard from 'expo-clipboard';
 
 import { LotteryCombination } from '@/components/results/lottery-combination';
 import { ResultsPermutationDialog } from '@/components/results/results-permutation-dialog';
@@ -65,12 +66,14 @@ function DetailSection({ title, theme, children }) {
  * @param {Object|null} props.record - normalized draw record
  * @param {() => void} props.onClose
  * @param {(record: Object) => void} [props.onEdit] - Opens the correction dialog
+ * @param {(message: string) => void} [props.onCopied] - Reports a successful copy
  */
 export function ResultsDetailSheet({
   visible,
   record,
   onClose,
   onEdit,
+  onCopied,
 }) {
   const theme = useTheme();
   const insets = useSafeAreaInsets();
@@ -122,6 +125,17 @@ export function ResultsDetailSheet({
     }
   }, [importCombinations, candidate]);
 
+  const handleCopy = useCallback(async () => {
+    if (!candidate) return;
+    try {
+      await Clipboard.setStringAsync(candidate.digits);
+      onClose();
+      onCopied?.('Combination copied');
+    } catch {
+      setFeedback({ message: 'Could not copy combination' });
+    }
+  }, [candidate, onClose, onCopied]);
+
   const handlePlot = useCallback(() => {
     if (!candidate) return;
     // New request id per tap, so repeating the same digits still applies
@@ -139,11 +153,6 @@ export function ResultsDetailSheet({
   const status = getRecordStatus(record);
   const isCombinationAvailable =
     getDrawDisplayState({ record }) === DRAW_DISPLAY_STATES.AVAILABLE;
-  const jackpot = record.jackpot
-    ? record.currency && record.currency !== 'PHP'
-      ? `${record.currency} ${record.jackpot}`
-      : `₱${record.jackpot}`
-    : null;
 
   return (
     <Modal
@@ -210,23 +219,13 @@ export function ResultsDetailSheet({
 
             {hasAnyValue([
               record.drawNumber,
-              record.drawDate,
               record.drawTime,
               record.slot,
             ]) ? (
               <DetailSection title="Draw" theme={theme}>
                 <DetailRow label="Draw number" value={record.drawNumber} theme={theme} />
-                <DetailRow label="Draw date" value={record.drawDate} theme={theme} />
                 <DetailRow label="Draw time" value={record.drawTime} theme={theme} />
                 <DetailRow label="Draw session" value={record.slot} theme={theme} />
-              </DetailSection>
-            ) : null}
-
-            {hasAnyValue([jackpot, record.totalWinners, record.winnersStatus]) ? (
-              <DetailSection title="Outcome" theme={theme}>
-                <DetailRow label="Jackpot" value={jackpot} theme={theme} />
-                <DetailRow label="Total winners" value={record.totalWinners} theme={theme} />
-                <DetailRow label="Winners status" value={record.winnersStatus} theme={theme} />
               </DetailSection>
             ) : null}
 
@@ -265,6 +264,25 @@ export function ResultsDetailSheet({
                 <AppIcon name="square.grid.2x2" size="small" tone="text" />
                 <Text style={[styles.plotButtonText, { color: theme.text }]}>
                   Plot
+                </Text>
+              </Pressable>
+            ) : null}
+            {isCombinationAvailable ? (
+              <Pressable
+                onPress={handleCopy}
+                disabled={isActionDisabled}
+                accessibilityRole="button"
+                accessibilityLabel="Copy combination"
+                accessibilityState={{ disabled: isActionDisabled }}
+                style={({ pressed }) => [
+                  styles.plotButton,
+                  { borderColor: theme.buttonBorder ?? theme.border },
+                  pressed && !isActionDisabled && styles.pressed,
+                  isActionDisabled && styles.disabled,
+                ]}>
+                <AppIcon name="doc.on.doc" size="small" tone="text" />
+                <Text style={[styles.plotButtonText, { color: theme.text }]}>
+                  Copy
                 </Text>
               </Pressable>
             ) : null}

@@ -658,6 +658,7 @@ export default function ResultsScreen() {
         record={selectedRecord}
         onClose={handleCloseDetail}
         onEdit={handleOpenEdit}
+        onCopied={showCorrectionToast}
       />
 
       <ResultsEditDialog
