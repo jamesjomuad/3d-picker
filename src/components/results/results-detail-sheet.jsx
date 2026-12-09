@@ -8,7 +8,6 @@ import {
 } from 'react-native';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { router } from 'expo-router';
 
 import { LotteryCombination } from '@/components/results/lottery-combination';
 import { ResultsPermutationDialog } from '@/components/results/results-permutation-dialog';
@@ -17,6 +16,7 @@ import { BorderRadius, Spacing, Typography } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 import { AppIcon } from '@/components/ui/app-icon';
 import { useBasketStore } from '@/store/basketStore';
+import { usePendingSearchStore } from '@/store/pendingSearchStore';
 import {
   formatCombination,
   getRecordStatus,
@@ -123,15 +123,8 @@ export function ResultsDetailSheet({
 
   const handlePlot = useCallback(() => {
     if (!candidate) return;
-    // Navigate to Picker tab and populate search field with the combination
-    router.push({
-      pathname: '/',
-      params: {
-        // Pass combination digits as a search param, not as plot coordinates
-        // since Results entries don't have saved board coordinates
-        search: candidate.digits,
-      },
-    });
+    // Set the search in the store - Picker tab is always mounted and listening
+    usePendingSearchStore.setState({ pendingSearch: candidate.digits });
     // Close the detail sheet
     onClose();
   }, [candidate, onClose]);

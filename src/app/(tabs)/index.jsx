@@ -22,6 +22,7 @@ import {
 } from '@/utils/plot-combination';
 import { buildPlotHighlights } from '@/utils/plot-highlights';
 import { assignResultColors, buildSearchHighlights } from '@/utils/search-highlight-utils';
+import { usePendingSearchStore } from '@/store/pendingSearchStore';
 
 /**
  * Picker — the Angle Board at full size, with the selection summary under it.
@@ -58,13 +59,14 @@ export default function PickerScreen() {
     return state.boards.find((b) => b.id === state.activeBoardId) || state.boards[0] || null;
   });
 
+  // Call Zustand hook at top level (not inside callbacks)
+  const consumePendingSearch = usePendingSearchStore((state) => state.consumePendingSearch);
+
   // One-shot plot request from the Collection tab. The raw param is consumed
   // once so revisiting this tab never replays an old highlight.
   const params = useLocalSearchParams();
   const rawPlot = params[PLOT_PARAM];
-  const rawSearch = params.search;
   const consumedPlot = useRef(null);
-  const consumedSearch = useRef(null);
   const [plot, setPlot] = useState(null);
 
   // Combination search. `draft` is what the field holds; `query` is what the
@@ -117,20 +119,21 @@ export default function PickerScreen() {
     }
     router.setParams({ [PLOT_PARAM]: '' });
   }, [board, clearSelection, isLoaded, rawPlot]);
-  // Handle search param from Results tab: populate search field
-  useEffect(() => {
-    if (rawSearch === undefined || rawSearch === '') return;
-    if (consumedSearch.current === rawSearch) return;
-    consumedSearch.current = rawSearch;
 
-    // Set the search field to the combination digits
-    setDraft(rawSearch);
-    // Clear any active plot view to show search results instead
-    setPlot(null);
-    // Clear selection so search results take priority
-    clearSelection();
-    router.setParams({ search: '' });
-  }, [rawSearch, clearSelection]);
+  // Handle pending search from Results tab: populate search field when tab is focused
+  useFocusEffect(
+    useCallback(() => {
+      const pending = consumePendingSearch();
+      if (!pending) return;
+
+      // Set the search field to the combination digits
+      setDraft(pending);
+      // Clear any active plot view to show search results instead
+      setPlot(null);
+      // Clear selection so search results take priority
+      clearSelection();
+    }, [clearSelection, consumePendingSearch])
+  );
 
   useEffect(() => {
     setQuery(settledDraft);
@@ -319,6 +322,7 @@ const styles = StyleSheet.create({
     marginTop: Spacing.three,
   },
 });
+
 
 
 
