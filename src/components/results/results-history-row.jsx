@@ -156,7 +156,7 @@ export const ResultsHistoryRow = memo(function ResultsHistoryRow({
                 <LotteryCombination
                   result={record.result}
                   size={22}
-                  gap={0}
+                  gap={-1}
                   muted={isMuted}
                   accessibilityLabel={`${session.label}: ${combinationLabel(
                     record.result
