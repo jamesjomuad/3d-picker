@@ -459,6 +459,35 @@ export const useResultsStore = create((set, get) => ({
     }
   },
 
+  /** Applies the Results sheet filters together without changing search or API cursors. */
+  applyFilters: async ({ dateFilter, monthFilter, selectedDays, sumFilter }) => {
+    const generation = nextFilterGeneration();
+    set({
+      dateFilter,
+      monthFilter,
+      selectedDays: normalizeSelectedDays(selectedDays),
+      sumFilter,
+      sumCursor: null,
+      sumHasMore: false,
+      error: null,
+      olderError: null,
+      emptyOlderPage: false,
+    });
+    try {
+      if (sumFilter) {
+        await get()._loadSumPage({ generation });
+      } else {
+        const snapshot = await getResultsSnapshot(resultFilters(get()));
+        if (generation !== filterGeneration) return;
+        set({ ...snapshot, matchingIds: snapshot.matchingIds ?? [] });
+      }
+    } catch (error) {
+      if (generation !== filterGeneration) return;
+      console.warn('Failed to apply saved draw result filters:', error);
+      set({ error: 'Could not filter saved results.' });
+    }
+  },
+
   _loadSumPage: async ({ generation = filterGeneration, append = false, limit } = {}) => {
     const state = get();
     const page = await getSumFilteredPage({

@@ -1,0 +1,139 @@
+import { useEffect, useRef, useState } from 'react';
+import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { TopSheet } from '@/components/ui/top-sheet';
+import { BorderRadius, Spacing, TouchTarget, Typography } from '@/constants/theme';
+import { useTheme } from '@/hooks/use-theme';
+import { formatDateFilterLabel, formatMonthLabel } from '@/utils/results-history';
+import { parseSumFilter, SUM_TARGETS } from '@/utils/results-sum-filter';
+
+const DAYS = Array.from({ length: 31 }, (_, index) => index + 1);
+
+function Choice({ label, selected, onPress, accessibilityLabel }) {
+  const theme = useTheme();
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={accessibilityLabel ?? label}
+      accessibilityState={{ selected }}
+      onPress={onPress}
+      style={[styles.choice, {
+        backgroundColor: selected ? theme.backgroundSelected : theme.backgroundElement,
+        borderColor: selected ? theme.primary : (theme.buttonBorder ?? theme.border),
+      }]}>
+      <Text style={[styles.choiceText, { color: theme.text }]}>{label}</Text>
+    </Pressable>
+  );
+}
+
+export function ResultsFilterSheet({ visible, onClose, onApply, monthFilter, selectedDays, dateFilter, sumFilter, months, dates }) {
+  const theme = useTheme();
+  const [draft, setDraft] = useState(null);
+  const [touched, setTouched] = useState(false);
+  const wasOpen = useRef(false);
+  const dirty = useRef(false);
+
+  useEffect(() => {
+    if (visible && !wasOpen.current && !dirty.current) {
+      setDraft({
+        monthFilter, selectedDays, dateFilter,
+        target: sumFilter?.target ?? SUM_TARGETS.DRAW,
+        sum: sumFilter?.label ?? '',
+      });
+      setTouched(false);
+    }
+    wasOpen.current = visible;
+  }, [visible, monthFilter, selectedDays, dateFilter, sumFilter]);
+
+  const update = (changes) => {
+    dirty.current = true;
+    setDraft((current) => ({ ...current, ...changes }));
+  };
+  const apply = () => {
+    const parsed = parseSumFilter(draft.sum, draft.target);
+    setTouched(true);
+    if (!parsed.valid) return;
+    dirty.current = false;
+    onApply({
+      monthFilter: draft.monthFilter,
+      selectedDays: draft.selectedDays,
+      dateFilter: draft.dateFilter,
+      sumFilter: parsed.values.length ? { target: draft.target, values: parsed.values, label: parsed.label } : null,
+    });
+    onClose();
+  };
+  const clear = () => {
+    const cleared = { monthFilter: 'all', selectedDays: [], dateFilter: 'all', target: SUM_TARGETS.DRAW, sum: '' };
+    setDraft(cleared);
+    setTouched(false);
+    dirty.current = false;
+    onApply({ monthFilter: 'all', selectedDays: [], dateFilter: 'all', sumFilter: null });
+  };
+  const parsed = draft ? parseSumFilter(draft.sum, draft.target) : null;
+
+  return (
+    <TopSheet visible={visible} title="Filters" onClose={onClose}>
+      {draft && (
+        <>
+          <View style={[styles.section, { borderColor: theme.border }]}>
+            <Text style={[styles.heading, { color: theme.text }]}>Month</Text>
+            <Text style={{ color: theme.textSecondary }}>{draft.monthFilter === 'all' ? 'All months' : formatMonthLabel(draft.monthFilter)}</Text>
+            <ScrollView horizontal showsHorizontalScrollIndicator={false} keyboardShouldPersistTaps="handled">
+              <View style={styles.choices}>
+                <Choice label="All months" selected={draft.monthFilter === 'all'} onPress={() => update({ monthFilter: 'all', dateFilter: 'all' })} />
+                {months.map((month) => <Choice key={month} label={formatMonthLabel(month)} selected={draft.monthFilter === month} onPress={() => update({ monthFilter: month, dateFilter: 'all' })} />)}
+              </View>
+            </ScrollView>
+          </View>
+          <View style={[styles.section, { borderColor: theme.border }]}>
+            <Text style={[styles.heading, { color: theme.text }]}>Day of month</Text>
+            <Text style={{ color: theme.textSecondary }}>{draft.selectedDays.length ? draft.selectedDays.join(', ') : 'All days'}</Text>
+            <ScrollView horizontal showsHorizontalScrollIndicator={false} keyboardShouldPersistTaps="handled">
+              <View style={styles.choices}>
+                <Choice label="All days" selected={!draft.selectedDays.length} onPress={() => update({ selectedDays: [], dateFilter: 'all' })} />
+                {DAYS.map((day) => <Choice key={day} label={`${day}`} accessibilityLabel={`Day ${day}`} selected={draft.selectedDays.includes(day)} onPress={() => update({
+                  dateFilter: 'all',
+                  selectedDays: draft.selectedDays.includes(day) ? draft.selectedDays.filter((value) => value !== day) : [...draft.selectedDays, day].sort((a, b) => a - b),
+                })} />)}
+              </View>
+            </ScrollView>
+          </View>
+          <View style={[styles.section, { borderColor: theme.border }]}>
+            <Text style={[styles.heading, { color: theme.text }]}>Sum filter</Text>
+            <View style={styles.choices}>
+              <Choice label="Individual draw" selected={draft.target === SUM_TARGETS.DRAW} onPress={() => update({ target: SUM_TARGETS.DRAW })} />
+              <Choice label="Daily total" selected={draft.target === SUM_TARGETS.DAILY} onPress={() => update({ target: SUM_TARGETS.DAILY })} />
+            </View>
+            <Input label="Sums" accessibilityLabel="Sum filter values" placeholder="15, 6,12,15 or 10-15" value={draft.sum} onChangeText={(sum) => update({ sum })} autoCorrect={false} error={touched && !parsed.valid ? `Enter valid sums from 0 to ${draft.target === SUM_TARGETS.DAILY ? 81 : 27}.` : null} />
+          </View>
+          {(dates.length > 0 || draft.dateFilter !== 'all') && (
+            <View style={[styles.section, { borderColor: theme.border }]}>
+              <Text style={[styles.heading, { color: theme.text }]}>Specific date</Text>
+              <ScrollView horizontal showsHorizontalScrollIndicator={false}>
+                <View style={styles.choices}>
+                  <Choice label="All dates" selected={draft.dateFilter === 'all'} onPress={() => update({ dateFilter: 'all' })} />
+                  {dates.map((date) => <Choice key={date} label={formatDateFilterLabel(date)} accessibilityLabel={`Filter by ${date}`} selected={draft.dateFilter === date} onPress={() => update({ dateFilter: date })} />)}
+                </View>
+              </ScrollView>
+            </View>
+          )}
+          <View style={styles.actions}>
+            <Button variant="outline" onPress={clear}>Clear all</Button>
+            <Button variant="primary" onPress={apply}>Apply filters</Button>
+          </View>
+        </>
+      )}
+    </TopSheet>
+  );
+}
+
+const styles = StyleSheet.create({
+  section: { gap: Spacing.two, paddingVertical: Spacing.three, borderBottomWidth: StyleSheet.hairlineWidth },
+  heading: { fontSize: Typography.size.bodyLarge, fontWeight: Typography.weight.semibold },
+  choices: { flexDirection: 'row', gap: Spacing.two },
+  choice: { minHeight: TouchTarget, paddingHorizontal: Spacing.three, borderWidth: 1, borderRadius: BorderRadius.md, justifyContent: 'center', alignItems: 'center' },
+  choiceText: { fontSize: Typography.size.body, fontWeight: Typography.weight.semibold },
+  actions: { flexDirection: 'row', justifyContent: 'flex-end', gap: Spacing.two, paddingTop: Spacing.three },
+});

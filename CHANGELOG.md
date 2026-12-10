@@ -8,6 +8,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 ### Added
 - Results sum filters support individual draws or daily totals, with exact values, lists, and ranges. Filtering uses saved SQLite data without fetching new results.
 
+### Improved
+- Results keeps search visible and groups date and sum filters in a reusable top sheet.
+
 ## [2.7.0] - 2026-12-10
 
 ### Added

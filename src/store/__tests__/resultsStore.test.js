@@ -118,6 +118,27 @@ beforeEach(() => {
 describe('useResultsStore sum filters', () => {
   const sumFilter = { target: 'draw', values: [7], label: '7' };
 
+  it('applies and clears sheet filters in one local query while preserving search and API cursors', async () => {
+    useResultsStore.setState({ searchQuery: '007', historyCursors: { game: 'cursor' } });
+    await useResultsStore.getState().applyFilters({
+      dateFilter: 'all', monthFilter: '2026-11', selectedDays: [27], sumFilter,
+    });
+    expect(getSumFilteredPage).toHaveBeenCalledTimes(1);
+    expect(getSumFilteredPage).toHaveBeenCalledWith(expect.objectContaining({
+      month: '2026-11', days: [27], searchQuery: '007', sumFilter, before: null,
+    }));
+    await useResultsStore.getState().applyFilters({
+      dateFilter: 'all', monthFilter: 'all', selectedDays: [], sumFilter: null,
+    });
+    expect(getResultsSnapshot).toHaveBeenCalledWith(expect.objectContaining({
+      month: null, days: [], searchQuery: '007', sumFilter: null,
+    }));
+    expect(useResultsStore.getState().searchQuery).toBe('007');
+    expect(syncRefresh).not.toHaveBeenCalled();
+    expect(syncLoadOlder).not.toHaveBeenCalled();
+    expect(syncYesterdayCorrections).not.toHaveBeenCalled();
+  });
+
   it('combines filters, resets local pagination and never invokes sync', async () => {
     useResultsStore.setState({
       isLoaded: true, monthFilter: '2026-11', selectedDays: [27], searchQuery: '007',

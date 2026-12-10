@@ -5,7 +5,6 @@ import {
   FlatList,
   Platform,
   Pressable,
-  ScrollView,
   StyleSheet,
   Text,
   TextInput,
@@ -15,12 +14,11 @@ import { useFocusEffect } from 'expo-router';
 
 import { ResultsDetailSheet } from '@/components/results/results-detail-sheet';
 import { ResultsEditDialog } from '@/components/results/results-edit-dialog';
-import { ResultsSumDialog } from '@/components/results/results-sum-dialog';
+import { ResultsFilterSheet } from '@/components/results/results-filter-sheet';
 import {
   ResultsHistoryHeader,
   ResultsHistoryRow,
 } from '@/components/results/results-history-row';
-import { OptionSheet } from '@/components/settings/option-sheet';
 import { AppIcon } from '@/components/ui/app-icon';
 import { Button } from '@/components/ui/button';
 import { ConfirmDialog } from '@/components/ui/confirm-dialog';
@@ -42,15 +40,12 @@ import {
 } from '@/store/collectionMatchStore';
 import {
   DRAW_SESSIONS,
-  formatDateFilterLabel,
-  formatMonthLabel,
   getDateWindow,
   groupRecordsStable,
 } from '@/utils/results-history';
 import { SUM_TARGETS } from '@/utils/results-sum-filter';
 
 const FILTER_ALL = 'all';
-const DAY_FILTER_OPTIONS = Array.from({ length: 31 }, (_, index) => index + 1);
 
 /**
  * Results tab: Philippine 3D Lotto draw results from PCSO Lotto API v2.
@@ -82,12 +77,8 @@ export default function ResultsScreen() {
   const emptyOlderPage = useResultsStore((state) => state.emptyOlderPage);
   const matchToast = useCollectionMatchStore((state) => state.toast);
   const load = useResultsStore((state) => state.load);
-  const setDateFilter = useResultsStore((state) => state.setDateFilter);
-  const setMonthFilter = useResultsStore((state) => state.setMonthFilter);
-  const setDayFilter = useResultsStore((state) => state.setDayFilter);
   const setSearchQuery = useResultsStore((state) => state.setSearchQuery);
-  const setSumFilter = useResultsStore((state) => state.setSumFilter);
-  const clearFilters = useResultsStore((state) => state.clearFilters);
+  const applyFilters = useResultsStore((state) => state.applyFilters);
   const refresh = useResultsStore((state) => state.refresh);
   const loadOlder = useResultsStore((state) => state.loadOlder);
   const showMoreLocal = useResultsStore((state) => state.showMoreLocal);
@@ -96,8 +87,7 @@ export default function ResultsScreen() {
 
   const dates = drawDates;
   const [selectedRecord, setSelectedRecord] = useState(null);
-  const [monthSheetVisible, setMonthSheetVisible] = useState(false);
-  const [sumDialogVisible, setSumDialogVisible] = useState(false);
+  const [filterSheetVisible, setFilterSheetVisible] = useState(false);
   const [searchDraft, setSearchDraft] = useState(searchQuery);
   const [showBackToTop, setShowBackToTop] = useState(false);
   const [editingRecord, setEditingRecord] = useState(null);
@@ -110,6 +100,7 @@ export default function ResultsScreen() {
   const hasAutoRefreshed = useRef(false);
   const lastAppliedSearchRef = useRef(searchQuery);
   const savingCorrectionRef = useRef(false);
+  const suppressAutomaticPaging = useRef(false);
 
   const hasActiveFilter = Boolean(
     dateFilter !== FILTER_ALL
@@ -124,13 +115,10 @@ export default function ResultsScreen() {
     || monthFilter !== FILTER_ALL
     || selectedDays.length > 0;
   const dateWindow = getDateWindow(dates);
-  const monthOptions = useMemo(() => [
-    { value: FILTER_ALL, label: 'All months' },
-    ...drawMonths.map((month) => ({
-      value: month,
-      label: formatMonthLabel(month),
-    })),
-  ], [drawMonths]);
+  const activeFilterCount = Number(dateFilter !== FILTER_ALL)
+    + Number(monthFilter !== FILTER_ALL)
+    + Number(selectedDays.length > 0)
+    + Number(Boolean(sumFilter));
 
   useEffect(() => {
     load();
@@ -217,23 +205,26 @@ export default function ResultsScreen() {
   ]);
 
   const handleSearchChange = useCallback((value) => {
+    suppressAutomaticPaging.current = true;
     setSearchDraft(value);
   }, []);
 
-  // One clear control resets search, month, day and date together from
-  // SQLite. No API request runs here.
   const handleClearSearch = useCallback(() => {
+    suppressAutomaticPaging.current = true;
     setSearchDraft('');
     lastAppliedSearchRef.current = '';
-    clearFilters();
-  }, [clearFilters]);
+    setSearchQuery('');
+  }, [setSearchQuery]);
 
-  const handleToggleDay = useCallback((day) => {
-    const nextDays = selectedDays.includes(day)
-      ? selectedDays.filter((value) => value !== day)
-      : [...selectedDays, day].sort((a, b) => a - b);
-    setDayFilter(nextDays);
-  }, [selectedDays, setDayFilter]);
+  const handleApplyFilters = useCallback((filters) => {
+    const unchanged = filters.dateFilter === dateFilter
+      && filters.monthFilter === monthFilter
+      && JSON.stringify(filters.selectedDays) === JSON.stringify(selectedDays)
+      && JSON.stringify(filters.sumFilter) === JSON.stringify(sumFilter);
+    if (unchanged) return;
+    suppressAutomaticPaging.current = true;
+    applyFilters(filters);
+  }, [applyFilters, dateFilter, monthFilter, selectedDays, sumFilter]);
 
   const handleScroll = useCallback((event) => {
     const offset = event?.nativeEvent?.contentOffset?.y ?? 0;
@@ -246,7 +237,7 @@ export default function ResultsScreen() {
   }, []);
 
   const handleEndReached = useCallback(() => {
-    if (emptyOlderPage) return;
+    if (emptyOlderPage || suppressAutomaticPaging.current) return;
     handleLoadOlderPress();
   }, [emptyOlderPage, handleLoadOlderPress]);
 
@@ -377,200 +368,6 @@ export default function ResultsScreen() {
         </View>
       )}
 
-      <View style={styles.searchRow}>
-        <TextInput
-          accessibilityLabel="Search results"
-          placeholder="e.g. 123,456"
-          placeholderTextColor={theme.textSecondary}
-          value={searchDraft}
-          onChangeText={handleSearchChange}
-          // iOS keeps the comma separator available for multi-term searches.
-          keyboardType={Platform.OS === 'ios' ? 'numbers-and-punctuation' : 'numeric'}
-          maxLength={60}
-          style={[
-            styles.searchInput,
-            {
-              backgroundColor: theme.backgroundElement,
-              borderColor: theme.border,
-              color: theme.text,
-            },
-          ]}
-        />
-        {(Boolean(searchDraft) || hasActiveFilter) && (
-          <Pressable
-            onPress={handleClearSearch}
-            accessibilityRole="button"
-            accessibilityLabel="Clear search"
-            style={({ pressed }) => [styles.clearFilter, pressed && styles.pressed]}>
-            <AppIcon name="xmark.circle" size="small" tone="primary" />
-            <Text style={[styles.clearFilterText, { color: theme.primary }]}>
-              Clear search
-            </Text>
-          </Pressable>
-        )}
-      </View>
-
-      <View style={styles.dateFilterBlock}>
-        {dates.length > 0 && (
-          <ScrollView
-            horizontal
-            showsHorizontalScrollIndicator={false}
-            contentContainerStyle={styles.filterScroll}>
-            <Pressable
-              key={FILTER_ALL}
-              onPress={() => setDateFilter(FILTER_ALL)}
-              accessibilityRole="button"
-              accessibilityState={{ selected: dateFilter === FILTER_ALL }}
-              style={({ pressed }) => [
-                styles.filterChip,
-                {
-                  backgroundColor: dateFilter === FILTER_ALL ? theme.primary : theme.backgroundElement,
-                  borderColor: theme.buttonBorder ?? (dateFilter === FILTER_ALL ? theme.primary : theme.border),
-                },
-                pressed && styles.pressed,
-              ]}>
-              <Text
-                style={[
-                  styles.filterChipText,
-                  {
-                    color: dateFilter === FILTER_ALL ? theme.primaryText : theme.text,
-                  },
-                ]}>
-                All dates
-              </Text>
-            </Pressable>
-            {drawMonths.length > 0 && (
-              <Pressable
-                key="month-filter"
-                onPress={() => setMonthSheetVisible(true)}
-                accessibilityRole="button"
-                accessibilityLabel="Choose month"
-                style={({ pressed }) => [
-                  styles.filterChip,
-                  {
-                    backgroundColor: theme.backgroundElement,
-                    borderColor: theme.buttonBorder ?? theme.border,
-                  },
-                  pressed && styles.pressed,
-                ]}>
-                <Text style={[styles.filterChipText, { color: theme.text }]}>
-                  {`Month: ${monthFilter === FILTER_ALL ? 'All months' : formatMonthLabel(monthFilter)}`}
-                </Text>
-              </Pressable>
-            )}
-            {dateWindow.dates.map((date) => {
-              const isActive = dateFilter === date;
-              return (
-                <Pressable
-                  key={date}
-                  onPress={() => setDateFilter(date)}
-                  accessibilityRole="button"
-                  accessibilityLabel={`Filter by ${date}`}
-                  accessibilityState={{ selected: isActive }}
-                  style={({ pressed }) => [
-                    styles.filterChip,
-                    {
-                      backgroundColor: isActive ? theme.primary : theme.backgroundElement,
-                      borderColor: theme.buttonBorder ?? (isActive ? theme.primary : theme.border),
-                    },
-                    pressed && styles.pressed,
-                  ]}>
-                  <Text
-                    style={[
-                      styles.filterChipText,
-                      { color: isActive ? theme.primaryText : theme.text },
-                    ]}>
-                    {formatDateFilterLabel(date)}
-                  </Text>
-                </Pressable>
-              );
-            })}
-          </ScrollView>
-        )}
-        <ScrollView
-          horizontal
-          showsHorizontalScrollIndicator={false}
-          contentContainerStyle={styles.filterScroll}>
-          <Pressable
-            onPress={() => setSumDialogVisible(true)}
-            accessibilityRole="button"
-            accessibilityLabel="Choose sum filter"
-            accessibilityValue={{
-              text: sumFilter
-                ? `${sumFilter.target === SUM_TARGETS.DRAW ? 'Individual draw' : 'Daily total'}: ${sumFilter.label}`
-                : 'No sum filter',
-            }}
-            style={({ pressed }) => [
-              styles.filterChipCompact,
-              {
-                backgroundColor: sumFilter ? theme.primary : theme.backgroundElement,
-                borderColor: theme.buttonBorder ?? (sumFilter ? theme.primary : theme.border),
-              },
-              pressed && styles.pressed,
-            ]}>
-            <Text style={[styles.filterChipTextCompact, { color: sumFilter ? theme.primaryText : theme.text }]}>
-              {sumFilter ? `${sumFilter.target === SUM_TARGETS.DRAW ? 'Draw sum' : 'Daily total'}: ${sumFilter.label}` : 'Sum filter'}
-            </Text>
-          </Pressable>
-          <Pressable
-            onPress={() => setDayFilter([])}
-              accessibilityRole="button"
-              accessibilityLabel="All days"
-              accessibilityState={{ selected: selectedDays.length === 0 }}
-              style={({ pressed }) => [
-                styles.filterChipCompact,
-                {
-                  backgroundColor: selectedDays.length === 0
-                    ? theme.primary
-                    : theme.backgroundElement,
-                  borderColor: theme.buttonBorder ?? (selectedDays.length === 0
-                    ? theme.primary
-                    : theme.border),
-                },
-                pressed && styles.pressed,
-              ]}>
-              <Text
-                style={[
-                  styles.filterChipTextCompact,
-                  {
-                    color: selectedDays.length === 0
-                      ? theme.primaryText
-                      : theme.text,
-                  },
-                ]}>
-                All days
-              </Text>
-            </Pressable>
-            {DAY_FILTER_OPTIONS.map((day) => {
-              const isActive = selectedDays.includes(day);
-              return (
-                <Pressable
-                  key={day}
-                  onPress={() => handleToggleDay(day)}
-                  accessibilityRole="button"
-                  accessibilityLabel={`Day ${day}`}
-                  accessibilityState={{ selected: isActive }}
-                  style={({ pressed }) => [
-                    styles.filterChipCompact,
-                    {
-                      backgroundColor: isActive ? theme.primary : theme.backgroundElement,
-                      borderColor: theme.buttonBorder ?? (isActive ? theme.primary : theme.border),
-                    },
-                    pressed && styles.pressed,
-                  ]}>
-                  <Text
-                    style={[
-                      styles.filterChipTextCompact,
-                      { color: isActive ? theme.primaryText : theme.text },
-                    ]}>
-                    {`Day ${day}`}
-                  </Text>
-                </Pressable>
-              );
-            })}
-        </ScrollView>
-      </View>
-
       {visibleRows.length > 0 && <ResultsHistoryHeader width={contentWidth} />}
     </View>
   );
@@ -633,8 +430,8 @@ export default function ResultsScreen() {
   ) : visibleRows.length === 0 && hasActiveFilter ? (
     <View style={[styles.emptyState, { width: contentWidth }]}>
       <ThemedText themeColor="textSecondary">No draws match this filter.</ThemedText>
-      <Button variant="outline" size="sm" onPress={handleClearSearch}>
-        Clear search
+      <Button variant="outline" size="sm" onPress={searchDraft ? handleClearSearch : () => setFilterSheetVisible(true)}>
+        {searchDraft ? 'Clear search' : 'Edit filters'}
       </Button>
     </View>
   ) : records.length === 0 && drawDates.length === 0 ? (
@@ -649,14 +446,49 @@ export default function ResultsScreen() {
   ) : records.length === 0 ? (
     <View style={[styles.emptyState, { width: contentWidth }]}>
       <ThemedText themeColor="textSecondary">No draws match this date.</ThemedText>
-      <Button variant="outline" size="sm" onPress={handleClearSearch}>
-        Clear search
+      <Button variant="outline" size="sm" onPress={() => setFilterSheetVisible(true)}>
+        Edit filters
       </Button>
     </View>
   ) : null;
 
   return (
     <View style={[styles.screen, { backgroundColor: theme.background }]}>
+      <View style={[styles.toolbarContainer, { paddingTop: contentPadding.paddingTop, paddingLeft: contentPadding.paddingLeft, paddingRight: contentPadding.paddingRight }]}>
+        <View style={[styles.searchRow, { width: contentWidth }]}>
+          <View style={[styles.searchField, { backgroundColor: theme.backgroundElement, borderColor: theme.border }]}>
+            <AppIcon name="magnifyingglass" size="small" tone="textSecondary" />
+            <TextInput
+              accessibilityLabel="Search results"
+              placeholder="Search combinations..."
+              placeholderTextColor={theme.textSecondary}
+              value={searchDraft}
+              onChangeText={handleSearchChange}
+              keyboardType={Platform.OS === 'ios' ? 'numbers-and-punctuation' : 'numeric'}
+              maxLength={60}
+              style={[styles.searchInput, { color: theme.text }]}
+            />
+            {Boolean(searchDraft) && (
+              <Pressable onPress={handleClearSearch} accessibilityRole="button" accessibilityLabel="Clear search" style={styles.searchClear}>
+                <AppIcon name="xmark.circle" size="small" tone="textSecondary" />
+              </Pressable>
+            )}
+          </View>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Open filters"
+            accessibilityValue={{ text: `${activeFilterCount} active filters` }}
+            onPress={() => setFilterSheetVisible(true)}
+            style={({ pressed }) => [styles.filterButton, {
+              backgroundColor: activeFilterCount ? theme.backgroundSelected : theme.backgroundElement,
+              borderColor: theme.buttonBorder ?? (activeFilterCount ? theme.primary : theme.border),
+            }, pressed && styles.pressed]}>
+            <AppIcon name="slider.horizontal.3" size="small" tone={activeFilterCount ? 'primary' : 'text'} />
+            <Text style={[styles.filterButtonText, { color: theme.text }]}>Filter</Text>
+            {activeFilterCount > 0 && <Text style={[styles.badge, { color: theme.text, borderColor: theme.primary }]}>{activeFilterCount}</Text>}
+          </Pressable>
+        </View>
+      </View>
       <FlatList
         ref={listRef}
         data={visibleRows}
@@ -665,8 +497,9 @@ export default function ResultsScreen() {
         ListHeaderComponent={header}
         ListFooterComponent={visibleRows.length > 0 ? footer : null}
         ListEmptyComponent={empty}
-        contentContainerStyle={[styles.contentContainer, contentPadding]}
+        contentContainerStyle={[styles.contentContainer, contentPadding, { paddingTop: Spacing.two }]}
         onScroll={handleScroll}
+        onScrollBeginDrag={() => { suppressAutomaticPaging.current = false; }}
         scrollEventThrottle={16}
         onRefresh={handleRefresh}
         refreshing={isRefreshing}
@@ -713,11 +546,16 @@ export default function ResultsScreen() {
         onClearError={() => setCorrectionError(null)}
       />
 
-      <ResultsSumDialog
-        visible={sumDialogVisible}
-        filter={sumFilter}
-        onApply={setSumFilter}
-        onClose={() => setSumDialogVisible(false)}
+      <ResultsFilterSheet
+        visible={filterSheetVisible}
+        onClose={() => setFilterSheetVisible(false)}
+        onApply={handleApplyFilters}
+        monthFilter={monthFilter}
+        selectedDays={selectedDays}
+        dateFilter={dateFilter}
+        sumFilter={sumFilter}
+        months={drawMonths}
+        dates={dateWindow.dates}
       />
 
       <ConfirmDialog
@@ -732,15 +570,6 @@ export default function ResultsScreen() {
         confirmDisabled={isSavingCorrection}
         onConfirm={handleConfirmRestore}
         onCancel={() => setRestoreTarget(null)}
-      />
-
-      <OptionSheet
-        visible={monthSheetVisible}
-        title="Month"
-        options={monthOptions}
-        value={monthFilter}
-        onSelect={setMonthFilter}
-        onClose={() => setMonthSheetVisible(false)}
       />
 
       {correctionToast ? (
@@ -785,64 +614,59 @@ const styles = StyleSheet.create({
     fontSize: Typography.size.body,
     lineHeight: Typography.lineHeight.body,
   },
+  toolbarContainer: {
+    alignItems: 'center',
+    paddingBottom: Spacing.two,
+  },
   searchRow: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: Spacing.one,
   },
-  searchInput: {
+  searchField: {
     flex: 1,
-    minHeight: 36,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderRadius: BorderRadius.md,
-    paddingHorizontal: Spacing.two,
-    fontSize: Typography.size.body,
-  },
-  filterScroll: {
-    gap: Spacing.one,
-    paddingRight: Spacing.one,
-  },
-  filterChip: {
-    minHeight: 32,
-    paddingHorizontal: Spacing.two,
-    borderRadius: BorderRadius.full,
-    borderWidth: StyleSheet.hairlineWidth,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  filterChipText: {
-    fontSize: Typography.size.body,
-    fontWeight: Typography.weight.semibold,
-    fontVariant: ['tabular-nums'],
-  },
-  filterChipCompact: {
-    minHeight: 28,
-    paddingHorizontal: Spacing.one,
-    borderRadius: BorderRadius.full,
-    borderWidth: StyleSheet.hairlineWidth,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  filterChipTextCompact: {
-    fontSize: Typography.size.caption,
-    fontWeight: Typography.weight.semibold,
-    fontVariant: ['tabular-nums'],
-  },
-  clearFilter: {
-    minHeight: 32,
+    minWidth: 0,
+    minHeight: 48,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: Spacing.half,
-    justifyContent: 'center',
-    alignSelf: 'flex-start',
-    paddingHorizontal: Spacing.half,
+    paddingLeft: Spacing.two,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderRadius: BorderRadius.md,
   },
-  clearFilterText: {
-    fontSize: Typography.size.caption,
+  searchInput: {
+    flex: 1,
+    minWidth: 0,
+    minHeight: 48,
+    paddingHorizontal: Spacing.one,
+    fontSize: Typography.size.body,
+  },
+  searchClear: {
+    minWidth: 44,
+    minHeight: 44,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  filterButton: {
+    minHeight: 48,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: Spacing.one,
+    paddingHorizontal: Spacing.two,
+    borderWidth: 1,
+    borderRadius: BorderRadius.md,
+  },
+  filterButtonText: {
+    fontSize: Typography.size.body,
     fontWeight: Typography.weight.semibold,
   },
-  dateFilterBlock: {
-    gap: Spacing.one,
+  badge: {
+    minWidth: 20,
+    textAlign: 'center',
+    borderWidth: 1,
+    borderRadius: BorderRadius.full,
+    fontSize: Typography.size.caption,
+    fontWeight: Typography.weight.bold,
   },
   footer: {
     paddingVertical: Spacing.three,
