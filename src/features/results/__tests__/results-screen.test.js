@@ -288,6 +288,44 @@ describe('Results screen SQLite integration', () => {
     expect(mockState.loadOlder).not.toHaveBeenCalled();
   });
 
+  it('renders and opens the filter sheet with React Compiler enabled', () => {
+    const babel = require('@babel/core');
+    const fs = require('fs');
+    const path = require('path');
+    const filename = require.resolve('@/components/results/results-filter-sheet');
+    const source = fs.readFileSync(filename, 'utf8');
+    const { code } = babel.transformSync(source, {
+      filename,
+      configFile: false,
+      babelrc: false,
+      presets: ['babel-preset-expo'],
+      plugins: [['babel-plugin-react-compiler', { target: '19' }]],
+    });
+    const compiled = { exports: {} };
+    const loadModule = (name) => require(name.startsWith('@/') ? path.join(process.cwd(), 'src', name.slice(2)) : name);
+    new Function('require', 'module', 'exports', code)(loadModule, compiled, compiled.exports);
+    const onApply = jest.fn();
+    const props = {
+      visible: false, onClose: jest.fn(), onApply,
+      monthFilter: 'all', selectedDays: [], dateFilter: 'all', sumFilter: null,
+      months: [], dates: [],
+    };
+    let root;
+    act(() => {
+      root = create(React.createElement(compiled.exports.ResultsFilterSheet, props));
+    });
+    mountedRoots.add(root);
+    act(() => root.update(React.createElement(compiled.exports.ResultsFilterSheet, {
+      ...props, visible: true, selectedDays: [15],
+    })));
+    expect(findPressableByLabel(root, 'Day 15').props.accessibilityState.selected).toBe(true);
+    act(() => root.root.findByProps({ accessibilityLabel: 'Sum filter values' }).props.onChangeText('15'));
+    act(() => findPressableByLabel(root, 'Apply filters').props.onPress());
+    expect(onApply).toHaveBeenCalledWith(expect.objectContaining({
+      selectedDays: [15], sumFilter: { target: 'draw', values: [15], label: '15' },
+    }));
+  });
+
   it('keeps the sum filter accessible when no dates match', () => {
     mockState = makeState({
       records: [], drawDates: [],

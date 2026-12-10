@@ -30,7 +30,11 @@ function Choice({ label, selected, onPress, accessibilityLabel }) {
 
 export function ResultsFilterSheet({ visible, onClose, onApply, monthFilter, selectedDays, dateFilter, sumFilter, months, dates }) {
   const theme = useTheme();
-  const [draft, setDraft] = useState(null);
+  const [draft, setDraft] = useState(() => ({
+    monthFilter, selectedDays, dateFilter,
+    target: sumFilter?.target ?? SUM_TARGETS.DRAW,
+    sum: sumFilter?.label ?? '',
+  }));
   const [touched, setTouched] = useState(false);
   const wasOpen = useRef(false);
   const dirty = useRef(false);
@@ -71,12 +75,10 @@ export function ResultsFilterSheet({ visible, onClose, onApply, monthFilter, sel
     dirty.current = false;
     onApply({ monthFilter: 'all', selectedDays: [], dateFilter: 'all', sumFilter: null });
   };
-  const parsed = draft ? parseSumFilter(draft.sum, draft.target) : null;
+  const parsed = parseSumFilter(draft.sum, draft.target);
 
   return (
     <TopSheet visible={visible} title="Filters" onClose={onClose}>
-      {draft && (
-        <>
           <View style={[styles.section, { borderColor: theme.border }]}>
             <Text style={[styles.heading, { color: theme.text }]}>Month</Text>
             <Text style={{ color: theme.textSecondary }}>{draft.monthFilter === 'all' ? 'All months' : formatMonthLabel(draft.monthFilter)}</Text>
@@ -123,8 +125,6 @@ export function ResultsFilterSheet({ visible, onClose, onApply, monthFilter, sel
             <Button variant="outline" onPress={clear}>Clear all</Button>
             <Button variant="primary" onPress={apply}>Apply filters</Button>
           </View>
-        </>
-      )}
     </TopSheet>
   );
 }
