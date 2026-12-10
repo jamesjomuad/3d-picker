@@ -74,6 +74,7 @@ export function ResultsFilterSheet({ visible, onClose, onApply, monthFilter, sel
     setTouched(false);
     dirty.current = false;
     onApply({ monthFilter: 'all', selectedDays: [], dateFilter: 'all', sumFilter: null });
+    onClose();
   };
   const parsed = parseSumFilter(draft.sum, draft.target);
 
@@ -108,7 +109,7 @@ export function ResultsFilterSheet({ visible, onClose, onApply, monthFilter, sel
               <Choice label="Individual draw" selected={draft.target === SUM_TARGETS.DRAW} onPress={() => update({ target: SUM_TARGETS.DRAW })} />
               <Choice label="Daily total" selected={draft.target === SUM_TARGETS.DAILY} onPress={() => update({ target: SUM_TARGETS.DAILY })} />
             </View>
-            <Input label="Sums" accessibilityLabel="Sum filter values" placeholder="15, 6,12,15 or 10-15" value={draft.sum} onChangeText={(sum) => update({ sum })} autoCorrect={false} error={touched && !parsed.valid ? `Enter valid sums from 0 to ${draft.target === SUM_TARGETS.DAILY ? 81 : 27}.` : null} />
+            <Input label="Sums" accessibilityLabel="Sum filter values" placeholder="15, 6,12,15 or 10-15" value={draft.sum} onChangeText={(sum) => update({ sum })} keyboardType="number-pad" autoCorrect={false} error={touched && !parsed.valid ? `Enter valid sums from 0 to ${draft.target === SUM_TARGETS.DAILY ? 81 : 27}.` : null} />
           </View>
           {(dates.length > 0 || draft.dateFilter !== 'all') && (
             <View style={[styles.section, { borderColor: theme.border }]}>

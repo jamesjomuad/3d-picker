@@ -752,6 +752,54 @@ describe('Results screen SQLite integration', () => {
     expect(mockState.setSearchQuery).not.toHaveBeenCalled();
   });
 
+  it('clears active filters and search and discards a stale draft', () => {
+    mockState = makeState({
+      monthFilter: '2026-11', selectedDays: [15], searchQuery: '007',
+      sumFilter: { target: 'draw', values: [7], label: '7' },
+    });
+    mockState.clearFilters.mockImplementation(() => Object.assign(mockState, {
+      dateFilter: 'all', monthFilter: 'all', selectedDays: [], sumFilter: null, searchQuery: '',
+    }));
+    const root = renderScreen();
+    mockState.refresh.mockClear();
+    act(() => findPressableByLabel(root, 'Open filters').props.onPress());
+    act(() => findPressableByLabel(root, 'Day 30').props.onPress());
+    act(() => findPressableByLabel(root, 'Close Filters').props.onPress());
+    act(() => findPressableByLabel(root, 'Clear filters').props.onPress());
+    expect(mockState.clearFilters).toHaveBeenCalledTimes(1);
+    expect(mockState.applyFilters).not.toHaveBeenCalled();
+    expect(mockState.setSearchQuery).not.toHaveBeenCalled();
+    expect(root.root.findByProps({ accessibilityLabel: 'Search results' }).props.value).toBe('');
+    expect(findPressableByLabel(root, 'Clear filters')).toBeUndefined();
+    expect(mockState.refresh).not.toHaveBeenCalled();
+    expect(mockState.loadOlder).not.toHaveBeenCalled();
+    act(() => findPressableByLabel(root, 'Open filters').props.onPress());
+    expect(findPressableByLabel(root, 'All days').props.accessibilityState.selected).toBe(true);
+    expect(findPressableByLabel(root, 'Day 30').props.accessibilityState.selected).toBe(false);
+  });
+
+  it('does not show Clear filters for search alone', () => {
+    mockState = makeState({ searchQuery: '007' });
+    const root = renderScreen();
+    expect(findPressableByLabel(root, 'Clear filters')).toBeUndefined();
+  });
+
+  it('does not restore a pending search after clearing filters', () => {
+    jest.useFakeTimers();
+    try {
+      mockState = makeState({ monthFilter: '2026-11' });
+      mockState.clearFilters.mockImplementation(() => { mockState.monthFilter = 'all'; });
+      const root = renderScreen();
+      act(() => root.root.findByProps({ accessibilityLabel: 'Search results' }).props.onChangeText('007'));
+      act(() => findPressableByLabel(root, 'Clear filters').props.onPress());
+      act(() => jest.advanceTimersByTime(250));
+      expect(root.root.findByProps({ accessibilityLabel: 'Search results' }).props.value).toBe('');
+      expect(mockState.setSearchQuery).not.toHaveBeenCalled();
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
   it('hides Clear search when the query and filters are all inactive', () => {
     const root = renderScreen();
 
@@ -796,7 +844,7 @@ describe('Results screen SQLite integration', () => {
     expect(mockState.loadOlder).not.toHaveBeenCalled();
   });
 
-  it('clears sheet filters without touching search', () => {
+  it('clears sheet filters and closes without touching search', () => {
     mockState = makeState({
       searchQuery: '007', monthFilter: '2026-11', selectedDays: [15],
       sumFilter: { target: 'draw', values: [7], label: '7' },
@@ -808,6 +856,23 @@ describe('Results screen SQLite integration', () => {
       monthFilter: 'all', selectedDays: [], dateFilter: 'all', sumFilter: null,
     });
     expect(mockState.setSearchQuery).not.toHaveBeenCalled();
+    expect(findPressableByLabel(root, 'Dismiss Filters')).toBeUndefined();
+    expect(root.root.findByProps({ accessibilityLabel: 'Search results' }).props.value).toBe('007');
+  });
+
+  it.each([
+    ['6,12', [6, 12], '6,12'],
+    ['6-12', [6, 7, 8, 9, 10, 11, 12], '6–12'],
+  ])('accepts pasted sums %s with a numeric keypad', (text, values, label) => {
+    const root = renderScreen();
+    act(() => findPressableByLabel(root, 'Open filters').props.onPress());
+    const input = () => root.root.findByProps({ accessibilityLabel: 'Sum filter values' });
+    expect(input().props.keyboardType).toBe('number-pad');
+    act(() => input().props.onChangeText(text));
+    act(() => findPressableByLabel(root, 'Apply filters').props.onPress());
+    expect(mockState.applyFilters).toHaveBeenCalledWith(expect.objectContaining({
+      sumFilter: { target: 'draw', values, label },
+    }));
   });
 
   it('rejects invalid sums and allows clearing the sum independently', () => {

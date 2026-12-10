@@ -79,6 +79,7 @@ export default function ResultsScreen() {
   const load = useResultsStore((state) => state.load);
   const setSearchQuery = useResultsStore((state) => state.setSearchQuery);
   const applyFilters = useResultsStore((state) => state.applyFilters);
+  const clearFilters = useResultsStore((state) => state.clearFilters);
   const refresh = useResultsStore((state) => state.refresh);
   const loadOlder = useResultsStore((state) => state.loadOlder);
   const showMoreLocal = useResultsStore((state) => state.showMoreLocal);
@@ -88,6 +89,7 @@ export default function ResultsScreen() {
   const dates = drawDates;
   const [selectedRecord, setSelectedRecord] = useState(null);
   const [filterSheetVisible, setFilterSheetVisible] = useState(false);
+  const [filterDraftVersion, setFilterDraftVersion] = useState(0);
   const [searchDraft, setSearchDraft] = useState(searchQuery);
   const [showBackToTop, setShowBackToTop] = useState(false);
   const [editingRecord, setEditingRecord] = useState(null);
@@ -226,6 +228,14 @@ export default function ResultsScreen() {
     applyFilters(filters);
   }, [applyFilters, dateFilter, monthFilter, selectedDays, sumFilter]);
 
+  const handleClearFilters = useCallback(() => {
+    suppressAutomaticPaging.current = true;
+    setSearchDraft('');
+    lastAppliedSearchRef.current = '';
+    setFilterDraftVersion((version) => version + 1);
+    clearFilters();
+  }, [clearFilters]);
+
   const handleScroll = useCallback((event) => {
     const offset = event?.nativeEvent?.contentOffset?.y ?? 0;
     setShowBackToTop(offset > 240);
@@ -349,8 +359,8 @@ export default function ResultsScreen() {
   const keyExtractor = useCallback((item) => item.date, []);
 
   const header = (
-    <View style={[styles.header, { width: contentWidth }]}>
-      <View>
+    <View style={[styles.header, { width: contentWidth, backgroundColor: theme.background }]}>
+      <View style={styles.titleRow}>
         <ThemedText type="subtitle">Results</ThemedText>
         <ThemedText themeColor="textSecondary" style={styles.subtitle}>
           {lastSyncAt
@@ -487,6 +497,18 @@ export default function ResultsScreen() {
             <Text style={[styles.filterButtonText, { color: theme.text }]}>Filter</Text>
             {activeFilterCount > 0 && <Text style={[styles.badge, { color: theme.text, borderColor: theme.primary }]}>{activeFilterCount}</Text>}
           </Pressable>
+          {activeFilterCount > 0 && (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Clear filters"
+              onPress={handleClearFilters}
+              style={({ pressed }) => [styles.filterButton, {
+                backgroundColor: theme.backgroundElement,
+                borderColor: theme.buttonBorder ?? theme.border,
+              }, pressed && styles.pressed]}>
+              <Text style={[styles.filterButtonText, { color: theme.text }]}>Clear</Text>
+            </Pressable>
+          )}
         </View>
       </View>
       <FlatList
@@ -495,6 +517,7 @@ export default function ResultsScreen() {
         renderItem={renderItem}
         keyExtractor={keyExtractor}
         ListHeaderComponent={header}
+        stickyHeaderIndices={[0]}
         ListFooterComponent={visibleRows.length > 0 ? footer : null}
         ListEmptyComponent={empty}
         contentContainerStyle={[styles.contentContainer, contentPadding, { paddingTop: Spacing.two }]}
@@ -547,6 +570,7 @@ export default function ResultsScreen() {
       />
 
       <ResultsFilterSheet
+        key={filterDraftVersion}
         visible={filterSheetVisible}
         onClose={() => setFilterSheetVisible(false)}
         onApply={handleApplyFilters}
@@ -600,9 +624,16 @@ const styles = StyleSheet.create({
   },
   header: {
     gap: Spacing.two,
-    marginBottom: Spacing.two,
+    paddingBottom: Spacing.two,
+  },
+  titleRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignItems: 'baseline',
+    columnGap: Spacing.two,
   },
   subtitle: {
+    marginLeft: 'auto',
     fontSize: Typography.size.body,
     lineHeight: Typography.lineHeight.body,
   },
