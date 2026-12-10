@@ -5,6 +5,8 @@ import {
   getMatchingResultIds,
   getResultsPage,
   getResultsSnapshot,
+  getResultsSyncState,
+  getSumFilteredPage,
   restoreOriginalResult,
   setDisplayLimit,
 } from '@/features/results/database/results-repository';
@@ -50,11 +52,15 @@ function resultFilters(state, overrides = {}) {
   const days = overrides.days !== undefined
     ? normalizeSelectedDays(overrides.days)
     : normalizeSelectedDays(state.selectedDays);
-  return { date, month, days, searchQuery };
+  const sumFilter = overrides.sumFilter !== undefined ? overrides.sumFilter : state.sumFilter;
+  return { date, month, days, searchQuery, sumFilter };
 }
 
 function nextFilterGeneration() {
   filterGeneration += 1;
+  if (useResultsStore.getState().sumFilter && useResultsStore.getState().isLoadingMore) {
+    useResultsStore.setState({ isLoadingMore: false });
+  }
   return filterGeneration;
 }
 
@@ -147,6 +153,10 @@ export const useResultsStore = create((set, get) => ({
   /** @type {string} Active cached-results search query */
   searchQuery: '',
 
+  sumFilter: null,
+  sumCursor: null,
+  sumHasMore: false,
+
   /** @type {string[]} IDs of rows matching the active digit search */
   matchingIds: [],
 
@@ -208,6 +218,9 @@ export const useResultsStore = create((set, get) => ({
         monthFilter: FILTER_ALL,
         selectedDays: [],
         searchQuery: '',
+        sumFilter: null,
+        sumCursor: null,
+        sumHasMore: false,
         isLoaded: true,
       });
     } catch (error) {
@@ -231,6 +244,9 @@ export const useResultsStore = create((set, get) => ({
       monthFilter: FILTER_ALL,
       selectedDays: [],
       searchQuery: '',
+      sumFilter: null,
+      sumCursor: null,
+      sumHasMore: false,
       matchingIds: [],
       isLoaded: true,
       isRefreshing: false,
@@ -259,9 +275,16 @@ export const useResultsStore = create((set, get) => ({
       : FILTER_ALL;
     const generation = nextFilterGeneration();
     const isCurrent = () => generation === filterGeneration;
-    set({ dateFilter, error: null, olderError: null, emptyOlderPage: false });
+    set({
+      dateFilter, error: null, olderError: null, emptyOlderPage: false,
+      ...(get().sumFilter ? { sumCursor: null, sumHasMore: false } : {}),
+    });
 
     try {
+      if (get().sumFilter) {
+        await get()._loadSumPage({ generation });
+        return;
+      }
       const filters = resultFilters(get(), {
         date: dateFilter === FILTER_ALL ? null : dateFilter,
       });
@@ -304,6 +327,7 @@ export const useResultsStore = create((set, get) => ({
       error: null,
       olderError: null,
       emptyOlderPage: false,
+      ...(get().sumFilter ? { sumCursor: null, sumHasMore: false } : {}),
     });
 
     // An invalid month is a reset, not a new query. Stale records stay visible
@@ -311,6 +335,10 @@ export const useResultsStore = create((set, get) => ({
     if (!isValidMonth) return;
 
     try {
+      if (get().sumFilter) {
+        await get()._loadSumPage({ generation });
+        return;
+      }
       const snapshot = await getResultsSnapshot(resultFilters(get(), {
         date: null,
         month: monthFilter === FILTER_ALL ? null : monthFilter,
@@ -346,9 +374,14 @@ export const useResultsStore = create((set, get) => ({
       error: null,
       olderError: null,
       emptyOlderPage: false,
+      ...(get().sumFilter ? { sumCursor: null, sumHasMore: false } : {}),
     });
 
     try {
+      if (get().sumFilter) {
+        await get()._loadSumPage({ generation });
+        return;
+      }
       const snapshot = await getResultsSnapshot(resultFilters(get(), {
         date: null,
         days: selectedDays,
@@ -377,9 +410,16 @@ export const useResultsStore = create((set, get) => ({
     const searchQuery = typeof nextQuery === 'string' ? nextQuery.trim() : '';
     const generation = nextFilterGeneration();
     const isCurrent = () => generation === filterGeneration;
-    set({ searchQuery, error: null, olderError: null, emptyOlderPage: false });
+    set({
+      searchQuery, error: null, olderError: null, emptyOlderPage: false,
+      ...(get().sumFilter ? { sumCursor: null, sumHasMore: false } : {}),
+    });
 
     try {
+      if (get().sumFilter) {
+        await get()._loadSumPage({ generation });
+        return;
+      }
       const snapshot = await getResultsSnapshot(resultFilters(get(), {
         searchQuery: searchQuery || null,
       }));
@@ -398,6 +438,44 @@ export const useResultsStore = create((set, get) => ({
     }
   },
 
+  setSumFilter: async (sumFilter) => {
+    const generation = nextFilterGeneration();
+    set({
+      sumFilter, sumCursor: null, sumHasMore: false,
+      error: null, olderError: null, emptyOlderPage: false,
+    });
+    try {
+      if (sumFilter) {
+        await get()._loadSumPage({ generation });
+      } else {
+        const snapshot = await getResultsSnapshot(resultFilters(get()));
+        if (generation !== filterGeneration) return;
+        set({ ...snapshot, matchingIds: snapshot.matchingIds ?? [] });
+      }
+    } catch (error) {
+      if (generation !== filterGeneration) return;
+      console.warn('Failed to filter saved draw results by sum:', error);
+      set({ error: 'Could not filter saved results by sum.' });
+    }
+  },
+
+  _loadSumPage: async ({ generation = filterGeneration, append = false, limit } = {}) => {
+    const state = get();
+    const page = await getSumFilteredPage({
+      ...resultFilters(state),
+      before: append ? state.sumCursor : null,
+      limit,
+    });
+    if (generation !== filterGeneration) return;
+    set({
+      records: append ? [...state.records, ...page.records] : page.records,
+      drawDates: append ? [...state.drawDates, ...page.dates] : page.dates,
+      matchingIds: append ? [...state.matchingIds, ...page.matchingIds] : page.matchingIds,
+      sumCursor: page.cursor,
+      sumHasMore: page.hasMore,
+    });
+  },
+
   /** Clears date, month and search filters in one SQLite read. */
   clearFilters: async () => {
     const generation = nextFilterGeneration();
@@ -407,6 +485,9 @@ export const useResultsStore = create((set, get) => ({
       monthFilter: FILTER_ALL,
       selectedDays: [],
       searchQuery: '',
+      sumFilter: null,
+      sumCursor: null,
+      sumHasMore: false,
       matchingIds: [],
       error: null,
       olderError: null,
@@ -434,6 +515,16 @@ export const useResultsStore = create((set, get) => ({
    * @returns {Promise<void>}
    */
   _reload: async (updates = {}) => {
+    if (get().sumFilter) {
+      const generation = nextFilterGeneration();
+      const [, syncState] = await Promise.all([
+        get()._loadSumPage({ generation, limit: get().drawDates.length }),
+        getResultsSyncState(),
+      ]);
+      set({ ...syncState, ...updates });
+      flushMatchNotification();
+      return;
+    }
     const snapshot = await getResultsSnapshot(resultFilters(get()));
     set({
       ...snapshot,
@@ -548,6 +639,7 @@ export const useResultsStore = create((set, get) => ({
       monthFilter,
       selectedDays,
       searchQuery,
+      sumFilter,
       hasMore,
       historyCursors,
       gameCodes,
@@ -560,6 +652,7 @@ export const useResultsStore = create((set, get) => ({
       || monthFilter !== FILTER_ALL
       || selectedDays.length > 0
       || searchQuery
+      || sumFilter
       || !hasMore
     ) {
       return { success: false };
@@ -625,15 +718,33 @@ export const useResultsStore = create((set, get) => ({
     return { success: true };
   },
 
+  _showCorrectedRecord: async (updated) => {
+    if (!get().sumFilter) {
+      set({ ...patchRecordLocally(get(), updated), error: null });
+      return;
+    }
+    try {
+      const generation = nextFilterGeneration();
+      await get()._loadSumPage({ generation, limit: get().drawDates.length });
+      set({ error: null });
+    } catch (error) {
+      console.warn('Failed to reload filtered results after correction:', error);
+      set({
+        ...patchRecordLocally(get(), updated),
+        error: 'Combination saved, but filtered results could not be reloaded.',
+      });
+    }
+  },
+
   /**
-   * Saves a manual correction and patches only the affected row.
+   * Saves a manual correction and updates the filtered page.
    * @param {{ id: string, correctedDigits: string }} correction
    * @returns {Promise<{ success: boolean, record?: Object }>}
    */
   applyCorrection: async ({ id, correctedDigits }) => {
     try {
       const updated = await applyResultCorrection({ id, correctedDigits });
-      set({ ...patchRecordLocally(get(), updated), error: null });
+      await get()._showCorrectedRecord(updated);
       return { success: true, record: updated };
     } catch (error) {
       console.warn('Failed to save the corrected draw result:', error);
@@ -650,7 +761,7 @@ export const useResultsStore = create((set, get) => ({
   restoreOriginal: async (id) => {
     try {
       const updated = await restoreOriginalResult(id);
-      set({ ...patchRecordLocally(get(), updated), error: null });
+      await get()._showCorrectedRecord(updated);
       return { success: true, record: updated };
     } catch (error) {
       console.warn('Failed to restore the original draw result:', error);
@@ -673,10 +784,27 @@ export const useResultsStore = create((set, get) => ({
       monthFilter,
       selectedDays,
       searchQuery,
+      sumFilter,
       records,
       totalCount,
       displayLimit,
     } = get();
+    if (sumFilter) {
+      if (isLoadingMore || isRefreshing || !get().sumHasMore) return { success: false };
+      const generation = filterGeneration;
+      set({ isLoadingMore: true, olderError: null });
+      try {
+        await get()._loadSumPage({ generation, append: true });
+        if (generation === filterGeneration) set({ isLoadingMore: false });
+        return { success: true };
+      } catch (error) {
+        if (generation === filterGeneration) {
+          console.warn('Failed to load more filtered results:', error);
+          set({ isLoadingMore: false, olderError: 'Could not load more saved results.' });
+        }
+        return { success: false };
+      }
+    }
     if (
       !isLoaded
       || isLoadingMore

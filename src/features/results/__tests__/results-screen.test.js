@@ -185,6 +185,8 @@ function makeState(overrides = {}) {
     monthFilter: 'all',
     selectedDays: [],
     searchQuery: '',
+    sumFilter: null,
+    sumHasMore: false,
     matchingIds: [],
     isLoaded: true,
     isRefreshing: false,
@@ -204,6 +206,7 @@ function makeState(overrides = {}) {
     setMonthFilter: jest.fn(),
     setDayFilter: jest.fn(),
     setSearchQuery: jest.fn(),
+    setSumFilter: jest.fn(),
     clearFilters: jest.fn(),
     refresh: jest.fn(),
     loadOlder: jest.fn(),
@@ -265,6 +268,34 @@ describe('Results screen SQLite integration', () => {
     }
     mountedRoots.clear();
     jest.restoreAllMocks();
+  });
+
+  it('keeps individual-sum nonmatching rows visible and paginates locally', () => {
+    mockState = makeState({
+      sumFilter: { target: 'draw', values: [15], label: '15' },
+      sumHasMore: true,
+      searchQuery: '456',
+      matchingIds: [],
+    });
+    const root = renderScreen();
+    expect(findRowByTestId(root, 'row-2026-11-27')).toBeDefined();
+    expect(findRowByTestId(root, 'row-2026-11-26')).toBeDefined();
+    expect(findRowByTestId(root, 'row-2026-11-26').props.accessibilityLabel)
+      .toContain('searching=true');
+    act(() => root.root.findByType(FlatList).props.onEndReached());
+    expect(mockState.showMoreLocal).toHaveBeenCalledTimes(1);
+    expect(mockState.loadOlder).not.toHaveBeenCalled();
+  });
+
+  it('keeps the sum filter accessible when no dates match', () => {
+    mockState = makeState({
+      records: [], drawDates: [],
+      sumFilter: { target: 'daily', values: [81], label: '81' },
+    });
+    const root = renderScreen();
+    expect(root.root.findAllByProps({ accessibilityLabel: 'Choose sum filter' }).length)
+      .toBeGreaterThan(0);
+    expect(textContent(root)).toContain('Daily total: 81');
   });
 
   it('renders cached records grouped into three sessions and refreshes after hydration', () => {

@@ -3,6 +3,8 @@ import {
   getMatchingResultIds,
   getResultsPage,
   getResultsSnapshot,
+  getResultsSyncState,
+  getSumFilteredPage,
   restoreOriginalResult,
   setDisplayLimit,
 } from '@/features/results/database/results-repository';
@@ -22,6 +24,8 @@ jest.mock('@/features/results/database/results-repository', () => ({
   getMatchingResultIds: jest.fn(),
   getResultsPage: jest.fn(),
   getResultsSnapshot: jest.fn(),
+  getResultsSyncState: jest.fn(),
+  getSumFilteredPage: jest.fn(),
   restoreOriginalResult: jest.fn(),
   setDisplayLimit: jest.fn(),
 }));
@@ -67,6 +71,9 @@ beforeEach(() => {
     monthFilter: 'all',
     selectedDays: [],
     searchQuery: '',
+    sumFilter: null,
+    sumCursor: null,
+    sumHasMore: false,
     matchingIds: [],
     isLoaded: false,
     isRefreshing: false,
@@ -84,12 +91,123 @@ beforeEach(() => {
   });
 
   getResultsSnapshot.mockResolvedValue(snapshot);
+  getResultsSyncState.mockResolvedValue({
+    drawMonths: snapshot.drawMonths,
+    gameCodes: snapshot.gameCodes,
+    historyCursors: snapshot.historyCursors,
+    nextCursor: snapshot.nextCursor,
+    displayLimit: snapshot.displayLimit,
+    hasMore: snapshot.hasMore,
+    lastSyncAt: snapshot.lastSyncAt,
+  });
+  getSumFilteredPage.mockResolvedValue({
+    records: snapshot.records,
+    dates: snapshot.drawDates,
+    matchingIds: snapshot.matchingIds,
+    cursor: '2026-11-27',
+    hasMore: true,
+  });
   getResultsPage.mockResolvedValue(snapshot.records);
   getMatchingResultIds.mockResolvedValue(snapshot.matchingIds);
   setDisplayLimit.mockResolvedValue(400);
   syncRefresh.mockResolvedValue({ success: true, reason: null });
   syncLoadOlder.mockResolvedValue({ success: true, reason: null });
   syncYesterdayCorrections.mockResolvedValue({ success: true, reason: null });
+});
+
+describe('useResultsStore sum filters', () => {
+  const sumFilter = { target: 'draw', values: [7], label: '7' };
+
+  it('combines filters, resets local pagination and never invokes sync', async () => {
+    useResultsStore.setState({
+      isLoaded: true, monthFilter: '2026-11', selectedDays: [27], searchQuery: '007',
+      emptyOlderPage: true,
+    });
+    await useResultsStore.getState().setSumFilter(sumFilter);
+    expect(useResultsStore.getState().emptyOlderPage).toBe(false);
+    expect(getSumFilteredPage).toHaveBeenLastCalledWith(expect.objectContaining({
+      month: '2026-11', days: [27], searchQuery: '007', sumFilter, before: null,
+    }));
+    await useResultsStore.getState().showMoreLocal();
+    expect(getSumFilteredPage).toHaveBeenLastCalledWith(expect.objectContaining({
+      before: '2026-11-27',
+    }));
+    await useResultsStore.getState().setDayFilter([15]);
+    expect(getSumFilteredPage).toHaveBeenLastCalledWith(expect.objectContaining({
+      days: [15], before: null,
+    }));
+    expect(syncRefresh).not.toHaveBeenCalled();
+    expect(syncLoadOlder).not.toHaveBeenCalled();
+    expect(syncYesterdayCorrections).not.toHaveBeenCalled();
+  });
+
+  it('clears only the sum filter and keeps other filters', async () => {
+    useResultsStore.setState({ sumFilter, monthFilter: '2026-11', searchQuery: '007' });
+    await useResultsStore.getState().setSumFilter(null);
+    expect(getResultsSnapshot).toHaveBeenCalledWith(expect.objectContaining({
+      month: '2026-11', searchQuery: '007', sumFilter: null,
+    }));
+    expect(useResultsStore.getState()).toMatchObject({
+      sumFilter: null, monthFilter: '2026-11', searchQuery: '007',
+    });
+    expect(syncRefresh).not.toHaveBeenCalled();
+  });
+
+  it('re-queries the loaded filtered page after a correction', async () => {
+    useResultsStore.setState({ sumFilter, drawDates: ['2026-11-27', '2026-11-26'] });
+    applyResultCorrection.mockResolvedValue(record('1', '2026-11-27'));
+    await useResultsStore.getState().applyCorrection({ id: 'v2-1', correctedDigits: '007' });
+    expect(getSumFilteredPage).toHaveBeenCalledWith(expect.objectContaining({ limit: 2 }));
+  });
+
+  it('updates sync metadata and keeps the sum filter after refresh', async () => {
+    useResultsStore.setState({ isLoaded: true, sumFilter, drawDates: ['2026-11-27'] });
+    await useResultsStore.getState().refresh();
+    expect(getSumFilteredPage).toHaveBeenCalledWith(expect.objectContaining({ sumFilter }));
+    expect(useResultsStore.getState()).toMatchObject({
+      sumFilter, lastSyncAt: snapshot.lastSyncAt, historyCursors: snapshot.historyCursors,
+      isRefreshing: false,
+    });
+  });
+
+  it('discards an older sum query when another filter changes', async () => {
+    let resolveOld;
+    getSumFilteredPage.mockImplementationOnce(() => new Promise((resolve) => {
+      resolveOld = resolve;
+    }));
+    const oldRequest = useResultsStore.getState().setSumFilter(sumFilter);
+    await useResultsStore.getState().setSearchQuery('007');
+    resolveOld({ records: [], dates: [], matchingIds: [], cursor: null, hasMore: false });
+    await oldRequest;
+    expect(useResultsStore.getState().records).toEqual(snapshot.records);
+    expect(useResultsStore.getState().searchQuery).toBe('007');
+  });
+
+  it('prevents loading a stale page while a new filter query is pending', async () => {
+    let resolveQuery;
+    useResultsStore.setState({
+      isLoaded: true, sumFilter, sumHasMore: true, sumCursor: '2026-11-27',
+    });
+    getSumFilteredPage.mockImplementationOnce(() => new Promise((resolve) => {
+      resolveQuery = resolve;
+    }));
+    const pending = useResultsStore.getState().setSearchQuery('007');
+    expect(useResultsStore.getState().sumHasMore).toBe(false);
+    expect(await useResultsStore.getState().showMoreLocal()).toEqual({ success: false });
+    resolveQuery({ records: [], dates: [], matchingIds: [], cursor: null, hasMore: false });
+    await pending;
+  });
+
+  it('reports a reload failure without claiming a saved correction failed', async () => {
+    useResultsStore.setState({ sumFilter, records: snapshot.records });
+    applyResultCorrection.mockResolvedValue(record('1', '2026-11-27'));
+    getSumFilteredPage.mockRejectedValueOnce(new Error('read failed'));
+    const result = await useResultsStore.getState().applyCorrection({
+      id: 'v2-1', correctedDigits: '007',
+    });
+    expect(result.success).toBe(true);
+    expect(useResultsStore.getState().error).toContain('saved');
+  });
 });
 
 describe('useResultsStore.load', () => {

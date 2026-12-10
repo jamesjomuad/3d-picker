@@ -4,8 +4,12 @@ import { formatCombination } from '@/services/lottery-normalize';
 import {
   getDrawSession,
   getMonthBounds,
+  groupRecordsByDrawDate,
+  calculateDailyTotal,
   normalizeSelectedDays,
 } from '@/utils/results-history';
+import { getDigitSum } from '@/utils/digit-sum';
+import { matchesSum, SUM_TARGETS } from '@/utils/results-sum-filter';
 import {
   combinationMatchesSearchQuery,
   parseCombinationSearchTerms,
@@ -693,6 +697,28 @@ function firstCursor(cursors) {
   return Object.values(cursors).find((cursor) => typeof cursor === 'string' && cursor) ?? null;
 }
 
+function syncStateFromMetadata(metadata) {
+  const gameCodes = cleanGameCodes(
+    parseJsonMetadata(metadata[RESULTS_METADATA_KEYS.GAME_CODES], [])
+  );
+  const historyCursors = cleanCursors(
+    parseJsonMetadata(metadata[RESULTS_METADATA_KEYS.HISTORY_CURSORS], {})
+  );
+  return {
+    displayLimit: parseDisplayLimit(metadata[RESULTS_METADATA_KEYS.DISPLAY_LIMIT]),
+    gameCodes,
+    historyCursors,
+    nextCursor: firstCursor(historyCursors),
+    hasMore: metadata[RESULTS_METADATA_KEYS.HAS_MORE] === '1',
+    lastSyncAt: metadata[RESULTS_METADATA_KEYS.LAST_SYNC_AT] ?? null,
+  };
+}
+
+export async function getResultsSyncState() {
+  const [metadata, drawMonths] = await Promise.all([getSyncMetadata(), getDrawMonths()]);
+  return { ...syncStateFromMetadata(metadata), drawMonths };
+}
+
 function buildDayExpression(days, params) {
   const selectedDays = normalizeSelectedDays(days);
   if (selectedDays.length === 0) return null;
@@ -846,6 +872,91 @@ export async function getMatchingResultIds(query, options = {}) {
   return ids;
 }
 
+// This SQL expression is the database-side equivalent of getDigitSum. It is
+// used only to narrow candidate dates; the shared JS utilities decide matches.
+const SQL_DIGIT_SUM = `CASE WHEN length(numbers) = 3 AND numbers NOT GLOB '*[^0-9]*'
+  THEN CAST(substr(numbers, 1, 1) AS INTEGER) + CAST(substr(numbers, 2, 1) AS INTEGER)
+    + CAST(substr(numbers, 3, 1) AS INTEGER) END`;
+const SUM_CANDIDATE_BATCH = 40;
+export const SUM_RESULTS_PAGE_SIZE = 50;
+
+export async function getSumFilteredPage({
+  date = null, month = null, days = [], searchQuery = null, sumFilter, before = null,
+  limit = SUM_RESULTS_PAGE_SIZE,
+} = {}) {
+  const db = await getResultsDatabase();
+  const records = [];
+  const matchingIds = [];
+  const dates = [];
+  let cursor = before;
+  const pageSize = Number.isInteger(limit) && limit > 0 ? limit : SUM_RESULTS_PAGE_SIZE;
+
+  while (true) {
+    const { conditions, params } = buildResultFilters({ date, month, days });
+    conditions.push("draw_date <> ''");
+    if (cursor) {
+      conditions.push('draw_date < ?');
+      params.push(cursor);
+    }
+    const digitParams = [];
+    const digitMatch = buildDigitMatchExpression(searchQuery, digitParams);
+    if (digitMatch) {
+      conditions.push(`EXISTS (SELECT 1 FROM lotto_results AS matched
+        WHERE matched.draw_date = candidates.draw_date AND ${digitMatch})`);
+      params.push(...digitParams);
+    }
+    let having = '';
+    if (sumFilter.target === SUM_TARGETS.DAILY) {
+      // Duplicates and unknown sessions can only widen these bounds. Verify
+      // actual displayed sessions after fetching this bounded candidate batch.
+      having = `HAVING (MIN(${SQL_DIGIT_SUM}) <= ? AND SUM(${SQL_DIGIT_SUM}) >= ?)
+        OR SUM(CASE WHEN ${SQL_DIGIT_SUM} IS NULL THEN 1 ELSE 0 END) > 0`;
+      params.push(Math.max(...sumFilter.values), Math.min(...sumFilter.values));
+    }
+    params.push(SUM_CANDIDATE_BATCH);
+    const candidateRows = await db.getAllAsync(
+      `SELECT draw_date FROM lotto_results AS candidates
+       WHERE ${conditions.join(' AND ')}
+       GROUP BY draw_date ${having}
+       ORDER BY draw_date DESC LIMIT ?`,
+      params
+    );
+    if (!candidateRows.length) return { records, matchingIds, dates, hasMore: false, cursor: null };
+
+    const candidateDates = candidateRows.map((row) => row.draw_date);
+    const rows = await db.getAllAsync(
+      `SELECT * FROM lotto_results WHERE draw_date IN (${candidateDates.map(() => '?').join(', ')})
+       ORDER BY draw_date DESC, id DESC`,
+      candidateDates
+    );
+    const parsedRecords = rows.map(parseStoredRecord).filter(Boolean);
+    const groups = groupRecordsByDrawDate(parsedRecords);
+    for (const group of groups) {
+      const displayed = Object.values(group.sessions).filter(Boolean);
+      const searchMatches = searchQuery
+        ? displayed.filter((record) => combinationMatchesSearchQuery(formatCombination(record.result), searchQuery))
+        : displayed;
+      if (searchQuery && searchMatches.length === 0) continue;
+      if (sumFilter.target === SUM_TARGETS.DAILY
+        && !matchesSum(calculateDailyTotal(group, getDigitSum), sumFilter)) continue;
+      if (dates.length === pageSize) {
+        return { records, matchingIds, dates, hasMore: true, cursor: dates[dates.length - 1] };
+      }
+      dates.push(group.date);
+      // Keep every stored row for this date so the existing grouping order wins.
+      records.push(...parsedRecords.filter((record) => record.drawDate === group.date));
+      for (const record of searchMatches) {
+        if (sumFilter.target !== SUM_TARGETS.DRAW
+          || matchesSum(getDigitSum(record.result), sumFilter)) matchingIds.push(record.id);
+      }
+    }
+    cursor = candidateDates[candidateDates.length - 1];
+    if (candidateDates.length < SUM_CANDIDATE_BATCH) {
+      return { records, matchingIds, dates, hasMore: false, cursor: null };
+    }
+  }
+}
+
 export async function getRecordCount({ date = null, month = null, days = [], query = null } = {}) {
   const db = await getResultsDatabase();
   const { where, params } = buildResultFilters({ date, month, days, query });
@@ -943,24 +1054,12 @@ export async function getResultsSnapshot({
     );
   }
 
-  const gameCodes = cleanGameCodes(
-    parseJsonMetadata(metadata[RESULTS_METADATA_KEYS.GAME_CODES], [])
-  );
-  const historyCursors = cleanCursors(
-    parseJsonMetadata(metadata[RESULTS_METADATA_KEYS.HISTORY_CURSORS], {})
-  );
-
   return {
     records,
     drawDates,
     drawMonths,
     totalCount,
     matchingIds: matching.ids,
-    displayLimit,
-    gameCodes,
-    historyCursors,
-    nextCursor: firstCursor(historyCursors),
-    hasMore: metadata[RESULTS_METADATA_KEYS.HAS_MORE] === '1',
-    lastSyncAt: metadata[RESULTS_METADATA_KEYS.LAST_SYNC_AT] ?? null,
+    ...syncStateFromMetadata(metadata),
   };
 }

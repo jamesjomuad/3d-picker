@@ -15,6 +15,7 @@ import { useFocusEffect } from 'expo-router';
 
 import { ResultsDetailSheet } from '@/components/results/results-detail-sheet';
 import { ResultsEditDialog } from '@/components/results/results-edit-dialog';
+import { ResultsSumDialog } from '@/components/results/results-sum-dialog';
 import {
   ResultsHistoryHeader,
   ResultsHistoryRow,
@@ -46,6 +47,7 @@ import {
   getDateWindow,
   groupRecordsStable,
 } from '@/utils/results-history';
+import { SUM_TARGETS } from '@/utils/results-sum-filter';
 
 const FILTER_ALL = 'all';
 const DAY_FILTER_OPTIONS = Array.from({ length: 31 }, (_, index) => index + 1);
@@ -66,6 +68,8 @@ export default function ResultsScreen() {
   const monthFilter = useResultsStore((state) => state.monthFilter);
   const selectedDays = useResultsStore((state) => state.selectedDays);
   const searchQuery = useResultsStore((state) => state.searchQuery);
+  const sumFilter = useResultsStore((state) => state.sumFilter);
+  const sumHasMore = useResultsStore((state) => state.sumHasMore);
   const matchingIds = useResultsStore((state) => state.matchingIds);
   const isLoaded = useResultsStore((state) => state.isLoaded);
   const isRefreshing = useResultsStore((state) => state.isRefreshing);
@@ -82,6 +86,7 @@ export default function ResultsScreen() {
   const setMonthFilter = useResultsStore((state) => state.setMonthFilter);
   const setDayFilter = useResultsStore((state) => state.setDayFilter);
   const setSearchQuery = useResultsStore((state) => state.setSearchQuery);
+  const setSumFilter = useResultsStore((state) => state.setSumFilter);
   const clearFilters = useResultsStore((state) => state.clearFilters);
   const refresh = useResultsStore((state) => state.refresh);
   const loadOlder = useResultsStore((state) => state.loadOlder);
@@ -92,6 +97,7 @@ export default function ResultsScreen() {
   const dates = drawDates;
   const [selectedRecord, setSelectedRecord] = useState(null);
   const [monthSheetVisible, setMonthSheetVisible] = useState(false);
+  const [sumDialogVisible, setSumDialogVisible] = useState(false);
   const [searchDraft, setSearchDraft] = useState(searchQuery);
   const [showBackToTop, setShowBackToTop] = useState(false);
   const [editingRecord, setEditingRecord] = useState(null);
@@ -110,6 +116,7 @@ export default function ResultsScreen() {
     || monthFilter !== FILTER_ALL
     || selectedDays.length > 0
     || searchQuery
+    || sumFilter
   );
   const isUnfilteredHistory = !hasActiveFilter;
   const isSearching = Boolean(searchQuery);
@@ -169,7 +176,7 @@ export default function ResultsScreen() {
   const groupedRows = useMemo(() => groupRecordsStable(records), [records]);
   const visibleRows = useMemo(() => {
     const rows = groupedRows;
-    if (!isSearching) return rows;
+    if (!isSearching || sumFilter) return rows;
 
     return rows.filter((group) => DRAW_SESSIONS.some(
       ({ key }) => {
@@ -177,8 +184,8 @@ export default function ResultsScreen() {
         return record && matchingRecordIds.has(record.id);
       }
     ));
-  }, [groupedRows, isSearching, matchingRecordIds]);
-  const hasLocalMore = records.length < totalCount;
+  }, [groupedRows, isSearching, matchingRecordIds, sumFilter]);
+  const hasLocalMore = sumFilter ? sumHasMore : records.length < totalCount;
 
   const handleRefresh = useCallback(() => {
     if (isRefreshing) return;
@@ -186,7 +193,12 @@ export default function ResultsScreen() {
   }, [isRefreshing, refresh]);
 
   const handleLoadOlderPress = useCallback(() => {
-    if (!isUnfilteredHistory || isLoadingMore || isRefreshing) return;
+    if (isLoadingMore || isRefreshing) return;
+    if (sumFilter) {
+      if (sumHasMore) showMoreLocal();
+      return;
+    }
+    if (!isUnfilteredHistory) return;
     if (hasMore) {
       loadOlder();
       return;
@@ -200,6 +212,8 @@ export default function ResultsScreen() {
     isUnfilteredHistory,
     loadOlder,
     showMoreLocal,
+    sumFilter,
+    sumHasMore,
   ]);
 
   const handleSearchChange = useCallback((value) => {
@@ -328,7 +342,7 @@ export default function ResultsScreen() {
         onSelectRecord={handleSelectRecord}
         hideDerivedStatus={hideDerivedStatus}
         matchingRecordIds={matchingRecordIds}
-        isSearching={isSearching}
+        isSearching={isSearching || sumFilter?.target === SUM_TARGETS.DRAW}
       />
     ),
     [
@@ -337,6 +351,7 @@ export default function ResultsScreen() {
       hideDerivedStatus,
       isSearching,
       matchingRecordIds,
+      sumFilter,
     ]
   );
 
@@ -477,6 +492,27 @@ export default function ResultsScreen() {
           showsHorizontalScrollIndicator={false}
           contentContainerStyle={styles.filterScroll}>
           <Pressable
+            onPress={() => setSumDialogVisible(true)}
+            accessibilityRole="button"
+            accessibilityLabel="Choose sum filter"
+            accessibilityValue={{
+              text: sumFilter
+                ? `${sumFilter.target === SUM_TARGETS.DRAW ? 'Individual draw' : 'Daily total'}: ${sumFilter.label}`
+                : 'No sum filter',
+            }}
+            style={({ pressed }) => [
+              styles.filterChipCompact,
+              {
+                backgroundColor: sumFilter ? theme.primary : theme.backgroundElement,
+                borderColor: theme.buttonBorder ?? (sumFilter ? theme.primary : theme.border),
+              },
+              pressed && styles.pressed,
+            ]}>
+            <Text style={[styles.filterChipTextCompact, { color: sumFilter ? theme.primaryText : theme.text }]}>
+              {sumFilter ? `${sumFilter.target === SUM_TARGETS.DRAW ? 'Draw sum' : 'Daily total'}: ${sumFilter.label}` : 'Sum filter'}
+            </Text>
+          </Pressable>
+          <Pressable
             onPress={() => setDayFilter([])}
               accessibilityRole="button"
               accessibilityLabel="All days"
@@ -544,7 +580,7 @@ export default function ResultsScreen() {
       {isLoadingMore && <ActivityIndicator color={theme.primary} />}
 
       {!isLoadingMore && olderError && (hasMore || hasLocalMore)
-        && isUnfilteredHistory && (
+        && (isUnfilteredHistory || sumFilter) && (
         <>
           <Text style={[styles.endText, { color: theme.textSecondary }]}>{olderError}</Text>
           <Button
@@ -570,6 +606,11 @@ export default function ResultsScreen() {
 
       {!isLoadingMore && !olderError && !emptyOlderPage && !hasMore && hasLocalMore
         && isUnfilteredHistory && (
+        <Button variant="outline" size="sm" onPress={handleLoadOlderPress}>
+          Show more saved
+        </Button>
+      )}
+      {!isLoadingMore && !olderError && sumFilter && sumHasMore && (
         <Button variant="outline" size="sm" onPress={handleLoadOlderPress}>
           Show more saved
         </Button>
@@ -670,6 +711,13 @@ export default function ResultsScreen() {
         onSubmit={handleSaveCorrection}
         onRestore={handleRequestRestore}
         onClearError={() => setCorrectionError(null)}
+      />
+
+      <ResultsSumDialog
+        visible={sumDialogVisible}
+        filter={sumFilter}
+        onApply={setSumFilter}
+        onClose={() => setSumDialogVisible(false)}
       />
 
       <ConfirmDialog
