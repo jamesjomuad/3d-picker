@@ -2,6 +2,16 @@ import { InfoLink, InfoScreen } from '@/components/info/info-screen';
 
 const SECTIONS = [
   {
+    title: 'Version 2.8.0 — December 11, 2026',
+    items: [
+      'Results sum filters match individual draws or daily totals by exact value, list or range using saved data',
+      'Search stays visible, and date and sum filters open in a reusable top sheet',
+      'Filter Results by multiple months and page through matching saved history',
+      'Search loads matching date groups in batches and adds matching dates as you scroll',
+      'Fixed Collection plotting not adding saved combinations to Picker search like Results',
+    ],
+  },
+  {
     title: 'Version 2.7.0 — December 10, 2026',
     items: [
       'Copy the winning combination from the Results preview, keeping leading zeros',

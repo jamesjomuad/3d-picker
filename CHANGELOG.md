@@ -3,7 +3,7 @@
 All notable changes to 3D Picker are documented in this file.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project adheres to [semantic versioning](https://semver.org/).
 
-## [Unreleased]
+## [2.8.0] - 2026-12-11
 
 ### Added
 - Results sum filters support individual draws or daily totals, with exact values, lists, and ranges. Filtering uses saved SQLite data without fetching new results.
