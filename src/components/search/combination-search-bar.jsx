@@ -26,10 +26,6 @@ export function CombinationSearchBar({ value, onChangeText, onSubmit, onClear, e
 
   return (
     <View style={style}>
-      <ThemedText themeColor="textSecondary" style={styles.label}>
-        Combination search
-      </ThemedText>
-
       <View style={styles.fieldRow}>
         <TextInput
           style={[
@@ -69,11 +65,6 @@ export function CombinationSearchBar({ value, onChangeText, onSubmit, onClear, e
 }
 
 const styles = StyleSheet.create({
-  label: {
-    fontSize: Typography.size.body,
-    fontWeight: Typography.weight.medium,
-    marginBottom: Spacing.one,
-  },
   fieldRow: {
     position: 'relative',
   },

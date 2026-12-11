@@ -195,7 +195,7 @@ export default function PickerScreen() {
   const highlights = plotHighlights ? plotHighlights.highlights : searchHighlights;
   const matchCount = plotHighlights?.results.length ?? 0;
   const plotHint = !plot
-    ? 'Tap or drag to select cells'
+    ? null
     : matchCount === 0
       ? `Plotted ${plot.digits} · no matching paths on this board`
       : `Plotted ${plot.digits} · ${
@@ -248,9 +248,11 @@ export default function PickerScreen() {
       <View style={[styles.innerContainer, { width: contentWidth }]}>
         <ThemedView style={styles.headerContainer}>
           <ThemedText type="subtitle">{board.name}</ThemedText>
-          <ThemedText themeColor="textSecondary" style={styles.subtitleText}>
-            {plotHint}
-          </ThemedText>
+          {plotHint ? (
+            <ThemedText themeColor="textSecondary" style={styles.subtitleText}>
+              {plotHint}
+            </ThemedText>
+          ) : null}
         </ThemedView>
 
         <CombinationSearchBar
