@@ -188,7 +188,8 @@ describe('ContextualActionSheet', () => {
     const containerStyle = StyleSheet.flatten(container.props.style);
     expect(containerStyle.maxHeight).toBe(360);
     expect(containerStyle.height).toBeUndefined();
-    expect(tree.root.findAllByType(ScrollView)).toHaveLength(1);
+    // Four actions wrap into two rows, so nothing scrolls.
+    expect(tree.root.findAllByType(ScrollView)).toHaveLength(0);
 
     act(() => tree.unmount());
   });
@@ -335,8 +336,8 @@ describe('ContextualActionSheet', () => {
     act(() => tree.unmount());
   });
 
-  it('sizes one to four actions from their rows', () => {
-    [1, 2, 3, 4].forEach((count) => {
+  it('lays actions out two per row without scrolling up to six', () => {
+    [1, 2, 3, 4, 6].forEach((count) => {
       const sampleActions = Array.from({ length: count }, (_, index) => ({
         id: `action-${index}`,
         label: `Action ${index}`,
@@ -350,10 +351,36 @@ describe('ContextualActionSheet', () => {
       });
 
       expect(buttonLabels(tree)).toHaveLength(count + 1);
-      expect(tree.root.findAllByType(ScrollView)).toHaveLength(count > 3 ? 1 : 0);
+      expect(tree.root.findAllByType(ScrollView)).toHaveLength(0);
 
       act(() => tree.unmount());
     });
+  });
+
+  it('wraps actions into a two-column grid with tight gaps', () => {
+    let tree;
+    act(() => {
+      tree = TestRenderer.create(
+        <ContextualActionSheet visible title="2 picks selected" actions={actions} />
+      );
+    });
+
+    const gridStyle = StyleSheet.flatten(
+      actionByLabel(tree, 'Select All').parent.props.style
+    );
+    expect(gridStyle.flexDirection).toBe('row');
+    expect(gridStyle.flexWrap).toBe('wrap');
+    expect(gridStyle.columnGap).toBe(8);
+    expect(gridStyle.rowGap).toBe(4);
+
+    const cell = actionByLabel(tree, 'Select All');
+    const cellStyle = StyleSheet.flatten(cell.props.style({ pressed: false }));
+    expect(cellStyle.flexBasis).toBe('46%');
+    expect(cellStyle.minHeight).toBe(40);
+    // Visual height is compact; hitSlop keeps the real target at 48dp.
+    expect(cell.props.hitSlop).toEqual({ top: 4, bottom: 4, left: 0, right: 0 });
+
+    act(() => tree.unmount());
   });
 
   it('does not render without actions', () => {

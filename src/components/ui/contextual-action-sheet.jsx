@@ -26,7 +26,6 @@ import {
   BottomTabInset,
   Interaction,
   Spacing,
-  TouchTarget,
   Typography,
 } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
@@ -40,17 +39,22 @@ const DRAG_DISMISS_THRESHOLD = 64;
 const DRAG_LIMIT = 128;
 const HANDLE_AREA_HEIGHT = 24;
 const MAX_SHEET_HEIGHT_RATIO = 0.45;
-const SCROLLABLE_ACTION_COUNT = 3;
+const MAX_VISIBLE_ACTION_ROWS = 3;
+const ACTION_COLUMNS = 2;
+// Visual height stays compact; hitSlop grows the real target back to 48dp.
+const ACTION_MIN_HEIGHT = 40;
+const ACTION_HIT_SLOP = { top: 4, bottom: 4, left: 0, right: 0 };
 const FULL_SCREEN = { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0 };
 
 /**
  * Compact sheet for actions on a current context, such as a selection.
  *
  * Presentation is independent of the snap-point `BottomSheet`. Height comes
- * from the header, action rows, and Cancel row. `maxHeight` is only a safeguard;
- * long lists scroll inside the action area while header and Cancel stay fixed.
- * Callers own the state those actions change; no data or domain logic belongs
- * here.
+ * from the header, action grid, and Cancel row. Actions wrap two per row so a
+ * full selection menu stays two or three rows tall; `maxHeight` is only a
+ * safeguard, and longer lists scroll inside the action area while header and
+ * Cancel stay fixed. Callers own the state those actions change; no data or
+ * domain logic belongs here.
  *
  * @typedef {Object} ContextualAction
  * @property {string} id - Stable key for the action
@@ -195,6 +199,7 @@ export const ContextualActionSheet = forwardRef(function ContextualActionSheet(
         key={action.id}
         onPress={disabled ? undefined : action.onPress}
         disabled={disabled}
+        hitSlop={ACTION_HIT_SLOP}
         accessibilityRole="button"
         accessibilityLabel={action.label}
         accessibilityState={{ disabled }}
@@ -216,17 +221,18 @@ export const ContextualActionSheet = forwardRef(function ContextualActionSheet(
     );
   });
 
+  const actionRowCount = Math.ceil(actions.length / ACTION_COLUMNS);
   const actionArea =
-    actions.length > SCROLLABLE_ACTION_COUNT ? (
+    actionRowCount > MAX_VISIBLE_ACTION_ROWS ? (
       <ScrollView
         style={styles.actionList}
-        contentContainerStyle={styles.actionListContent}
+        contentContainerStyle={[styles.actionListContent, styles.actionGrid]}
         showsVerticalScrollIndicator={false}
         bounces={false}>
         {actionRows}
       </ScrollView>
     ) : (
-      <View style={[styles.actionList, styles.actionListContent]}>{actionRows}</View>
+      <View style={[styles.actionList, styles.actionGrid]}>{actionRows}</View>
     );
 
   return (
@@ -271,6 +277,7 @@ export const ContextualActionSheet = forwardRef(function ContextualActionSheet(
 
           <Pressable
             onPress={handleCancelPress}
+            hitSlop={ACTION_HIT_SLOP}
             accessibilityRole="button"
             accessibilityLabel="Cancel"
             style={({ pressed }) => [
@@ -323,7 +330,7 @@ const styles = StyleSheet.create({
   content: {
     flexShrink: 1,
     minHeight: 0,
-    gap: Spacing.one,
+    gap: Spacing.two,
   },
   titleBlock: {
     paddingHorizontal: Spacing.one,
@@ -341,16 +348,24 @@ const styles = StyleSheet.create({
   },
   actionListContent: {
     flexGrow: 0,
-    gap: Spacing.one,
+  },
+  actionGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    columnGap: Spacing.two,
+    rowGap: Spacing.one,
   },
   action: {
-    minHeight: TouchTarget,
+    minHeight: ACTION_MIN_HEIGHT,
+    flexBasis: '46%',
+    flexGrow: 1,
+    flexShrink: 1,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    gap: Spacing.two,
-    paddingHorizontal: Spacing.three,
-    paddingVertical: Spacing.two,
+    gap: Spacing.one,
+    paddingHorizontal: Spacing.two,
+    paddingVertical: Spacing.one,
     borderRadius: BorderRadius.md,
   },
   actionText: {
@@ -361,12 +376,11 @@ const styles = StyleSheet.create({
     textAlign: 'center',
   },
   cancel: {
-    minHeight: TouchTarget,
+    minHeight: ACTION_MIN_HEIGHT,
     alignItems: 'center',
     justifyContent: 'center',
     borderWidth: StyleSheet.hairlineWidth,
     borderRadius: BorderRadius.md,
-    marginTop: Spacing.one,
   },
   cancelText: {
     fontSize: Typography.size.bodyLarge,
