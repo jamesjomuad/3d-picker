@@ -2,6 +2,12 @@ import { InfoLink, InfoScreen } from '@/components/info/info-screen';
 
 const SECTIONS = [
   {
+    title: 'Version 2.9.0 — December 11, 2026',
+    items: [
+      'Collection selection actions show two per row in a denser sheet, with full-size touch targets',
+    ],
+  },
+  {
     title: 'Version 2.8.0 — December 11, 2026',
     items: [
       'Results sum filters match individual draws or daily totals by exact value, list or range using saved data',
