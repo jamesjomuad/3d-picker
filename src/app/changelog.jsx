@@ -2,6 +2,16 @@ import { InfoLink, InfoScreen } from '@/components/info/info-screen';
 
 const SECTIONS = [
   {
+    title: 'Version 2.10.0 — December 12, 2026',
+    items: [
+      'Results detail sheet plots the combination on an embedded Angle Board preview',
+      'Drag the Results detail sheet handle down to close it',
+      'Add combinations from a Plus button in the Collection header',
+      'Collection cell coordinates show in the pick sheet header instead of each row',
+      'Picker drops the idle hint and the combination search label',
+    ],
+  },
+  {
     title: 'Version 2.9.0 — December 11, 2026',
     items: [
       'Collection selection actions show two per row in a denser sheet, with full-size touch targets',

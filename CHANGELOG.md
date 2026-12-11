@@ -3,6 +3,17 @@
 All notable changes to 3D Picker are documented in this file.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project adheres to [semantic versioning](https://semver.org/).
 
+## [2.10.0] - 2026-12-12
+
+### Added
+- Results detail sheet plots the displayed combination on an embedded Angle Board preview.
+
+### Improved
+- Results detail sheet closes by dragging its handle down.
+- Collection adds combinations from a Plus button in the header instead of the context menu.
+- Picker drops the idle hint and the combination search label.
+- Collection cell coordinates live in the pick sheet header instead of each row.
+
 ## [2.9.0] - 2026-12-11
 
 ### Improved
