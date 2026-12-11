@@ -85,6 +85,11 @@ export function CollectionToolbar({
                 disabled={visibleCount === 0}
                 onPress={onStartSelection}
               />
+              <IconButton
+                symbol="plus"
+                accessibilityLabel="Add combination"
+                onPress={onOpenManual}
+              />
               <IconButton symbol="ellipsis" accessibilityLabel="More Collection actions" onPress={() => setMoreOpen(true)} />
             </View>
           )}
@@ -139,7 +144,6 @@ export function CollectionToolbar({
             onStartShouldSetResponder={() => true}>
             <ThemedText style={styles.menuTitle}>Collection actions</ThemedText>
             <ScrollView keyboardShouldPersistTaps="handled">
-              <MenuAction label="Add combination" icon="plus" onPress={() => chooseAction(onOpenManual)} />
               <MenuAction label="Import combinations" icon="doc.text" onPress={() => chooseAction(onOpenImport)} />
               <MenuAction label="Manage Tags" icon="tag" onPress={() => chooseAction(onManageTags)} />
               {totalCount > 0 && <MenuAction label="Share Collection" icon="square.and.arrow.up" onPress={() => chooseAction(onShare)} />}
