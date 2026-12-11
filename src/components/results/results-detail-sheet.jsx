@@ -5,25 +5,32 @@ import {
   StyleSheet,
   Text,
   View,
+  useWindowDimensions,
 } from 'react-native';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { router } from 'expo-router';
 import * as Clipboard from 'expo-clipboard';
 
+import { AngleBoard } from '@/components/angle-board';
 import { LotteryCombination } from '@/components/results/lottery-combination';
 import { ResultsPermutationDialog } from '@/components/results/results-permutation-dialog';
 import { ThemedText } from '@/components/themed-text';
 import { BorderRadius, Spacing, Typography } from '@/constants/theme';
+import { useColorScheme } from '@/hooks/use-color-scheme';
 import { useTheme } from '@/hooks/use-theme';
 import { AppIcon } from '@/components/ui/app-icon';
 import { useBasketStore } from '@/store/basketStore';
+import { useLibraryStore } from '@/store/libraryStore';
 import { usePendingSearchStore } from '@/store/pendingSearchStore';
 import {
   formatCombination,
   getRecordStatus,
 } from '@/services/lottery-normalize';
 import { buildResultsCollectionEntry } from '@/utils/results-collection';
+import { searchCombinations, MAX_RESULTS } from '@/utils/combination-search';
+import { assignResultColors, buildSearchHighlights } from '@/utils/search-highlight-utils';
+import { HEADER_WIDTH, calculateCellSize, getBoardSize } from '@/utils/board-layout';
 import {
   DRAW_DISPLAY_STATES,
   getDrawDisplayState,
@@ -86,6 +93,49 @@ export function ResultsDetailSheet({
 
   const candidate = useMemo(() => buildResultsCollectionEntry(record), [record]);
   const digits = candidate?.digits ?? '';
+
+  const mode = useColorScheme() === 'dark' ? 'dark' : 'light';
+  const { width } = useWindowDimensions();
+  const boards = useLibraryStore((state) => state.boards);
+  const activeBoardId = useLibraryStore((state) => state.activeBoardId);
+  const isLibraryLoaded = useLibraryStore((state) => state.isLoaded);
+  const loadLibrary = useLibraryStore((state) => state.loadLibrary);
+  const activeBoard =
+    boards.find((board) => board.id === activeBoardId) || boards[0] || null;
+
+  // The Results tab can be reached before any screen has read the library.
+  useEffect(() => {
+    if (!isLibraryLoaded) loadLibrary();
+  }, [isLibraryLoaded, loadLibrary]);
+
+  // Same read-only preview as the Collection detail sheet: the active board
+  // with every matching path coloured, so Plot has something to point at.
+  const preview = useMemo(() => {
+    const grid = activeBoard?.grid;
+    if (!record || !grid) return null;
+    if (getDrawDisplayState({ record }) !== DRAW_DISPLAY_STATES.AVAILABLE) return null;
+    const resultDigits = candidate?.digits ?? '';
+    if (!resultDigits) return null;
+    const results = searchCombinations(grid, resultDigits);
+    const [color] = assignResultColors(1, mode);
+    return {
+      grid,
+      highlights: buildSearchHighlights(results, 0, mode, results.map(() => color)),
+      matchCount: results.length,
+    };
+  }, [activeBoard, candidate, record, mode]);
+
+  const matchLabel = preview
+    ? preview.matchCount >= MAX_RESULTS
+      ? `${MAX_RESULTS}+`
+      : String(preview.matchCount)
+    : '0';
+  const availableBoardWidth = width - Spacing.three * 2;
+  const totalCols = preview?.grid[0]?.length ?? 0;
+  const fittedCellSize = calculateCellSize(availableBoardWidth - HEADER_WIDTH, totalCols);
+  const boardWidth = preview
+    ? Math.min(getBoardSize(preview.grid.length, totalCols, fittedCellSize).width, availableBoardWidth)
+    : 0;
 
   useEffect(() => {
     setSelecting(false);
@@ -215,6 +265,29 @@ export function ResultsDetailSheet({
               <Text style={[styles.editedNote, { color: theme.textSecondary }]}>
                 Edited manually · Original {formatCombination(record.originalResult)}
               </Text>
+            ) : null}
+
+            {preview ? (
+              <>
+                <Pressable
+                  onPress={handlePlot}
+                  accessibilityRole="button"
+                  accessibilityLabel={`Plot ${digits} on active board`}
+                  style={({ pressed }) => [styles.boardFrame, pressed && styles.pressed]}>
+                  <View pointerEvents="none">
+                    <AngleBoard
+                      grid={preview.grid}
+                      highlights={preview.highlights}
+                      style={{ width: boardWidth }}
+                    />
+                  </View>
+                </Pressable>
+                <ThemedText themeColor="textSecondary" style={styles.previewHint}>
+                  {preview.matchCount === 0
+                    ? 'No matching paths on this board · Tap the board to plot'
+                    : `${matchLabel} matching path${preview.matchCount === 1 ? '' : 's'} · Tap the board to plot`}
+                </ThemedText>
+              </>
             ) : null}
 
             {hasAnyValue([
@@ -425,6 +498,13 @@ const styles = StyleSheet.create({
     fontSize: Typography.size.caption,
     lineHeight: Typography.lineHeight.caption,
     fontWeight: Typography.weight.medium,
+  },
+  boardFrame: {
+    alignItems: 'center',
+  },
+  previewHint: {
+    fontSize: Typography.size.caption,
+    lineHeight: Typography.lineHeight.caption,
   },
   section: {
     gap: Spacing.half,
