@@ -5,7 +5,7 @@ module.exports = {
   // the JS-only modules resolve without their `.native` variants under jest.
   resolver: require.resolve('react-native-reanimated/jest/resolver'),
   transformIgnorePatterns: [
-    'node_modules/(?!((jest-)?react-native|@react-native(-community)?)|expo(nent)?|@expo(nent)?/.*|@expoGoogleDevices/(.*))',
+    'node_modules/(?!((jest-)?react-native|@react-native(-community)?)|expo(nent)?|@expo(nent)?/.*|@expoGoogleDevices/(.*)|standard-navigation)',
   ],
   moduleNameMapper: {
     // The default template imports src/global.css from constants/theme.js for

@@ -145,6 +145,13 @@ function rowMatchesDayFilter(row, sql, params, startIndex) {
 function rowMatchesFilters(row, sql, params = []) {
   let index = 0;
 
+  const dateList = sql.match(/draw_date IN\s*\(([^)]*)\)/i);
+  if (dateList) {
+    const count = (dateList[1].match(/\?/g) ?? []).length;
+    if (!params.slice(index, index + count).includes(row.draw_date)) return false;
+    index += count;
+  }
+
   if (/draw_date = \?/i.test(sql)) {
     if (row.draw_date !== params[index]) return false;
     index += 1;
@@ -166,7 +173,11 @@ function rowMatchesFilters(row, sql, params = []) {
   if (!dayMatch.matches) return false;
 
   const digitMatch = rowMatchesDigitSearch(row, sql, params, dayMatch.nextIndex);
-  return digitMatch.matches;
+  if (!digitMatch.matches) return false;
+  if (/\/\* before-date \*\/ draw_date < \?/i.test(sql)) {
+    if (row.draw_date >= params[digitMatch.nextIndex]) return false;
+  }
+  return true;
 }
 
 const database = {

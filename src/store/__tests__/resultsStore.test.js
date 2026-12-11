@@ -4,6 +4,7 @@ import {
   getResultsPage,
   getResultsSnapshot,
   getResultsSyncState,
+  getSearchFilteredPage,
   getSumFilteredPage,
   restoreOriginalResult,
   setDisplayLimit,
@@ -25,6 +26,8 @@ jest.mock('@/features/results/database/results-repository', () => ({
   getResultsPage: jest.fn(),
   getResultsSnapshot: jest.fn(),
   getResultsSyncState: jest.fn(),
+  getSearchFilteredPage: jest.fn(),
+  SEARCH_RESULTS_PAGE_SIZE: 50,
   getSumFilteredPage: jest.fn(),
   restoreOriginalResult: jest.fn(),
   setDisplayLimit: jest.fn(),
@@ -71,6 +74,8 @@ beforeEach(() => {
     monthFilter: 'all',
     selectedDays: [],
     searchQuery: '',
+    searchCursor: null,
+    searchHasMore: false,
     sumFilter: null,
     sumCursor: null,
     sumHasMore: false,
@@ -859,7 +864,7 @@ describe('useResultsStore month and search filters', () => {
       totalCount: 600,
       monthFilter: ['2026-11', '2025-02'],
       selectedDays: [9],
-      searchQuery: '037',
+      searchQuery: '',
       records: Array.from({ length: 200 }, (_, index) => record(String(index), '2026-11-09')),
     });
     getResultsSnapshot.mockResolvedValueOnce({
@@ -870,7 +875,7 @@ describe('useResultsStore month and search filters', () => {
     });
     await expect(useResultsStore.getState().showMoreLocal()).resolves.toEqual({ success: true });
     expect(getResultsSnapshot).toHaveBeenCalledWith(expect.objectContaining({
-      month: ['2026-11', '2025-02'], days: [9], searchQuery: '037', limit: 400,
+      month: ['2026-11', '2025-02'], days: [9], searchQuery: null, limit: 400,
     }));
     expect(setDisplayLimit).not.toHaveBeenCalled();
     expect(syncLoadOlder).not.toHaveBeenCalled();
@@ -911,6 +916,72 @@ describe('useResultsStore month and search filters', () => {
       .resolves.toEqual({ success: false });
     expect(setDisplayLimit).not.toHaveBeenCalled();
     expect(getResultsSnapshot).not.toHaveBeenCalled();
+  });
+
+  it('appends matching date groups locally without fetching API history', async () => {
+    const existing = record('1', '2026-11-27');
+    const older = record('2', '2026-10-09');
+    useResultsStore.setState({
+      isLoaded: true, searchQuery: '037', searchCursor: '2026-11-27',
+      searchHasMore: true, monthFilter: ['2026-11', '2026-10'], selectedDays: [9],
+      records: [existing], matchingIds: [existing.id],
+    });
+    getSearchFilteredPage.mockResolvedValueOnce({
+      records: [older], matchingIds: [older.id], cursor: null, hasMore: false,
+    });
+    await expect(useResultsStore.getState().showMoreLocal()).resolves.toEqual({ success: true });
+    expect(getSearchFilteredPage).toHaveBeenCalledWith(expect.objectContaining({
+      month: ['2026-11', '2026-10'], days: [9], searchQuery: '037', before: '2026-11-27',
+    }));
+    expect(useResultsStore.getState().records).toEqual([existing, older]);
+    expect(useResultsStore.getState().matchingIds).toEqual([existing.id, older.id]);
+    expect(useResultsStore.getState().searchHasMore).toBe(false);
+    expect(syncLoadOlder).not.toHaveBeenCalled();
+    expect(setDisplayLimit).not.toHaveBeenCalled();
+  });
+
+  it('discards an in-flight search page when the query changes', async () => {
+    let resolveOld;
+    useResultsStore.setState({
+      isLoaded: true, searchQuery: '037', searchCursor: '2026-11-27', searchHasMore: true,
+    });
+    getSearchFilteredPage.mockImplementationOnce(() => new Promise((resolve) => { resolveOld = resolve; }));
+    const pending = useResultsStore.getState().showMoreLocal();
+    await useResultsStore.getState().setSearchQuery('007');
+    resolveOld({ records: [record('stale', '2026-10-09')], matchingIds: [], cursor: null, hasMore: false });
+    await expect(pending).resolves.toEqual({ success: false });
+    expect(useResultsStore.getState().records).toEqual(snapshot.records);
+    expect(useResultsStore.getState().isLoadingMore).toBe(false);
+  });
+
+  it('disables the previous search cursor while new filters are loading', async () => {
+    let resolveFilters;
+    useResultsStore.setState({
+      isLoaded: true, searchQuery: '037', searchCursor: '2026-11-27', searchHasMore: true,
+    });
+    getResultsSnapshot.mockImplementationOnce(() => new Promise((resolve) => { resolveFilters = resolve; }));
+    const pending = useResultsStore.getState().applyFilters({
+      dateFilter: 'all', monthFilter: ['2026-10'], selectedDays: [], sumFilter: null,
+    });
+    expect(useResultsStore.getState().searchHasMore).toBe(false);
+    await expect(useResultsStore.getState().showMoreLocal()).resolves.toEqual({ success: false });
+    expect(getSearchFilteredPage).not.toHaveBeenCalled();
+    resolveFilters({ ...snapshot, searchCursor: null, searchHasMore: false });
+    await pending;
+  });
+
+  it('does not replace a newer search with an older refresh snapshot', async () => {
+    let resolveReload;
+    useResultsStore.setState({ isLoaded: true, searchQuery: '037', isRefreshing: true });
+    getResultsSnapshot.mockImplementationOnce(() => new Promise((resolve) => { resolveReload = resolve; }));
+    const reload = useResultsStore.getState()._reload({ isRefreshing: false, error: 'old error' });
+    await useResultsStore.getState().setSearchQuery('007');
+    resolveReload({ ...snapshot, records: [record('stale', '2026-10-09')] });
+    await reload;
+    expect(useResultsStore.getState().records).toEqual(snapshot.records);
+    expect(useResultsStore.getState().searchQuery).toBe('007');
+    expect(useResultsStore.getState().isRefreshing).toBe(false);
+    expect(useResultsStore.getState().error).toBeNull();
   });
 });
 

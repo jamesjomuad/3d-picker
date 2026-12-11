@@ -57,6 +57,9 @@ const RESULT_COLUMNS = Object.freeze([
   'record_json',
 ]);
 
+const SEARCH_DATE_BATCH_SIZE = 400;
+export const SEARCH_RESULTS_PAGE_SIZE = 50;
+
 const INSERT_RESULT_SQL = `
 INSERT INTO lotto_results (${RESULT_COLUMNS.join(', ')})
 VALUES (${RESULT_COLUMNS.map(() => '?').join(', ')})
@@ -810,6 +813,7 @@ export async function getDrawDates({
   month = null,
   days = [],
   query = null,
+  before = null,
   limit = RESULTS_PAGE_SIZE,
 } = {}) {
   const db = await getResultsDatabase();
@@ -819,6 +823,10 @@ export async function getDrawDates({
     params: filterParams,
   } = buildResultFilters({ date, month, days, query });
   const conditions = ['draw_date IS NOT NULL', "draw_date <> ''", ...filterConditions];
+  if (before) {
+    conditions.push('/* before-date */ draw_date < ?');
+    filterParams.push(before);
+  }
   const rows = await db.getAllAsync(
     `SELECT DISTINCT draw_date FROM lotto_results
      WHERE ${conditions.join(' AND ')}
@@ -878,6 +886,47 @@ async function getMatchingResultInfo(query, { date = null, month = null, days = 
 export async function getMatchingResultIds(query, options = {}) {
   const { ids } = await getMatchingResultInfo(query, options);
   return ids;
+}
+
+/** Fetch complete date groups for a bounded page of matching saved draws. */
+export async function getSearchFilteredPage({
+  date = null, month = null, days = [], searchQuery, before = null,
+  limit = SEARCH_RESULTS_PAGE_SIZE,
+} = {}) {
+  if (parseCombinationSearchTerms(searchQuery).length === 0) {
+    return { records: [], matchingIds: [], cursor: null, hasMore: false };
+  }
+  const pageSize = Number.isInteger(limit) && limit > 0 ? limit : SEARCH_RESULTS_PAGE_SIZE;
+  const dates = await getDrawDates({
+    date, month, days, query: searchQuery, before, limit: pageSize + 1,
+  });
+  const hasMore = dates.length > pageSize;
+  const pageDates = dates.slice(0, pageSize);
+  const records = [];
+  const matchingIds = [];
+  const db = await getResultsDatabase();
+  for (let index = 0; index < pageDates.length; index += SEARCH_DATE_BATCH_SIZE) {
+    const batch = pageDates.slice(index, index + SEARCH_DATE_BATCH_SIZE);
+    const rows = await db.getAllAsync(
+      `SELECT * FROM lotto_results WHERE draw_date IN (${batch.map(() => '?').join(', ')})
+       ORDER BY draw_date DESC, id DESC`,
+      batch
+    );
+    for (const row of rows) {
+      const record = parseStoredRecord(row);
+      if (!record) continue;
+      records.push(record);
+      if (row.id && combinationMatchesSearchQuery(row.numbers, searchQuery)) {
+        matchingIds.push(row.id);
+      }
+    }
+  }
+  return {
+    records,
+    matchingIds,
+    cursor: hasMore ? pageDates[pageDates.length - 1] : null,
+    hasMore,
+  };
 }
 
 // This SQL expression is the database-side equivalent of getDigitSum. It is
@@ -1023,6 +1072,7 @@ export async function getResultsSnapshot({
   query = null,
   searchQuery = null,
   limit = null,
+  searchLimit = SEARCH_RESULTS_PAGE_SIZE,
 } = {}) {
   await importLegacyCacheIfEmpty();
 
@@ -1035,25 +1085,24 @@ export async function getResultsSnapshot({
     ? searchQuery
     : typeof query === 'string' ? query : '';
 
-  const [pageRecords, drawDates, totalCount, drawMonths, matching] = await Promise.all([
-    getResultsPage({ date, month, days, limit: effectiveLimit }),
+  const [pageRecords, drawDates, totalCount, drawMonths, searchPage] = await Promise.all([
+    getResultsPage({
+      date, month, days,
+      limit: activeSearchQuery ? Math.min(effectiveLimit, RESULTS_PAGE_SIZE) : effectiveLimit,
+    }),
     getDrawDates({ date, month, days, limit: effectiveLimit }),
     getRecordCount({ date, month, days }),
     getDrawMonths(),
-    getMatchingResultInfo(activeSearchQuery, { date, month, days }),
+    activeSearchQuery
+      ? getSearchFilteredPage({ date, month, days, searchQuery: activeSearchQuery, limit: searchLimit })
+      : Promise.resolve({ records: [], matchingIds: [], cursor: null, hasMore: false }),
   ]);
 
   let records = pageRecords;
-  if (matching.dates.length > 0) {
+  if (searchPage.records.length > 0) {
     const byId = new Map(pageRecords.map((record) => [record.id, record]));
-    for (const drawDate of matching.dates) {
-      const relatedRecords = await getResultsPage({
-        date: drawDate,
-        limit: Number.MAX_SAFE_INTEGER,
-      });
-      for (const record of relatedRecords) {
-        if (!byId.has(record.id)) byId.set(record.id, record);
-      }
+    for (const record of searchPage.records) {
+      if (!byId.has(record.id)) byId.set(record.id, record);
     }
     records = [...byId.values()].sort(
       (a, b) =>
@@ -1067,7 +1116,9 @@ export async function getResultsSnapshot({
     drawDates,
     drawMonths,
     totalCount,
-    matchingIds: matching.ids,
+    matchingIds: searchPage.matchingIds,
+    searchCursor: searchPage.cursor,
+    searchHasMore: searchPage.hasMore,
     ...syncStateFromMetadata(metadata),
   };
 }

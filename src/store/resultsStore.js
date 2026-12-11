@@ -6,9 +6,11 @@ import {
   getResultsPage,
   getResultsSnapshot,
   getResultsSyncState,
+  getSearchFilteredPage,
   getSumFilteredPage,
   restoreOriginalResult,
   setDisplayLimit,
+  SEARCH_RESULTS_PAGE_SIZE,
 } from '@/features/results/database/results-repository';
 import { formatCombination } from '@/services/lottery-normalize';
 import { combinationMatchesSearchQuery } from '@/utils/results-search';
@@ -59,7 +61,7 @@ function resultFilters(state, overrides = {}) {
 function nextFilterGeneration() {
   filterGeneration += 1;
   const state = useResultsStore.getState();
-  if ((state.sumFilter || state.monthFilter !== FILTER_ALL) && state.isLoadingMore) {
+  if ((state.sumFilter || state.searchQuery || state.monthFilter !== FILTER_ALL) && state.isLoadingMore) {
     useResultsStore.setState({ isLoadingMore: false });
   }
   return filterGeneration;
@@ -154,6 +156,9 @@ export const useResultsStore = create((set, get) => ({
   /** @type {string} Active cached-results search query */
   searchQuery: '',
 
+  searchCursor: null,
+  searchHasMore: false,
+
   sumFilter: null,
   sumCursor: null,
   sumHasMore: false,
@@ -219,6 +224,8 @@ export const useResultsStore = create((set, get) => ({
         monthFilter: FILTER_ALL,
         selectedDays: [],
         searchQuery: '',
+        searchCursor: null,
+        searchHasMore: false,
         sumFilter: null,
         sumCursor: null,
         sumHasMore: false,
@@ -245,6 +252,8 @@ export const useResultsStore = create((set, get) => ({
       monthFilter: FILTER_ALL,
       selectedDays: [],
       searchQuery: '',
+      searchCursor: null,
+      searchHasMore: false,
       sumFilter: null,
       sumCursor: null,
       sumHasMore: false,
@@ -278,12 +287,19 @@ export const useResultsStore = create((set, get) => ({
     const isCurrent = () => generation === filterGeneration;
     set({
       dateFilter, error: null, olderError: null, emptyOlderPage: false,
+      searchCursor: null, searchHasMore: false,
       ...(get().sumFilter ? { sumCursor: null, sumHasMore: false } : {}),
     });
 
     try {
       if (get().sumFilter) {
         await get()._loadSumPage({ generation });
+        return;
+      }
+      if (get().searchQuery) {
+        const snapshot = await getResultsSnapshot(resultFilters(get()));
+        if (!isCurrent()) return;
+        set({ ...snapshot });
         return;
       }
       const filters = resultFilters(get(), {
@@ -333,6 +349,8 @@ export const useResultsStore = create((set, get) => ({
       error: null,
       olderError: null,
       emptyOlderPage: false,
+      searchCursor: null,
+      searchHasMore: false,
       ...(get().sumFilter ? { sumCursor: null, sumHasMore: false } : {}),
     });
 
@@ -355,6 +373,8 @@ export const useResultsStore = create((set, get) => ({
         drawDates: snapshot.drawDates ?? [],
         drawMonths: snapshot.drawMonths ?? get().drawMonths,
         matchingIds: snapshot.matchingIds ?? [],
+        searchCursor: snapshot.searchCursor ?? null,
+        searchHasMore: snapshot.searchHasMore ?? false,
         totalCount: snapshot.totalCount ?? get().totalCount,
       });
     } catch (error) {
@@ -380,6 +400,8 @@ export const useResultsStore = create((set, get) => ({
       error: null,
       olderError: null,
       emptyOlderPage: false,
+      searchCursor: null,
+      searchHasMore: false,
       ...(get().sumFilter ? { sumCursor: null, sumHasMore: false } : {}),
     });
 
@@ -398,6 +420,8 @@ export const useResultsStore = create((set, get) => ({
         drawDates: snapshot.drawDates ?? [],
         drawMonths: snapshot.drawMonths ?? get().drawMonths,
         matchingIds: snapshot.matchingIds ?? [],
+        searchCursor: snapshot.searchCursor ?? null,
+        searchHasMore: snapshot.searchHasMore ?? false,
         totalCount: snapshot.totalCount ?? get().totalCount,
       });
     } catch (error) {
@@ -417,7 +441,8 @@ export const useResultsStore = create((set, get) => ({
     const generation = nextFilterGeneration();
     const isCurrent = () => generation === filterGeneration;
     set({
-      searchQuery, error: null, olderError: null, emptyOlderPage: false,
+      searchQuery, searchCursor: null, searchHasMore: false,
+      error: null, olderError: null, emptyOlderPage: false,
       ...(get().sumFilter ? { sumCursor: null, sumHasMore: false } : {}),
     });
 
@@ -435,6 +460,8 @@ export const useResultsStore = create((set, get) => ({
         drawDates: snapshot.drawDates ?? [],
         drawMonths: snapshot.drawMonths ?? get().drawMonths,
         matchingIds: snapshot.matchingIds ?? [],
+        searchCursor: snapshot.searchCursor ?? null,
+        searchHasMore: snapshot.searchHasMore ?? false,
         totalCount: snapshot.totalCount ?? get().totalCount,
       });
     } catch (error) {
@@ -447,7 +474,7 @@ export const useResultsStore = create((set, get) => ({
   setSumFilter: async (sumFilter) => {
     const generation = nextFilterGeneration();
     set({
-      sumFilter, sumCursor: null, sumHasMore: false,
+      sumFilter, sumCursor: null, sumHasMore: false, searchCursor: null, searchHasMore: false,
       error: null, olderError: null, emptyOlderPage: false,
     });
     try {
@@ -475,6 +502,8 @@ export const useResultsStore = create((set, get) => ({
       sumFilter,
       sumCursor: null,
       sumHasMore: false,
+      searchCursor: null,
+      searchHasMore: false,
       error: null,
       olderError: null,
       emptyOlderPage: false,
@@ -520,6 +549,8 @@ export const useResultsStore = create((set, get) => ({
       monthFilter: FILTER_ALL,
       selectedDays: [],
       searchQuery: '',
+      searchCursor: null,
+      searchHasMore: false,
       sumFilter: null,
       sumCursor: null,
       sumHasMore: false,
@@ -560,7 +591,24 @@ export const useResultsStore = create((set, get) => ({
       flushMatchNotification();
       return;
     }
-    const snapshot = await getResultsSnapshot(resultFilters(get()));
+    const state = get();
+    const generation = filterGeneration;
+    const matchingIds = new Set(state.matchingIds);
+    const loadedSearchDates = new Set(
+      state.records.filter((record) => matchingIds.has(record.id)).map((record) => record.drawDate)
+    ).size;
+    const snapshot = await getResultsSnapshot({
+      ...resultFilters(state),
+      ...(state.searchQuery ? { searchLimit: Math.max(SEARCH_RESULTS_PAGE_SIZE, loadedSearchDates) } : {}),
+    });
+    if (generation !== filterGeneration) {
+      set({
+        ...(updates.isRefreshing === false ? { isRefreshing: false } : {}),
+        ...(updates.isLoadingMore === false ? { isLoadingMore: false } : {}),
+      });
+      flushMatchNotification();
+      return;
+    }
     set({
       ...snapshot,
       matchingIds: snapshot.matchingIds ?? [],
@@ -819,6 +867,8 @@ export const useResultsStore = create((set, get) => ({
       monthFilter,
       selectedDays,
       searchQuery,
+      searchCursor,
+      searchHasMore,
       sumFilter,
       records,
       totalCount,
@@ -835,6 +885,41 @@ export const useResultsStore = create((set, get) => ({
       } catch (error) {
         if (generation === filterGeneration) {
           console.warn('Failed to load more filtered results:', error);
+          set({ isLoadingMore: false, olderError: 'Could not load more saved results.' });
+        }
+        return { success: false };
+      }
+    }
+    if (searchQuery) {
+      if (!isLoaded || isLoadingMore || isRefreshing || !searchHasMore || !searchCursor) {
+        return { success: false };
+      }
+      const generation = filterGeneration;
+      set({ isLoadingMore: true, olderError: null });
+      try {
+        const page = await getSearchFilteredPage({
+          ...resultFilters(get()),
+          before: searchCursor,
+        });
+        if (generation !== filterGeneration) return { success: false };
+        const state = get();
+        const byId = new Map(state.records.map((record) => [record.id, record]));
+        for (const record of page.records) byId.set(record.id, record);
+        const nextRecords = [...byId.values()].sort(
+          (a, b) => String(b.drawDate ?? '').localeCompare(String(a.drawDate ?? ''))
+            || String(b.id).localeCompare(String(a.id))
+        );
+        set({
+          records: nextRecords,
+          matchingIds: [...new Set([...state.matchingIds, ...page.matchingIds])],
+          searchCursor: page.cursor,
+          searchHasMore: page.hasMore,
+          isLoadingMore: false,
+        });
+        return { success: true };
+      } catch (error) {
+        if (generation === filterGeneration) {
+          console.warn('Failed to load more search results:', error);
           set({ isLoadingMore: false, olderError: 'Could not load more saved results.' });
         }
         return { success: false };

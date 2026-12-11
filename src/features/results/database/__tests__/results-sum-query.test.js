@@ -1,5 +1,7 @@
 import { getResultsDatabase } from '../results-database';
-import { getDrawDates, getResultsPage, getSumFilteredPage } from '../results-repository';
+import {
+  getDrawDates, getResultsPage, getResultsSnapshot, getSearchFilteredPage, getSumFilteredPage,
+} from '../results-repository';
 import { parseSumFilter, SUM_TARGETS } from '@/utils/results-sum-filter';
 
 jest.mock('../results-database', () => ({ getResultsDatabase: jest.fn() }));
@@ -26,19 +28,93 @@ beforeEach(() => {
   fetchedBatches = [];
   sqlite.exec(`CREATE TABLE lotto_results (
     id TEXT PRIMARY KEY, draw_date TEXT, numbers TEXT, record_json TEXT
-  ); CREATE INDEX idx_date ON lotto_results(draw_date DESC, id DESC);`);
+  ); CREATE INDEX idx_date ON lotto_results(draw_date DESC, id DESC);
+  CREATE TABLE results_sync_metadata (key TEXT PRIMARY KEY, value TEXT);
+  INSERT INTO results_sync_metadata VALUES ('legacy_imported', '1');`);
   getResultsDatabase.mockResolvedValue({
-    getAllAsync: async (sql, params) => {
+    getAllAsync: async (sql, params = []) => {
       const rows = sqlite.prepare(sql).all(...params);
       fetchedBatches.push({ sql, count: rows.length, paramCount: params.length });
       return rows;
     },
+    getFirstAsync: async (sql, params = []) => sqlite.prepare(sql).get(...params),
   });
 });
 
 afterEach(() => sqlite.close());
 
 const describeSqlite = DatabaseSync ? describe : describe.skip;
+
+describeSqlite('search snapshot date loading', () => {
+  it('loads complete matching dates in bounded batches without per-date queries', async () => {
+    sqlite.exec('BEGIN');
+    for (let index = 0; index < 401; index += 1) {
+      const date = new Date(Date.UTC(2025, 0, index + 1)).toISOString().slice(0, 10);
+      insert(`match-${index}`, date, '2pm', '007');
+      insert(`other-${index}`, date, '5pm', '123');
+    }
+    sqlite.exec('COMMIT');
+
+    const snapshot = await getResultsSnapshot({ searchQuery: '007', limit: 1, searchLimit: 401 });
+    const dateQueries = fetchedBatches.filter(({ sql }) =>
+      /SELECT \* FROM lotto_results WHERE draw_date/i.test(sql)
+    );
+
+    expect(snapshot.matchingIds).toHaveLength(401);
+    expect(snapshot.records).toHaveLength(802);
+    expect(snapshot.records.filter((record) => record.result.join('') === '007')).toHaveLength(401);
+    const recordsByDate = new Map();
+    for (const record of snapshot.records) {
+      recordsByDate.set(record.drawDate, (recordsByDate.get(record.drawDate) ?? 0) + 1);
+    }
+    expect(recordsByDate.size).toBe(401);
+    expect([...recordsByDate.values()].every((count) => count === 2)).toBe(true);
+    expect([...recordsByDate.keys()]).toEqual([...recordsByDate.keys()].sort().reverse());
+    expect(dateQueries).toHaveLength(2);
+    expect(dateQueries.every(({ paramCount }) => paramCount <= 400)).toBe(true);
+  });
+
+  it('pages matching dates without splitting groups or losing filtered matches', async () => {
+    sqlite.exec('BEGIN');
+    for (let index = 0; index < 121; index += 1) {
+      const date = new Date(Date.UTC(2025, 0, index + 1)).toISOString().slice(0, 10);
+      insert(`match-${index}`, date, '2pm', '007');
+      insert(`other-${index}`, date, '5pm', '123');
+    }
+    sqlite.exec('COMMIT');
+
+    const first = await getResultsSnapshot({ searchQuery: '007', limit: 1 });
+    expect(first.matchingIds).toHaveLength(50);
+    expect(first.records).toHaveLength(100);
+    expect(first.searchHasMore).toBe(true);
+
+    const second = await getSearchFilteredPage({ searchQuery: '007', before: first.searchCursor });
+    const third = await getSearchFilteredPage({ searchQuery: '007', before: second.cursor });
+    expect(second.records).toHaveLength(100);
+    expect(third.records).toHaveLength(42);
+    expect(third.hasMore).toBe(false);
+    expect(third.cursor).toBeNull();
+    expect(new Set([...first.matchingIds, ...second.matchingIds, ...third.matchingIds]).size).toBe(121);
+    expect([...first.records, ...second.records, ...third.records]
+      .filter((record) => record.result.join('') === '007')).toHaveLength(121);
+
+    const filtered = await getSearchFilteredPage({
+      month: ['2025-01', '2025-03'], days: [1], searchQuery: '007,123', limit: 1,
+    });
+    expect(filtered.records.map((record) => record.drawDate))
+      .toEqual(['2025-03-01', '2025-03-01']);
+    expect(filtered.matchingIds).toHaveLength(2);
+    expect(filtered.hasMore).toBe(true);
+    const filteredNext = await getSearchFilteredPage({
+      month: ['2025-01', '2025-03'], days: [1], searchQuery: '007,123',
+      limit: 1, before: filtered.cursor,
+    });
+    expect(filteredNext.records.map((record) => record.drawDate))
+      .toEqual(['2025-01-01', '2025-01-01']);
+    expect(filteredNext.matchingIds).toHaveLength(2);
+    expect(filteredNext.hasMore).toBe(false);
+  });
+});
 
 describeSqlite('sum-filtered SQLite pages', () => {
   beforeEach(() => {

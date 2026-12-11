@@ -63,6 +63,7 @@ export default function ResultsScreen() {
   const monthFilter = useResultsStore((state) => state.monthFilter);
   const selectedDays = useResultsStore((state) => state.selectedDays);
   const searchQuery = useResultsStore((state) => state.searchQuery);
+  const searchHasMore = useResultsStore((state) => state.searchHasMore);
   const sumFilter = useResultsStore((state) => state.sumFilter);
   const sumHasMore = useResultsStore((state) => state.sumHasMore);
   const matchingIds = useResultsStore((state) => state.matchingIds);
@@ -175,7 +176,20 @@ export default function ResultsScreen() {
       }
     ));
   }, [groupedRows, isSearching, matchingRecordIds, sumFilter]);
-  const hasLocalMore = sumFilter ? sumHasMore : records.length < totalCount;
+  const hasLocalMore = sumFilter ? sumHasMore : isSearching ? searchHasMore : records.length < totalCount;
+
+  useEffect(() => {
+    if (
+      isLoaded && isSearching && !sumFilter && visibleRows.length === 0 && searchHasMore
+      && !isLoadingMore && !isRefreshing && !olderError
+      && debouncedSearchQuery === searchDraft && searchDraft.trim() === searchQuery
+    ) {
+      showMoreLocal();
+    }
+  }, [
+    debouncedSearchQuery, isLoaded, isLoadingMore, isRefreshing, isSearching, olderError,
+    searchDraft, searchHasMore, searchQuery, showMoreLocal, sumFilter, visibleRows.length,
+  ]);
 
   const handleRefresh = useCallback(() => {
     if (isRefreshing) return;
@@ -186,6 +200,10 @@ export default function ResultsScreen() {
     if (isLoadingMore || isRefreshing) return;
     if (sumFilter) {
       if (sumHasMore) showMoreLocal();
+      return;
+    }
+    if (isSearching) {
+      if (searchHasMore) showMoreLocal();
       return;
     }
     if (monthFilter !== FILTER_ALL) {
@@ -203,9 +221,11 @@ export default function ResultsScreen() {
     hasMore,
     isLoadingMore,
     isRefreshing,
+    isSearching,
     isUnfilteredHistory,
     loadOlder,
     monthFilter,
+    searchHasMore,
     showMoreLocal,
     sumFilter,
     sumHasMore,
@@ -252,9 +272,9 @@ export default function ResultsScreen() {
   }, []);
 
   const handleEndReached = useCallback(() => {
-    if (emptyOlderPage || suppressAutomaticPaging.current) return;
+    if (emptyOlderPage || olderError || suppressAutomaticPaging.current) return;
     handleLoadOlderPress();
-  }, [emptyOlderPage, handleLoadOlderPress]);
+  }, [emptyOlderPage, olderError, handleLoadOlderPress]);
 
   const handleOpenEdit = useCallback((record) => {
     setCorrectionError(null);
@@ -392,7 +412,7 @@ export default function ResultsScreen() {
       {isLoadingMore && <ActivityIndicator color={theme.primary} />}
 
       {!isLoadingMore && olderError && (hasMore || hasLocalMore)
-        && (isUnfilteredHistory || sumFilter || monthFilter !== FILTER_ALL) && (
+        && (isUnfilteredHistory || sumFilter || isSearching || monthFilter !== FILTER_ALL) && (
         <>
           <Text style={[styles.endText, { color: theme.textSecondary }]}>{olderError}</Text>
           <Button
@@ -427,7 +447,7 @@ export default function ResultsScreen() {
           Show more saved
         </Button>
       )}
-      {!isLoadingMore && !olderError && !sumFilter && monthFilter !== FILTER_ALL && hasLocalMore && (
+      {!isLoadingMore && !olderError && !sumFilter && !isSearching && monthFilter !== FILTER_ALL && hasLocalMore && (
         <Button variant="outline" size="sm" onPress={handleLoadOlderPress}>
           Show more saved
         </Button>
@@ -442,10 +462,17 @@ export default function ResultsScreen() {
     </View>
   );
 
-  const empty = !isLoaded ? (
+  const empty = !isLoaded || (isSearching && !sumFilter && searchHasMore && !olderError) ? (
     <View style={styles.loadingState}>
       <ActivityIndicator color={theme.primary} />
       <ThemedText themeColor="textSecondary">Loading results...</ThemedText>
+    </View>
+  ) : isSearching && searchHasMore && olderError ? (
+    <View style={[styles.emptyState, { width: contentWidth }]}>
+      <ThemedText themeColor="textSecondary">{olderError}</ThemedText>
+      <Button variant="outline" size="sm" onPress={handleLoadOlderPress} icon="arrow.clockwise">
+        Retry
+      </Button>
     </View>
   ) : visibleRows.length === 0 && hasActiveFilter ? (
     <View style={[styles.emptyState, { width: contentWidth }]}>

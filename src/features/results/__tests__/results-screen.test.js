@@ -185,6 +185,7 @@ function makeState(overrides = {}) {
     monthFilter: 'all',
     selectedDays: [],
     searchQuery: '',
+    searchHasMore: false,
     sumFilter: null,
     sumHasMore: false,
     matchingIds: [],
@@ -492,6 +493,36 @@ describe('Results screen SQLite integration', () => {
 
     expect(mockState.showMoreLocal).toHaveBeenCalledTimes(1);
     expect(mockState.loadOlder).not.toHaveBeenCalled();
+  });
+
+  it('automatically pages search results from SQLite, even with month filters', () => {
+    mockState = makeState({
+      searchQuery: '123', searchHasMore: true, matchingIds: ['2pm-2'],
+      monthFilter: ['2026-11', '2026-10'],
+    });
+    const root = renderScreen();
+    act(() => root.root.findByType(FlatList).props.onEndReached());
+    expect(mockState.showMoreLocal).toHaveBeenCalledTimes(1);
+    expect(mockState.loadOlder).not.toHaveBeenCalled();
+  });
+
+  it('offers retry for a failed search page without automatically retrying', () => {
+    mockState = makeState({
+      searchQuery: '123', searchHasMore: true, matchingIds: ['2pm-2'],
+      olderError: 'Could not load more saved results.',
+    });
+    const root = renderScreen();
+    act(() => root.root.findByType(FlatList).props.onEndReached());
+    expect(mockState.showMoreLocal).not.toHaveBeenCalled();
+    act(() => findPressableByLabel(root, 'Retry').props.onPress());
+    expect(mockState.showMoreLocal).toHaveBeenCalledTimes(1);
+  });
+
+  it('continues past search pages with no displayable matching rows', () => {
+    mockState = makeState({ searchQuery: '123', searchHasMore: true, matchingIds: [] });
+    const root = renderScreen();
+    expect(mockState.showMoreLocal).toHaveBeenCalledTimes(1);
+    expect(textContent(root)).toContain('Loading results');
   });
 
   it('offers a footer action to reveal cached rows after network history is exhausted', () => {

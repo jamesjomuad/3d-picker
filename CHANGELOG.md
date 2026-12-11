@@ -11,6 +11,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 ### Improved
 - Results keeps search visible and groups date and sum filters in a reusable top sheet.
 - Results can filter by multiple months and page through matching saved history.
+- Results search loads matching date groups in batches instead of one database query per date.
+- Results search automatically loads matching saved dates as you scroll.
 
 ### Fixed
 - Collection plotting adds saved combinations to Picker search, matching Results.
