@@ -674,6 +674,26 @@ describe('Results screen SQLite integration', () => {
     expect(mockState.applyFilters).toHaveBeenCalledWith(expect.objectContaining({ selectedDays: [15, 30] }));
   });
 
+  it('shows each selected filter value as a chip and removes it when cleared', () => {
+    mockState = makeState({ monthFilter: '2026-11', selectedDays: [1, 2, 3] });
+    const root = renderScreen();
+    act(() => findPressableByLabel(root, 'Open filters').props.onPress());
+    expect(root.root.findAllByProps({ accessibilityLabel: 'Selected month November 2026' }).length).toBeGreaterThan(0);
+    for (const day of [1, 2, 3]) {
+      expect(root.root.findAllByProps({ accessibilityLabel: `Selected day ${day}` }).length).toBeGreaterThan(0);
+    }
+    act(() => findPressableByLabel(root, 'Day 2').props.onPress());
+    expect(root.root.findAllByProps({ accessibilityLabel: 'Selected day 2' })).toHaveLength(0);
+    act(() => root.root.findByProps({ accessibilityLabel: 'Sum filter values' }).props.onChangeText('6,12,15'));
+    for (const sum of [6, 12, 15]) {
+      expect(root.root.findAllByProps({ accessibilityLabel: `Selected sum ${sum}` }).length).toBeGreaterThan(0);
+    }
+    act(() => findPressableByLabel(root, 'Clear all').props.onPress());
+    expect(root.root.findAllByProps({ accessibilityLabel: 'Selected month November 2026' })).toHaveLength(0);
+    expect(root.root.findAllByProps({ accessibilityLabel: 'Selected day 1' })).toHaveLength(0);
+    expect(root.root.findAllByProps({ accessibilityLabel: 'Selected sum 6' })).toHaveLength(0);
+  });
+
   it('clears only days through All days', () => {
     mockState = makeState({
       selectedDays: [15, 30],
@@ -844,7 +864,7 @@ describe('Results screen SQLite integration', () => {
     expect(mockState.loadOlder).not.toHaveBeenCalled();
   });
 
-  it('clears sheet filters and closes without touching search', () => {
+  it('clears sheet filters without closing or touching search', () => {
     mockState = makeState({
       searchQuery: '007', monthFilter: '2026-11', selectedDays: [15],
       sumFilter: { target: 'draw', values: [7], label: '7' },
@@ -856,7 +876,8 @@ describe('Results screen SQLite integration', () => {
       monthFilter: 'all', selectedDays: [], dateFilter: 'all', sumFilter: null,
     });
     expect(mockState.setSearchQuery).not.toHaveBeenCalled();
-    expect(findPressableByLabel(root, 'Dismiss Filters')).toBeUndefined();
+    expect(findPressableByLabel(root, 'Dismiss Filters')).toBeDefined();
+    expect(findPressableByLabel(root, 'All days').props.accessibilityState.selected).toBe(true);
     expect(root.root.findByProps({ accessibilityLabel: 'Search results' }).props.value).toBe('007');
   });
 
