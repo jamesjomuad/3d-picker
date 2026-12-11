@@ -760,10 +760,18 @@ function buildResultFilters({
     conditions.push('draw_date = ?');
     params.push(date);
   } else {
-    const bounds = getMonthBounds(month);
-    if (bounds) {
-      conditions.push('draw_date >= ? AND draw_date < ?');
-      params.push(bounds.start, bounds.end);
+    const months = Array.isArray(month) ? [...new Set(month)] : month ? [month] : [];
+    const ranges = months.map(getMonthBounds);
+    if (Array.isArray(month) && ranges.some((bounds) => !bounds)) {
+      throw new RangeError('Invalid month in Results filter.');
+    }
+    const validRanges = ranges.filter(Boolean);
+    if (validRanges.length) {
+      const expressions = validRanges.map(({ start, end }) => {
+        params.push(start, end);
+        return '(draw_date >= ? AND draw_date < ?)';
+      });
+      conditions.push(expressions.length === 1 ? expressions[0] : `(${expressions.join(' OR ')})`);
     }
   }
 

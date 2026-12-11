@@ -852,17 +852,54 @@ describe('useResultsStore month and search filters', () => {
     expect(syncLoadOlder).not.toHaveBeenCalled();
   });
 
-  it('blocks local reveal while a month or search filter is active', async () => {
+  it('pages selected months from SQLite without changing API state or saved display limit', async () => {
     useResultsStore.setState({
       isLoaded: true,
-      hasMore: false,
+      hasMore: true,
       totalCount: 600,
-      monthFilter: '2026-11',
+      monthFilter: ['2026-11', '2025-02'],
+      selectedDays: [9],
+      searchQuery: '037',
+      records: Array.from({ length: 200 }, (_, index) => record(String(index), '2026-11-09')),
     });
-    await expect(useResultsStore.getState().showMoreLocal())
-      .resolves.toEqual({ success: false });
+    getResultsSnapshot.mockResolvedValueOnce({
+      ...snapshot,
+      records: Array.from({ length: 400 }, (_, index) => record(String(index), '2026-11-09')),
+      totalCount: 600,
+      displayLimit: 200,
+    });
+    await expect(useResultsStore.getState().showMoreLocal()).resolves.toEqual({ success: true });
+    expect(getResultsSnapshot).toHaveBeenCalledWith(expect.objectContaining({
+      month: ['2026-11', '2025-02'], days: [9], searchQuery: '037', limit: 400,
+    }));
     expect(setDisplayLimit).not.toHaveBeenCalled();
+    expect(syncLoadOlder).not.toHaveBeenCalled();
+    expect(useResultsStore.getState().records).toHaveLength(400);
+    await expect(useResultsStore.getState().showMoreLocal()).resolves.toEqual({ success: true });
+    expect(getResultsSnapshot).toHaveBeenLastCalledWith(expect.objectContaining({ limit: 600 }));
+  });
 
+  it('discards a month page when the active filters change', async () => {
+    let resolveOld;
+    useResultsStore.setState({
+      isLoaded: true, totalCount: 400, monthFilter: ['2026-11', '2025-02'],
+      records: [record('old', '2026-11-09')],
+    });
+    getResultsSnapshot.mockImplementationOnce(() => new Promise((resolve) => {
+      resolveOld = resolve;
+    }));
+    const pending = useResultsStore.getState().showMoreLocal();
+    await useResultsStore.getState().applyFilters({
+      dateFilter: 'all', monthFilter: 'all', selectedDays: [], sumFilter: null,
+    });
+    resolveOld({ ...snapshot, records: [record('stale', '2025-02-09')] });
+    await expect(pending).resolves.toEqual({ success: false });
+    expect(useResultsStore.getState().records).toEqual(snapshot.records);
+    expect(useResultsStore.getState().isLoadingMore).toBe(false);
+  });
+
+  it('blocks local reveal while only a search or day filter is active', async () => {
+    useResultsStore.setState({ isLoaded: true, hasMore: false, totalCount: 600 });
     useResultsStore.setState({ monthFilter: 'all', searchQuery: '037' });
     await expect(useResultsStore.getState().showMoreLocal())
       .resolves.toEqual({ success: false });

@@ -308,7 +308,7 @@ describe('Results screen SQLite integration', () => {
     const props = {
       visible: false, onClose: jest.fn(), onApply,
       monthFilter: 'all', selectedDays: [], dateFilter: 'all', sumFilter: null,
-      months: [], dates: [],
+      months: ['2026-11', '2025-02'], dates: [],
     };
     let root;
     act(() => {
@@ -319,9 +319,12 @@ describe('Results screen SQLite integration', () => {
       ...props, visible: true, selectedDays: [15],
     })));
     expect(findPressableByLabel(root, 'Day 15').props.accessibilityState.selected).toBe(true);
+    act(() => findPressableByLabel(root, 'November 2026').props.onPress());
+    act(() => findPressableByLabel(root, 'February 2025').props.onPress());
     act(() => root.root.findByProps({ accessibilityLabel: 'Sum filter values' }).props.onChangeText('15'));
     act(() => findPressableByLabel(root, 'Apply filters').props.onPress());
     expect(onApply).toHaveBeenCalledWith(expect.objectContaining({
+      monthFilter: ['2026-11', '2025-02'],
       selectedDays: [15], sumFilter: { target: 'draw', values: [15], label: '15' },
     }));
   });
@@ -694,6 +697,43 @@ describe('Results screen SQLite integration', () => {
     expect(root.root.findAllByProps({ accessibilityLabel: 'Selected sum 6' })).toHaveLength(0);
   });
 
+  it('toggles multiple months independently and clears them with All months', () => {
+    mockState = makeState({ drawMonths: ['2026-11', '2025-02'] });
+    const root = renderScreen();
+    act(() => findPressableByLabel(root, 'Open filters').props.onPress());
+    act(() => findPressableByLabel(root, 'November 2026').props.onPress());
+    act(() => findPressableByLabel(root, 'February 2025').props.onPress());
+    expect(root.root.findAllByProps({ accessibilityLabel: 'Selected month November 2026' })).not.toHaveLength(0);
+    expect(root.root.findAllByProps({ accessibilityLabel: 'Selected month February 2025' })).not.toHaveLength(0);
+    act(() => findPressableByLabel(root, 'November 2026').props.onPress());
+    expect(root.root.findAllByProps({ accessibilityLabel: 'Selected month November 2026' })).toHaveLength(0);
+    act(() => findPressableByLabel(root, 'All months').props.onPress());
+    expect(root.root.findAllByProps({ accessibilityLabel: 'Selected month February 2025' })).toHaveLength(0);
+    expect(findPressableByLabel(root, 'All months').props.accessibilityState.selected).toBe(true);
+    act(() => findPressableByLabel(root, 'November 2026').props.onPress());
+    act(() => findPressableByLabel(root, 'November 2026').props.onPress());
+    expect(findPressableByLabel(root, 'All months').props.accessibilityState.selected).toBe(true);
+    act(() => findPressableByLabel(root, 'November 2026').props.onPress());
+    act(() => findPressableByLabel(root, 'February 2025').props.onPress());
+    act(() => findPressableByLabel(root, 'Clear all').props.onPress());
+    expect(root.root.findAllByProps({ accessibilityLabel: 'Selected month November 2026' })).toHaveLength(0);
+    expect(findPressableByLabel(root, 'Dismiss Filters')).toBeDefined();
+    act(() => findPressableByLabel(root, 'November 2026').props.onPress());
+    act(() => findPressableByLabel(root, 'February 2025').props.onPress());
+    act(() => findPressableByLabel(root, 'Apply filters').props.onPress());
+    expect(mockState.applyFilters).toHaveBeenLastCalledWith(expect.objectContaining({
+      monthFilter: ['2026-11', '2025-02'],
+    }));
+  });
+
+  it('pages filtered months locally even when API history is available', () => {
+    mockState = makeState({ monthFilter: ['2026-11', '2025-02'], totalCount: 400 });
+    const root = renderScreen();
+    act(() => root.root.findByType(FlatList).props.onEndReached());
+    expect(mockState.showMoreLocal).toHaveBeenCalledTimes(1);
+    expect(mockState.loadOlder).not.toHaveBeenCalled();
+  });
+
   it('clears only days through All days', () => {
     mockState = makeState({
       selectedDays: [15, 30],
@@ -854,7 +894,7 @@ describe('Results screen SQLite integration', () => {
     expect(root.root.findByProps({ accessibilityLabel: 'Sum filter values' }).props.value).toBe('44-46');
     act(() => findPressableByLabel(root, 'Apply filters').props.onPress());
     expect(mockState.applyFilters).toHaveBeenCalledWith({
-      monthFilter: '2026-11', selectedDays: [15], dateFilter: 'all',
+      monthFilter: ['2026-11'], selectedDays: [15], dateFilter: 'all',
       sumFilter: { target: 'daily', values: [44, 45, 46], label: '44–46' },
     });
     expect(mockState.setSearchQuery).not.toHaveBeenCalled();

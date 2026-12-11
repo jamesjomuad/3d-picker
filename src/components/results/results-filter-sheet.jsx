@@ -89,18 +89,26 @@ export function ResultsFilterSheet({ visible, onClose, onApply, monthFilter, sel
     onApply({ monthFilter: 'all', selectedDays: [], dateFilter: 'all', sumFilter: null });
   };
   const parsed = parseSumFilter(draft.sum, draft.target);
+  const selectedMonths = draft.monthFilter === 'all'
+    ? []
+    : Array.isArray(draft.monthFilter) ? draft.monthFilter : [draft.monthFilter];
 
   return (
     <TopSheet visible={visible} title="Filters" onClose={onClose}>
           <View style={[styles.section, { borderColor: theme.border }]}>
             <Text style={[styles.heading, { color: theme.text }]}>Month</Text>
-            {draft.monthFilter === 'all'
+            {selectedMonths.length === 0
               ? <Text style={{ color: theme.textSecondary }}>All months</Text>
-              : <SelectedChips label="month" values={[formatMonthLabel(draft.monthFilter)]} />}
+              : <SelectedChips label="month" values={selectedMonths.map(formatMonthLabel)} />}
             <ScrollView horizontal showsHorizontalScrollIndicator={false} keyboardShouldPersistTaps="handled">
               <View style={styles.choices}>
-                <Choice label="All months" selected={draft.monthFilter === 'all'} onPress={() => update({ monthFilter: 'all', dateFilter: 'all' })} />
-                {months.map((month) => <Choice key={month} label={formatMonthLabel(month)} selected={draft.monthFilter === month} onPress={() => update({ monthFilter: month, dateFilter: 'all' })} />)}
+                <Choice label="All months" selected={selectedMonths.length === 0} onPress={() => update({ monthFilter: 'all', dateFilter: 'all' })} />
+                {months.map((month) => <Choice key={month} label={formatMonthLabel(month)} selected={selectedMonths.includes(month)} onPress={() => {
+                  const nextMonths = selectedMonths.includes(month)
+                    ? selectedMonths.filter((value) => value !== month)
+                    : [...selectedMonths, month].sort().reverse();
+                  update({ monthFilter: nextMonths.length ? nextMonths : 'all', dateFilter: 'all' });
+                }} />)}
               </View>
             </ScrollView>
           </View>

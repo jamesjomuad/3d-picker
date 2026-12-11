@@ -58,7 +58,8 @@ function resultFilters(state, overrides = {}) {
 
 function nextFilterGeneration() {
   filterGeneration += 1;
-  if (useResultsStore.getState().sumFilter && useResultsStore.getState().isLoadingMore) {
+  const state = useResultsStore.getState();
+  if ((state.sumFilter || state.monthFilter !== FILTER_ALL) && state.isLoadingMore) {
     useResultsStore.setState({ isLoadingMore: false });
   }
   return filterGeneration;
@@ -144,7 +145,7 @@ export const useResultsStore = create((set, get) => ({
   /** @type {string} Active date filter or 'all' */
   dateFilter: FILTER_ALL,
 
-  /** @type {string} Active month filter or 'all' */
+  /** @type {string|string[]} Active months or 'all' */
   monthFilter: FILTER_ALL,
 
   /** @type {number[]} Selected calendar days, from 1 to 31 */
@@ -312,13 +313,18 @@ export const useResultsStore = create((set, get) => ({
 
   /**
    * Switches the month filter and reloads that month's cached dates.
-   * @param {string} nextFilter
+   * @param {string|string[]} nextFilter
    * @returns {Promise<void>}
    */
   setMonthFilter: async (nextFilter) => {
-    const candidate = typeof nextFilter === 'string' ? nextFilter : FILTER_ALL;
-    const isValidMonth = candidate === FILTER_ALL || Boolean(getMonthBounds(candidate));
-    const monthFilter = isValidMonth ? candidate : FILTER_ALL;
+    const candidate = Array.isArray(nextFilter)
+      ? [...new Set(nextFilter)].sort().reverse()
+      : typeof nextFilter === 'string' ? nextFilter : FILTER_ALL;
+    const isValidMonth = Array.isArray(candidate)
+      ? candidate.every((month) => Boolean(getMonthBounds(month)))
+      : candidate === FILTER_ALL || Boolean(getMonthBounds(candidate));
+    const monthFilter = isValidMonth && (!Array.isArray(candidate) || candidate.length)
+      ? candidate : FILTER_ALL;
     const generation = nextFilterGeneration();
     const isCurrent = () => generation === filterGeneration;
     set({
@@ -800,7 +806,7 @@ export const useResultsStore = create((set, get) => ({
   },
 
   /**
-   * Reveals the next 200 already-cached rows after API cursors run out.
+   * Reveals more cached rows without requesting additional API history.
    * Only the bounded SQLite snapshot is reloaded.
    * @returns {Promise<{ success: boolean }>}
    */
@@ -829,6 +835,28 @@ export const useResultsStore = create((set, get) => ({
       } catch (error) {
         if (generation === filterGeneration) {
           console.warn('Failed to load more filtered results:', error);
+          set({ isLoadingMore: false, olderError: 'Could not load more saved results.' });
+        }
+        return { success: false };
+      }
+    }
+    if (monthFilter !== FILTER_ALL) {
+      if (!isLoaded || isLoadingMore || isRefreshing || records.length >= totalCount) {
+        return { success: false };
+      }
+      const generation = filterGeneration;
+      set({ isLoadingMore: true, olderError: null, emptyOlderPage: false });
+      try {
+        const snapshot = await getResultsSnapshot({
+          ...resultFilters(get()),
+          limit: Math.max(displayLimit, records.length) + RESULTS_DISPLAY_LIMIT_STEP,
+        });
+        if (generation !== filterGeneration) return { success: false };
+        set({ ...snapshot, isLoadingMore: false });
+        return { success: true };
+      } catch (error) {
+        if (generation === filterGeneration) {
+          console.warn('Failed to reveal more filtered draw results:', error);
           set({ isLoadingMore: false, olderError: 'Could not load more saved results.' });
         }
         return { success: false };

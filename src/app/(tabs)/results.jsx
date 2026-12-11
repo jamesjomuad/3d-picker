@@ -188,6 +188,10 @@ export default function ResultsScreen() {
       if (sumHasMore) showMoreLocal();
       return;
     }
+    if (monthFilter !== FILTER_ALL) {
+      if (hasLocalMore) showMoreLocal();
+      return;
+    }
     if (!isUnfilteredHistory) return;
     if (hasMore) {
       loadOlder();
@@ -201,6 +205,7 @@ export default function ResultsScreen() {
     isRefreshing,
     isUnfilteredHistory,
     loadOlder,
+    monthFilter,
     showMoreLocal,
     sumFilter,
     sumHasMore,
@@ -220,7 +225,7 @@ export default function ResultsScreen() {
 
   const handleApplyFilters = useCallback((filters) => {
     const unchanged = filters.dateFilter === dateFilter
-      && filters.monthFilter === monthFilter
+      && JSON.stringify(filters.monthFilter) === JSON.stringify(monthFilter)
       && JSON.stringify(filters.selectedDays) === JSON.stringify(selectedDays)
       && JSON.stringify(filters.sumFilter) === JSON.stringify(sumFilter);
     if (unchanged) return;
@@ -387,7 +392,7 @@ export default function ResultsScreen() {
       {isLoadingMore && <ActivityIndicator color={theme.primary} />}
 
       {!isLoadingMore && olderError && (hasMore || hasLocalMore)
-        && (isUnfilteredHistory || sumFilter) && (
+        && (isUnfilteredHistory || sumFilter || monthFilter !== FILTER_ALL) && (
         <>
           <Text style={[styles.endText, { color: theme.textSecondary }]}>{olderError}</Text>
           <Button
@@ -418,6 +423,11 @@ export default function ResultsScreen() {
         </Button>
       )}
       {!isLoadingMore && !olderError && sumFilter && sumHasMore && (
+        <Button variant="outline" size="sm" onPress={handleLoadOlderPress}>
+          Show more saved
+        </Button>
+      )}
+      {!isLoadingMore && !olderError && !sumFilter && monthFilter !== FILTER_ALL && hasLocalMore && (
         <Button variant="outline" size="sm" onPress={handleLoadOlderPress}>
           Show more saved
         </Button>

@@ -1,5 +1,5 @@
 import { getResultsDatabase } from '../results-database';
-import { getSumFilteredPage } from '../results-repository';
+import { getDrawDates, getResultsPage, getSumFilteredPage } from '../results-repository';
 import { parseSumFilter, SUM_TARGETS } from '@/utils/results-sum-filter';
 
 jest.mock('../results-database', () => ({ getResultsDatabase: jest.fn() }));
@@ -104,6 +104,46 @@ describeSqlite('sum-filtered SQLite pages', () => {
     expect(page.dates).toEqual(['2026-12-09']);
     expect(page.matchingIds).toEqual([]);
     expect(page.records).toHaveLength(3);
+  });
+
+  it('combines multiple nonconsecutive months with day, search, sum and date filters', async () => {
+    insert('older', '2025-02-09', '2pm', '456');
+    const months = ['2026-12', '2025-02', '2026-12'];
+    const records = await getResultsPage({ month: months, days: [9], query: '456' });
+    expect(records.map((record) => record.id)).toEqual(['b', 'older']);
+    expect(await getDrawDates({ month: months, days: [9] }))
+      .toEqual(['2026-12-09', '2025-02-09']);
+    const first = await getSumFilteredPage({
+      month: months, days: [9], searchQuery: '456',
+      sumFilter: filter(SUM_TARGETS.DRAW, '15'), limit: 1,
+    });
+    const second = await getSumFilteredPage({
+      month: months, days: [9], searchQuery: '456',
+      sumFilter: filter(SUM_TARGETS.DRAW, '15'), limit: 1, before: first.cursor,
+    });
+    expect(first.dates).toEqual(['2026-12-09']);
+    expect(second.dates).toEqual(['2025-02-09']);
+    expect(first.matchingIds).toEqual(['b']);
+    expect(second.matchingIds).toEqual(['older']);
+    expect(await getDrawDates({ date: '2026-11-09', month: months }))
+      .toEqual(['2026-11-09']);
+    await expect(getResultsPage({ month: ['2026-12', 'invalid'] }))
+      .rejects.toThrow('Invalid month in Results filter.');
+  });
+
+  it('reveals all selected-month rows across saved-history pages', async () => {
+    for (let index = 0; index < 260; index += 1) {
+      const month = index < 130 ? '2026-12' : '2025-02';
+      const day = String((index % 27) + 1).padStart(2, '0');
+      insert(`page-${index}`, `${month}-${day}`, '2pm', '123');
+    }
+    const month = ['2026-12', '2025-02'];
+    const first = await getResultsPage({ month, limit: 200 });
+    const expanded = await getResultsPage({ month, limit: 400 });
+    expect(first).toHaveLength(200);
+    expect(expanded).toHaveLength(266);
+    expect(new Set(expanded.map((record) => record.id)).size).toBe(266);
+    expect(expanded.some((record) => record.drawDate.startsWith('2026-11'))).toBe(false);
   });
 
   it('returns bounded, complete pages across a large database', async () => {

@@ -150,12 +150,16 @@ function rowMatchesFilters(row, sql, params = []) {
     index += 1;
   }
 
-  if (/draw_date >= \? AND draw_date < \?/i.test(sql)) {
-    const start = params[index];
-    const end = params[index + 1];
-    index += 2;
+  const monthRanges = [...sql.matchAll(/draw_date >= \? AND draw_date < \?/gi)];
+  if (monthRanges.length) {
     if (typeof row.draw_date !== 'string') return false;
-    if (row.draw_date < start || row.draw_date >= end) return false;
+    const matches = monthRanges.some((_, rangeIndex) => {
+      const start = params[index + rangeIndex * 2];
+      const end = params[index + rangeIndex * 2 + 1];
+      return row.draw_date >= start && row.draw_date < end;
+    });
+    index += monthRanges.length * 2;
+    if (!matches) return false;
   }
 
   const dayMatch = rowMatchesDayFilter(row, sql, params, index);
