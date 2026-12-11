@@ -14,6 +14,7 @@ import { ThemedText } from '@/components/themed-text';
 import { BorderRadius, Spacing, TouchTarget, Typography } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 import { formatAddedAt } from '@/utils/basket-format';
+import { getPathReference } from '@/utils/cell-reference';
 import { HEADER_WIDTH, calculateCellSize, getBoardSize } from '@/utils/board-layout';
 import { MAX_RESULTS } from '@/utils/combination-search';
 import { AppIcon } from '@/components/ui/app-icon';
@@ -75,6 +76,7 @@ export function BasketEntrySheet({
 
   const addedAt = formatAddedAt(entry.addedAt);
   const deletedAt = trashed ? formatAddedAt(entry.deletedAt) : '';
+  const coordinates = getPathReference(entry.path ?? []).split(' → ').join(' · ');
   const matchCount = preview?.matchCount ?? 0;
   const matchLabel = matchCount >= MAX_RESULTS ? `${MAX_RESULTS}+` : String(matchCount);
   const availableBoardWidth = width - Spacing.two * 2;
@@ -115,6 +117,11 @@ export function BasketEntrySheet({
                   </ThemedText>
                 ) : null}
               </View>
+              {coordinates ? (
+                <ThemedText themeColor="textSecondary" style={styles.coordinates}>
+                  {coordinates}
+                </ThemedText>
+              ) : null}
               {entry.match?.drawDate ? (
                 <ThemedText themeColor="textSecondary" style={styles.matchedText}>
                   {`Matched ${entry.match.drawDate}${
@@ -326,6 +333,12 @@ const styles = StyleSheet.create({
     marginTop: Spacing.half,
     fontSize: Typography.size.caption,
     lineHeight: Typography.lineHeight.caption,
+  },
+  coordinates: {
+    marginTop: Spacing.half,
+    fontSize: Typography.size.caption,
+    lineHeight: Typography.lineHeight.caption,
+    fontVariant: ['tabular-nums'],
   },
   previewHint: {
     paddingHorizontal: Spacing.three,

@@ -37,7 +37,7 @@ const FAVORITE_HIT_SLOP = Math.max(0, (TouchTarget - FAVORITE_ICON_SIZE) / 2);
 /**
  * One saved pick inside a date group card.
  *
- * Digits lead, original cell coordinates sit directly below them, and the
+ * Digits lead with the digit sum beside them, and the
  * local time plus a quiet chevron sit on the right. The row has no card
  * surface of its own: the group card owns the surface, and only thin dividers
  * separate rows. Press and selected states change opacity/background without
@@ -289,11 +289,6 @@ export const CollectionRow = memo(function CollectionRow({
             </View>
           ) : null}
         </View>
-        <ThemedText
-          numberOfLines={1}
-          style={[styles.coordinates, { color: theme.textSecondary }]}>
-          {coordinates}
-        </ThemedText>
         {trashed ? (
           <ThemedText
             numberOfLines={1}
