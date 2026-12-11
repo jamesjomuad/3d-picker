@@ -1,6 +1,7 @@
 import { act } from 'react';
 import TestRenderer from 'react-test-renderer';
 import { Alert, FlatList } from 'react-native';
+import { router } from 'expo-router';
 
 import CollectionScreen from '@/app/(tabs)/collection';
 import { BasketEntrySheet } from '@/components/basket/basket-entry-sheet';
@@ -13,8 +14,10 @@ import { useTagStore } from '@/features/tags/store/tagStore';
 import { useBasketStore } from '@/store/basketStore';
 import { useCollectionSelectionStore } from '@/store/collectionSelectionStore';
 import { useContextualSheetStore } from '@/store/contextualSheetStore';
+import { usePendingSearchStore } from '@/store/pendingSearchStore';
 
 const mockWithAnyTags = jest.fn(async () => []);
+let mockBoard = null;
 jest.mock('@/features/tags', () => ({
   Tag: { getWithUsageCounts: jest.fn(async () => []) },
   Taggable: {
@@ -24,7 +27,7 @@ jest.mock('@/features/tags', () => ({
   },
   deleteTaggableAssignmentsForEntity: jest.fn(),
 }));
-jest.mock('expo-router', () => ({ router: { navigate: jest.fn() } }));
+jest.mock('expo-router', () => ({ router: { push: jest.fn() } }));
 jest.mock('@/components/basket/basket-entry-sheet', () => ({ BasketEntrySheet: () => null }));
 jest.mock('@/components/basket/collection-empty-state', () => ({ CollectionEmptyState: () => null }));
 jest.mock('@/components/basket/collection-group-card', () => ({ CollectionGroupCard: () => null }));
@@ -46,7 +49,11 @@ jest.mock('@/hooks/use-screen-insets', () => ({
   useScreenInsets: () => ({ contentPadding: {}, contentWidth: 320 }),
 }));
 jest.mock('@/store/libraryStore', () => ({
-  useLibraryStore: (selector) => selector({ boards: [], activeBoardId: null, loadLibrary: () => {} }),
+  useLibraryStore: (selector) => selector({
+    boards: mockBoard ? [mockBoard] : [],
+    activeBoardId: mockBoard?.id ?? null,
+    loadLibrary: () => {},
+  }),
 }));
 
 global.IS_REACT_ACT_ENVIRONMENT = true;
@@ -93,6 +100,9 @@ function mockAnimationFrames() {
 }
 
 beforeEach(async () => {
+  mockBoard = null;
+  router.push.mockClear();
+  usePendingSearchStore.setState({ pendingSearches: [] });
   useTagStore.getState().reset();
   mockWithAnyTags.mockReset();
   mockWithAnyTags.mockResolvedValue([]);
@@ -305,4 +315,35 @@ it('confirms a preview move by stable ID, allows cancellation, and closes after 
   expect(move).toHaveBeenCalledWith(['one']);
   expect(preview().props.visible).toBe(false);
   expect(tree.root.findByType(Toast).props.message).toBe('Moved 1 pick to Today');
+});
+
+it('queues saved digits for Picker search even without saved cells or a loaded board', () => {
+  act(() => {
+    useCollectionSelectionStore.getState().cancelSelection();
+    tree.root.findAllByType(CollectionGroupCard)[0].props.onSelect('one');
+  });
+  const sheet = () => tree.root.findByType(BasketEntrySheet);
+  expect(sheet().props.preview).toBeNull();
+  act(() => sheet().props.onPlot());
+  expect(usePendingSearchStore.getState().pendingSearches).toEqual(['007']);
+  expect(router.push).toHaveBeenCalledWith('/');
+  expect(sheet().props.visible).toBe(false);
+
+  act(() => tree.root.findAllByType(CollectionGroupCard)[0].props.onSelect('one'));
+  act(() => sheet().props.onPlot());
+  expect(usePendingSearchStore.getState().pendingSearches).toEqual(['007', '007']);
+});
+
+it('previews matching paths without relying on saved coordinates', () => {
+  mockBoard = { id: 'board', grid: [[0, 0, 7]] };
+  act(() => {
+    useCollectionSelectionStore.getState().cancelSelection();
+    tree.root.findAllByType(CollectionGroupCard)[0].props.onSelect('one');
+  });
+  const sheet = tree.root.findByType(BasketEntrySheet);
+  expect(sheet.props.preview.matchCount).toBe(1);
+  expect([...sheet.props.preview.highlights.cells.keys()]).toEqual(['0,0', '0,1', '0,2']);
+  expect(sheet.props.preview.cells).toBeUndefined();
+  act(() => sheet.props.onPlot());
+  expect(usePendingSearchStore.getState().pendingSearches).toEqual(['007']);
 });

@@ -85,7 +85,6 @@ describe('BasketEntrySheet edit action', () => {
           visible
           entry={entry}
           preview={null}
-          plotError={null}
           onClose={onClose}
           onPlot={onPlot}
           onEdit={onEdit}
@@ -134,6 +133,27 @@ describe('BasketEntrySheet edit action', () => {
 
     expect(onEdit).toHaveBeenCalledWith('entry-1');
 
+    act(() => tree.unmount());
+  });
+
+  it('plots through both the action and the board preview', () => {
+    const onPlot = jest.fn();
+    let tree;
+    act(() => {
+      tree = create(
+        <BasketEntrySheet
+          visible
+          entry={{ id: 'entry-1', digits: '007', path: [] }}
+          preview={{ grid: [[0, 0, 7]], highlights: null, matchCount: 0 }}
+          onClose={jest.fn()}
+          onPlot={onPlot}
+          onRemove={jest.fn()}
+        />
+      );
+    });
+    act(() => tree.root.findByProps({ accessibilityLabel: 'Plot on Active Board' }).props.onPress());
+    act(() => tree.root.findByProps({ accessibilityLabel: 'Plot 007 on active board' }).props.onPress());
+    expect(onPlot).toHaveBeenCalledTimes(2);
     act(() => tree.unmount());
   });
 

@@ -59,7 +59,7 @@ export default function PickerScreen() {
     return state.boards.find((b) => b.id === state.activeBoardId) || state.boards[0] || null;
   });
 
-  // A Plot request from Results; applied when this screen is focused.
+  // Plot requests from Results or Collection are applied when this screen is focused.
   const pendingSearches = usePendingSearchStore((state) => state.pendingSearches);
   const consumePendingSearches = usePendingSearchStore((state) => state.consumePendingSearches);
   const isFocused = useIsFocused();
@@ -126,7 +126,7 @@ export default function PickerScreen() {
     router.setParams({ [PLOT_PARAM]: '' });
   }, [board, clearSelection, isLoaded, rawPlot]);
 
-  // Apply queued Plot requests from Results: append each new combination to the
+  // Apply queued Plot requests: append each new combination to the
   // current search. Runs on mount and whenever the queue changes while focused.
   useEffect(() => {
     if (!isFocused || pendingSearches.length === 0) return;

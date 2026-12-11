@@ -29,16 +29,13 @@ import { useBasketStore } from '@/store/basketStore';
 import { useCollectionSelectionStore } from '@/store/collectionSelectionStore';
 import { useContextualSheetStore } from '@/store/contextualSheetStore';
 import { useLibraryStore } from '@/store/libraryStore';
+import { usePendingSearchStore } from '@/store/pendingSearchStore';
 import { buildBasketCopyText, buildBasketShareText, buildSelectedBasketShareText } from '@/utils/basket-format';
 import { groupBasketEntries, splitBasketSections } from '@/utils/basket-grouping';
 import { normalizeCollectionSearchQuery } from '@/utils/basket-search';
 import { areAllVisibleSelected } from '@/utils/basket-selection';
-import { buildPlotHighlights } from '@/utils/plot-highlights';
-import {
-  PLOT_PARAM,
-  serializePlotRequest,
-  validatePlotRequest,
-} from '@/utils/plot-combination';
+import { searchCombinations } from '@/utils/combination-search';
+import { assignResultColors, buildSearchHighlights } from '@/utils/search-highlight-utils';
 
 const COPY_FEEDBACK_MS = 1600;
 const groupingCache = new WeakMap();
@@ -76,12 +73,8 @@ function getCachedSections(entries, now) {
  * one header outside it; there is no collapse control.
  *
  * Tapping a row opens its detail sheet; the sheet's Plot action and embedded
- * board preview plot the pick. Plotting sends only the saved digits and
- * coordinates to the Picker, which validates them against whichever board is
- * active *then* — the Collection never switches boards or edits a grid.
- *
- * The preview uses the same search-style colour layer as the plotted board,
- * so every matching path is visible before the tap.
+ * board preview add the pick's digits to the Picker search, just like Results.
+ * The preview shows matching paths on the active board.
  *
  * Browse mode also offers a deliberate left swipe on a row to reveal Edit and
  * Remove, or Restore and Delete in Trash. Select mode replaces that gesture
@@ -241,17 +234,16 @@ export default function CollectionScreen() {
   );
   const isTrash = filter === 'trash';
   const activeGrid = activeBoard?.grid;
-  const plotPreview = useMemo(
-    () => (!isTrash && selectedEntry ? validatePlotRequest(selectedEntry, activeGrid) : null),
-    [isTrash, selectedEntry, activeGrid]
-  );
-  const plotHighlights = useMemo(
-    () =>
-      plotPreview?.valid
-        ? buildPlotHighlights(activeGrid, selectedEntry.digits, selectedEntry.path, mode)
-        : null,
-    [activeGrid, mode, plotPreview, selectedEntry]
-  );
+  const plotPreview = useMemo(() => {
+    if (isTrash || !selectedEntry || !activeGrid) return null;
+    const results = searchCombinations(activeGrid, selectedEntry.digits);
+    const [color] = assignResultColors(1, mode);
+    return {
+      grid: activeGrid,
+      highlights: buildSearchHighlights(results, 0, mode, results.map(() => color)),
+      matchCount: results.length,
+    };
+  }, [activeGrid, isTrash, mode, selectedEntry]);
 
   useEffect(() => {
     load();
@@ -1108,22 +1100,10 @@ export default function CollectionScreen() {
 
   const handlePlot = useCallback(() => {
     if (!selectedEntry) return;
-
-    // Validate before navigating: a saved pick may come from a differently
-    // sized board, and plotting must never land on the wrong cell or fall back
-    // to its source board.
-    const result = validatePlotRequest(selectedEntry, activeBoard?.grid);
-    if (!result.valid) {
-      Alert.alert('Cannot plot pick', result.error);
-      return;
-    }
-
+    usePendingSearchStore.getState().setPendingSearch(selectedEntry.digits);
+    router.push('/');
     setSelectedId(null);
-    router.navigate({
-      pathname: '/',
-      params: { [PLOT_PARAM]: serializePlotRequest(selectedEntry) },
-    });
-  }, [activeBoard, selectedEntry]);
+  }, [selectedEntry]);
 
   const renderItem = useCallback(
     ({ item }) => (
@@ -1263,17 +1243,7 @@ export default function CollectionScreen() {
         visible={selectedEntry !== null}
         entry={selectedEntry}
         trashed={isTrash}
-        preview={
-          !isTrash && plotPreview?.valid
-            ? {
-                grid: activeBoard.grid,
-                cells: plotPreview.cells,
-                highlights: plotHighlights?.highlights ?? null,
-                matchCount: plotHighlights?.results.length ?? 0,
-              }
-            : null
-        }
-        plotError={!isTrash && plotPreview && !plotPreview.valid ? plotPreview.error : null}
+        preview={plotPreview}
         onClose={() => setSelectedId(null)}
         onPlot={handlePlot}
         onEdit={handleRequestEdit}

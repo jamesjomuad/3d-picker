@@ -25,8 +25,7 @@ import { TagChip } from '@/features/tags/components/tag-chip';
  * Opens when a Collection row is tapped and carries the exact entry chosen by
  * the caller — the entry's stable ID keeps details and removal tied to the
  * chosen row even when the active filter changes. The active board is embedded
- * as a read-only preview with
- * the saved cells marked. Tapping that embedded board plots the pick, and the
+ * as a read-only preview of matching paths. Tapping that embedded board plots the pick, and the
  * explicit Plot action does the same. Edit and Remove are delegated upward so
  * the Collection screen owns the shared editor and its confirmation dialog.
  * It follows the existing Modal/backdrop pattern used by the board actions
@@ -36,10 +35,8 @@ import { TagChip } from '@/features/tags/components/tag-chip';
  * @param {Object} props
  * @param {boolean} props.visible
  * @param {{ id?: string, digits: string, path: Array, addedAt?: string }|null} props.entry
- * @param {{ grid: number[][], cells: Set<string>, highlights?: Object|null, matchCount?: number }|null} [props.preview] -
- *   active board grid, validated saved cells, and the search-style colour
- *   layer for every path matching the saved digits
- * @param {string|null} [props.plotError] - why this pick cannot be plotted
+ * @param {{ grid: number[][], highlights?: Object|null, matchCount?: number }|null} [props.preview] -
+ *   active board grid and the search-style colour layer for matching paths
  * @param {() => void} props.onClose
  * @param {() => void} props.onPlot - called by the embedded board and Plot action
  * @param {(id: string) => void} [props.onEdit] - asks the screen to edit this pick
@@ -57,7 +54,6 @@ export function BasketEntrySheet({
   visible,
   entry,
   preview,
-  plotError,
   onClose,
   onPlot,
   onEdit,
@@ -144,24 +140,18 @@ export function BasketEntrySheet({
                     <AngleBoard
                       grid={preview.grid}
                       highlights={preview.highlights ?? null}
-                      plotCells={preview.cells}
                       style={{ width: boardWidth }}
                     />
                   </View>
                 </Pressable>
                 <ThemedText themeColor="textSecondary" style={styles.previewHint}>
                   {matchCount === 0
-                    ? 'No matching paths on this board · Tap to plot saved cells'
+                    ? 'No matching paths on this board · Tap the board to plot'
                     : `${matchLabel} matching path${matchCount === 1 ? '' : 's'} · Tap the board to plot`}
                 </ThemedText>
               </>
             ) : null}
 
-            {plotError ? (
-              <ThemedText themeColor="destructive" style={styles.errorText}>
-                {plotError}
-              </ThemedText>
-            ) : null}
             {tags.length > 0 || !trashed ? (
               <View style={styles.tagsSection}>
                 <ThemedText style={styles.tagsTitle}>Tags</ThemedText>
@@ -344,11 +334,6 @@ const styles = StyleSheet.create({
   },
   boardFrame: {
     alignItems: 'center',
-  },
-  errorText: {
-    paddingHorizontal: Spacing.three,
-    fontSize: Typography.size.body,
-    lineHeight: Typography.lineHeight.body,
   },
   tagsSection: {
     gap: Spacing.one,

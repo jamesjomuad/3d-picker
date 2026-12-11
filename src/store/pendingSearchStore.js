@@ -1,9 +1,7 @@
 import { create } from 'zustand';
 
 /**
- * Temporary store for a pending search request from Results to Picker tab.
- * Since both tabs are mounted simultaneously, we can't rely on route params
- * alone. This store allows Results to request a search and Picker to consume it.
+ * Temporary queue for search requests from Results or Collection to Picker.
  */
 export const usePendingSearchStore = create((set, get) => ({
   // Queue, so several Plot taps before Picker handles them are all appended in order.
