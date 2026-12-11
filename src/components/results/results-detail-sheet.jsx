@@ -9,6 +9,13 @@ import {
 } from 'react-native';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { GestureDetector, usePanGesture } from 'react-native-gesture-handler';
+import Animated, {
+  runOnJS,
+  useAnimatedStyle,
+  useSharedValue,
+  withSpring,
+} from 'react-native-reanimated';
 import { router } from 'expo-router';
 import * as Clipboard from 'expo-clipboard';
 
@@ -35,6 +42,12 @@ import {
   DRAW_DISPLAY_STATES,
   getDrawDisplayState,
 } from '@/utils/results-history';
+
+const SHEET_SPRING = { damping: 24, stiffness: 240, mass: 0.9 };
+const DRAG_ACTIVATION = 10;
+const DRAG_SLOP = 16;
+const DRAG_DISMISS_THRESHOLD = 64;
+const DRAG_LIMIT = 128;
 
 function hasValue(value) {
   return value !== null && value !== undefined && value !== '';
@@ -143,6 +156,42 @@ export function ResultsDetailSheet({
     setSaveError(null);
   }, [visible, digits]);
 
+  // Handle-only drag: sheet follows the finger down, snaps back under the
+  // dismiss threshold, closes past it. Mirrors contextual-action-sheet.
+  const translateY = useSharedValue(0);
+  const dragStartY = useSharedValue(0);
+
+  useEffect(() => {
+    translateY.set(0);
+  }, [translateY, visible]);
+
+  const panGesture = usePanGesture({
+    activeOffsetY: [-DRAG_ACTIVATION, DRAG_ACTIVATION],
+    failOffsetX: [-DRAG_SLOP, DRAG_SLOP],
+    shouldCancelWhenOutside: false,
+    onActivate: () => {
+      'worklet';
+      dragStartY.set(translateY.get());
+    },
+    onUpdate: (event) => {
+      'worklet';
+      const nextY = dragStartY.get() + event.translationY;
+      translateY.set(Math.min(DRAG_LIMIT, Math.max(0, nextY)));
+    },
+    onDeactivate: (event) => {
+      'worklet';
+      if (event.canceled || event.translationY <= DRAG_DISMISS_THRESHOLD) {
+        translateY.set(withSpring(0, SHEET_SPRING));
+        return;
+      }
+      runOnJS(onClose)();
+    },
+  });
+
+  const sheetStyle = useAnimatedStyle(() => ({
+    transform: [{ translateY: translateY.get() }],
+  }));
+
   const handleCancelSelection = useCallback(() => {
     if (!savingRef.current) setSelecting(false);
   }, []);
@@ -220,16 +269,21 @@ export function ResultsDetailSheet({
         />
       ) : (
       <Pressable style={styles.backdrop} onPress={onClose} accessibilityLabel="Close details">
-        <View
+        <Animated.View
           style={[
             styles.sheet,
             {
               backgroundColor: theme.backgroundElement,
               paddingBottom: insets.bottom + Spacing.two,
             },
+            sheetStyle,
           ]}
           onStartShouldSetResponder={() => true}>
-          <View style={[styles.dragHandle, { backgroundColor: theme.border }]} />
+          <GestureDetector gesture={panGesture}>
+            <View style={styles.handleArea} importantForAccessibility="no">
+              <View style={[styles.dragHandle, { backgroundColor: theme.border }]} />
+            </View>
+          </GestureDetector>
           <ScrollView
             style={styles.detailsScroll}
             contentContainerStyle={styles.sheetContent}>
@@ -416,7 +470,7 @@ export function ResultsDetailSheet({
               <Text style={[styles.closeText, { color: theme.text }]}>Close</Text>
             </View>
           </Pressable>
-        </View>
+        </Animated.View>
       </Pressable>
       )}
     </Modal>
@@ -441,12 +495,17 @@ const styles = StyleSheet.create({
     flexShrink: 1,
     minHeight: 0,
   },
+  handleArea: {
+    alignItems: 'center',
+    minHeight: 32,
+    paddingTop: Spacing.half,
+    paddingBottom: Spacing.two,
+  },
   dragHandle: {
     alignSelf: 'center',
     width: 40,
     height: 4,
     borderRadius: BorderRadius.sm,
-    marginBottom: Spacing.two,
   },
   sheetContent: {
     gap: Spacing.two,

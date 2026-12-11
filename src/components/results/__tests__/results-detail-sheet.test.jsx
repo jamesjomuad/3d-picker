@@ -26,6 +26,17 @@ jest.mock('react-native-safe-area-context', () => ({
   useSafeAreaInsets: () => ({ top: 0, right: 0, bottom: 24, left: 0 }),
 }));
 
+jest.mock('react-native-gesture-handler', () => {
+  function MockGestureDetector({ children }) {
+    return children;
+  }
+
+  return {
+    GestureDetector: MockGestureDetector,
+    usePanGesture: jest.fn(() => ({})),
+  };
+});
+
 jest.mock('@/components/ui/app-icon', () => {
   const React = require('react');
   const { Text } = require('react-native');
