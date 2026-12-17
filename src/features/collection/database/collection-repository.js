@@ -21,8 +21,15 @@ import {
 } from './collection-schema';
 import { deleteTaggableAssignmentsForEntity } from '@/features/tags';
 
-const SELECT_COLUMNS =
-  'id, combination, coordinates, added_at, is_favorite, source_json, matched_result_id, matched_draw_date, matched_game_code, matched_at, deleted_at';
+const SELECT_COLUMNS = `id, combination, coordinates, added_at, is_favorite, source_json,
+  matched_result_id, matched_draw_date, matched_game_code, matched_at,
+  (SELECT COALESCE(matchedCorrection.correctedResult, matchedResult.result)
+     FROM results_v2 AS matchedResult
+     LEFT JOIN result_corrections AS matchedCorrection
+       ON matchedCorrection.drawId = matchedResult.id
+    WHERE matchedResult.id = ${COLLECTION_TABLE_NAME}.matched_result_id
+  ) AS matched_result_numbers,
+  deleted_at`;
 const SQLITE_BUSY_RETRY_DELAYS_MS = [100, 200, 400, 800, 1600];
 const SOURCE_KEYS = Object.freeze([
   'drawDate',
@@ -208,6 +215,9 @@ function rowToEntry(row) {
         drawDate: typeof row.matched_draw_date === 'string' ? row.matched_draw_date : '',
         gameCode: typeof row.matched_game_code === 'string' ? row.matched_game_code : null,
         at: typeof row.matched_at === 'string' ? row.matched_at : null,
+        ...(typeof row.matched_result_numbers === 'string'
+          ? { numbers: row.matched_result_numbers }
+          : {}),
       }
     : undefined;
 
@@ -515,8 +525,8 @@ export async function importCollectionCombinations(combinations, { source } = {}
 }
 
 /**
- * Edit one saved entry in place. Only editable columns change; identity,
- * timestamp, favorite state and Results metadata remain owned by the row.
+ * Edit one saved entry in place. A stored result match is cleared if the new
+ * digits no longer match that result.
  */
 export async function updateCollectionEntry(id, candidate) {
   if (typeof id !== 'string' || id.length === 0) return { status: 'invalid' };
@@ -531,9 +541,16 @@ export async function updateCollectionEntry(id, candidate) {
   if (!path) return { status: 'invalid' };
 
   const db = await readyDatabase();
+  const existingEntry = await getCollectionEntryById(db, id);
+  const clearMatch =
+    existingEntry?.match?.numbers &&
+    !combinationsMatch(candidate.digits, existingEntry.match.numbers);
+  const clearMatchColumns = clearMatch
+    ? ', matched_result_id = NULL, matched_draw_date = NULL, matched_game_code = NULL, matched_at = NULL'
+    : '';
   const result = await db.runAsync(
     `UPDATE ${COLLECTION_TABLE_NAME}
-       SET combination = ?, coordinates = ?, search_text = ?, updated_at = ?
+       SET combination = ?, coordinates = ?, search_text = ?, updated_at = ?${clearMatchColumns}
        WHERE id = ?
          AND deleted_at IS NULL
          AND NOT EXISTS (
@@ -895,6 +912,7 @@ export async function evaluateInsertedResults(insertedRecords) {
       drawDate: best.drawDate ?? '',
       gameCode: best.gameCode ?? null,
       at: new Date().toISOString(),
+      numbers: best.numbers,
     };
     await writeMatch(db, entry.id, match);
     updatedEntries.push({ ...entry, match });
@@ -914,7 +932,7 @@ export async function reconcileMatchesForUpdatedResults(updatedRecords) {
   if (records.length === 0) return { cleared: 0 };
 
   const db = await readyDatabase();
-  const entries = await queryEntries(db);
+  const entries = await queryEntries(db, { includeTrashed: true });
   const byId = new Map(records.map((record) => [record.id, record]));
 
   let cleared = 0;
@@ -930,16 +948,17 @@ export async function reconcileMatchesForUpdatedResults(updatedRecords) {
       const drifted =
         (entry.match.drawDate ?? '') !== drawDate ||
         (entry.match.gameCode ?? null) !== gameCode;
+      const match = {
+        resultId: entry.match.resultId,
+        drawDate,
+        gameCode,
+        at: entry.match.at ?? new Date().toISOString(),
+        numbers: record.numbers,
+      };
       if (drifted) {
-        const match = {
-          resultId: entry.match.resultId,
-          drawDate,
-          gameCode,
-          at: entry.match.at ?? new Date().toISOString(),
-        };
         await writeMatch(db, entry.id, match);
-        updatedEntries.push({ ...entry, match });
       }
+      updatedEntries.push({ ...entry, match });
       continue;
     }
 

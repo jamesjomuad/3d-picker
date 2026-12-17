@@ -1,7 +1,7 @@
 /**
  * Collection match highlight checks.
  *
- * A matched entry gains a text `MATCHED` badge (not color-only) and a
+ * A matched entry gains an Exact/Rambol text badge (not color-only) and a
  * screen-reader suffix; an unmatched entry must render exactly as before.
  */
 
@@ -38,6 +38,9 @@ jest.mock('@/hooks/use-theme', () => ({
     primaryText: '#ffffff',
     success: '#1E8E3E',
     successSurface: '#E8F5E9',
+    lotteryBallMuted: '#E6E7EA',
+    lotteryBallMutedBorder: '#A8ACB3',
+    lotteryBallMutedText: '#3F434A',
     text: '#000000',
     textSecondary: '#60646c',
   }),
@@ -63,6 +66,7 @@ const matchedEntry = {
     drawDate: '2026-11-27',
     gameCode: '3d_lotto_2pm',
     at: '2026-11-27T14:05:00.000Z',
+    numbers: '074',
   },
 };
 
@@ -86,11 +90,23 @@ beforeEach(() => {
 });
 
 describe('Collection match highlight', () => {
-  it('shows a MATCHED badge and announces the draw date', () => {
+  it('shows an Exact badge and announces the draw date', () => {
     const tree = renderRow(matchedEntry);
 
-    expect(renderedText(tree)).toContain('MATCHED');
-    expect(renderedText(tree)).toContain('matched 2026-11-27');
+    expect(renderedText(tree)).toContain('Exact');
+    expect(renderedText(tree)).toContain('exact match 2026-11-27');
+
+    act(() => tree.unmount());
+  });
+
+  it('shows Rambol when the winning digits are in a different order', () => {
+    const tree = renderRow({
+      ...matchedEntry,
+      match: { ...matchedEntry.match, numbers: '470' },
+    });
+
+    expect(renderedText(tree)).toContain('Rambol');
+    expect(renderedText(tree)).toContain('rambol match 2026-11-27');
 
     act(() => tree.unmount());
   });
@@ -98,7 +114,8 @@ describe('Collection match highlight', () => {
   it('renders no badge or match suffix without match data', () => {
     const tree = renderRow(baseEntry);
 
-    expect(renderedText(tree)).not.toContain('MATCHED');
+    expect(renderedText(tree)).not.toContain('Exact');
+    expect(renderedText(tree)).not.toContain('Rambol');
     expect(renderedText(tree)).not.toContain('matched ');
 
     act(() => tree.unmount());

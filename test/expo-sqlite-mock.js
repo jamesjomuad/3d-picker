@@ -87,6 +87,13 @@ const state = {
   activeTransactions: 0,
 };
 
+function getMatchedResultNumbers(row) {
+  const result = state.resultsV2.get(row.matched_result_id);
+  if (!result) return null;
+  const correction = state.corrections.get(row.matched_result_id);
+  return correction?.correctedResult ?? result.result ?? null;
+}
+
 function snapshotState() {
   return {
     rows: new Map([...state.rows].map(([key, value]) => [key, { ...value }])),
@@ -340,13 +347,17 @@ function applyImplementations() {
     }
     if (/FROM collection_items WHERE id = \?/i.test(sql)) {
       const row = state.collectionRows.get(params[0]);
-      return row ? { ...row } : null;
+      return row
+        ? { ...row, matched_result_numbers: getMatchedResultNumbers(row) }
+        : null;
     }
     if (/FROM collection_items WHERE combination = \?/i.test(sql)) {
       const row = [...state.collectionRows.values()].find(
         (item) => item.combination === params[0]
       );
-      return row ? { ...row } : null;
+      return row
+        ? { ...row, matched_result_numbers: getMatchedResultNumbers(row) }
+        : null;
     }
     if (/FROM tags WHERE id = \?/i.test(sql)) {
       const row = state.tags.get(params[0]);
@@ -704,6 +715,7 @@ function applyImplementations() {
         matched_draw_date: row.matched_draw_date ?? null,
         matched_game_code: row.matched_game_code ?? null,
         matched_at: row.matched_at ?? null,
+        matched_result_numbers: getMatchedResultNumbers(row),
         deleted_at: row.deleted_at ?? null,
       }));
     }
@@ -1011,16 +1023,28 @@ function applyImplementations() {
 
     if (/UPDATE collection_items/i.test(sql)) {
       const isDigitReplacement =
-        /SET combination = \?, search_text = \?, updated_at = \?/i.test(sql);
+        /SET combination = \?, coordinates = \?, search_text = \?, updated_at = \?/i.test(sql);
       if (isDigitReplacement) {
-        const [digits, searchText, updatedAt, id] = params;
+        const [digits, coordinates, searchText, updatedAt, id] = params;
         const existing = state.collectionRows.get(id);
         if (!existing || existing.deleted_at) return { changes: 0 };
         if ([...state.collectionRows.values()].some((row) => row.id !== id && row.combination === digits)) {
           throw new Error('UNIQUE constraint failed: collection_items.combination');
         }
         state.collectionRows.set(id, {
-          ...existing, combination: digits, search_text: searchText, updated_at: updatedAt,
+          ...existing,
+          combination: digits,
+          coordinates,
+          search_text: searchText,
+          updated_at: updatedAt,
+          ...(/matched_result_id = NULL/i.test(sql)
+            ? {
+                matched_result_id: null,
+                matched_draw_date: null,
+                matched_game_code: null,
+                matched_at: null,
+              }
+            : {}),
         });
         return { changes: 1 };
       }

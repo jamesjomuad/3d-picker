@@ -28,6 +28,7 @@ import {
 import { formatAddedTime } from '@/utils/basket-format';
 import { getPathReference } from '@/utils/cell-reference';
 import { getDigitSum } from '@/utils/digit-sum';
+import { classifyCombinationMatch } from '@/utils/collection-match';
 import { TagChip } from '@/features/tags/components/tag-chip';
 
 const CHECKBOX_SIZE = 22;
@@ -80,6 +81,7 @@ export const CollectionRow = memo(function CollectionRow({
   const isFavorite = entry.isFavorite === true;
   const match = entry.match ?? null;
   const isMatched = Boolean(match);
+  const matchType = classifyCombinationMatch(digits, match?.numbers);
   const rowRef = useRef(null);
   const checked = useCollectionSelectionStore((state) => state.selectedIds.has(entryId));
   const tags = useTagStore((state) => state.assignments[entryId] ?? EMPTY_TAGS);
@@ -184,10 +186,10 @@ export const CollectionRow = memo(function CollectionRow({
     ]
   );
 
-  const matchedSuffix = match
+  const matchedSuffix = matchType
     ? match.drawDate
-      ? `, matched ${match.drawDate}`
-      : ', matched'
+      ? `, ${matchType} match ${match.drawDate}`
+      : `, ${matchType} match`
     : '';
   const browseLabel = trashed
     ? `Open Trash details for ${digits}, at ${coordinates}, added ${time}${matchedSuffix}`
@@ -275,16 +277,32 @@ export const CollectionRow = memo(function CollectionRow({
               Σ {digitSum}
             </ThemedText>
           ) : null}
-          {isMatched ? (
+          {matchType ? (
             <View
               style={[
                 styles.matchBadge,
-                { backgroundColor: theme.successSurface, borderColor: theme.success },
+                matchType === 'exact'
+                  ? {
+                      backgroundColor: theme.successSurface,
+                      borderColor: theme.success,
+                    }
+                  : {
+                      backgroundColor: theme.lotteryBallMuted,
+                      borderColor: theme.lotteryBallMutedBorder,
+                    },
               ]}>
               <ThemedText
                 numberOfLines={1}
-                style={[styles.matchBadgeText, { color: theme.success }]}>
-                MATCHED
+                style={[
+                  styles.matchBadgeText,
+                  {
+                    color:
+                      matchType === 'exact'
+                        ? theme.success
+                        : theme.lotteryBallMutedText,
+                  },
+                ]}>
+                {matchType === 'exact' ? 'Exact' : 'Rambol'}
               </ThemedText>
             </View>
           ) : null}

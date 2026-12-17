@@ -26,6 +26,21 @@ export function combinationsMatch(a, b) {
   return true;
 }
 
+/** Classifies valid three-digit matches without losing leading zeros. */
+export function classifyCombinationMatch(a, b) {
+  if (
+    typeof a !== 'string' ||
+    typeof b !== 'string' ||
+    !/^\d{3}$/.test(a) ||
+    !/^\d{3}$/.test(b)
+  ) {
+    return null;
+  }
+
+  if (a === b) return 'exact';
+  return combinationsMatch(a, b) ? 'rambol' : null;
+}
+
 /** Newest draw first; stable tiebreak on result id. */
 function compareMatchRecency(left, right) {
   const drawDateLeft = left?.drawDate ?? '';

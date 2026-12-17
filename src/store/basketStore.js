@@ -389,7 +389,6 @@ export const useBasketStore = create((set, get) => {
           applyEntryUpdates([{
             ...result.entry,
             isFavorite: currentEntry.isFavorite,
-            match: currentEntry.match,
           }]);
         } else if (get().isLoaded) {
           await reload();

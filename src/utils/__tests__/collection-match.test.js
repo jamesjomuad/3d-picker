@@ -1,8 +1,37 @@
 import {
+  classifyCombinationMatch,
   combinationsMatch,
   isAtLeastAsNew,
   pickLatestMatch,
 } from '@/utils/collection-match';
+
+describe('classifyCombinationMatch', () => {
+  it.each([
+    ['123', '123', 'exact'],
+    ['123', '132', 'rambol'],
+    ['123', '213', 'rambol'],
+    ['123', '231', 'rambol'],
+    ['123', '312', 'rambol'],
+    ['123', '321', 'rambol'],
+    ['112', '121', 'rambol'],
+    ['112', '211', 'rambol'],
+    ['112', '112', 'exact'],
+    ['111', '111', 'exact'],
+    ['000', '000', 'exact'],
+    ['707', '077', 'rambol'],
+    ['007', '070', 'rambol'],
+    ['007', '007', 'exact'],
+    ['123', '124', null],
+  ])('classifies %s against %s as %s', (a, b, expected) => {
+    expect(classifyCombinationMatch(a, b)).toBe(expected);
+  });
+
+  it('rejects invalid or non-three-digit combinations', () => {
+    expect(classifyCombinationMatch('12', '12')).toBeNull();
+    expect(classifyCombinationMatch('12a', '12a')).toBeNull();
+    expect(classifyCombinationMatch(null, '123')).toBeNull();
+  });
+});
 
 describe('combinationsMatch', () => {
   const cases = [

@@ -6,6 +6,7 @@ import {
   removeCollectionEntry,
   resetCollectionMigrationForTests,
   saveCollectionEntry,
+  updateCollectionEntry,
 } from '@/features/collection/database/collection-repository';
 import {
   applyResultCorrection,
@@ -135,6 +136,23 @@ describe('collection match detection', () => {
     expect(flushMatchNotification()).toBeNull();
   });
 
+  it('updates a trashed entry when its matched result is corrected', async () => {
+    await seedEntry();
+    await upsertRecords([makeRecord()]);
+    await removeCollectionEntry('item-a');
+
+    await applyResultCorrection({
+      id: 'v2-source-1001',
+      correctedDigits: '730',
+    });
+
+    const trash = await getCollectionSnapshot({ trashedOnly: true });
+    expect(trash.entries[0].match).toMatchObject({
+      resultId: 'v2-source-1001',
+      numbers: '730',
+    });
+  });
+
   it('keeps a match when a manual correction preserves the stored digits', async () => {
     await seedEntry();
     await upsertRecords([makeRecord()]);
@@ -149,8 +167,30 @@ describe('collection match detection', () => {
     expect(entries[0].match).toMatchObject({
       resultId: 'v2-source-1001',
       drawDate: '2026-11-27',
+      numbers: '730',
     });
     expect(pendingCount()).toBe(0);
+  });
+
+  it('reclassifies an edited combination and clears a match when digits no longer match', async () => {
+    await seedEntry();
+    await upsertRecords([makeRecord()]);
+
+    const edited = await updateCollectionEntry('item-a', {
+      digits: '730',
+      path,
+    });
+    expect(edited.entry.match).toMatchObject({
+      resultId: 'v2-source-1001',
+      numbers: '037',
+    });
+
+    const unmatched = await updateCollectionEntry('item-a', {
+      digits: '038',
+      path,
+    });
+    expect(unmatched.entry.match).toBeUndefined();
+    expect(__dbState.collectionRows.get('item-a').matched_result_id).toBeNull();
   });
 
   it('queues once across repeated synchronization of the same batch', async () => {
