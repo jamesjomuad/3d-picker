@@ -552,6 +552,11 @@ export default function CollectionScreen() {
     setQuery('');
   }, [closeOpenSwipes, setQuery]);
 
+  const handleSearchSuggestionAdded = useCallback((message, addedCount) => {
+    showToast(message);
+    if (addedCount > 0) handleClearQuery();
+  }, [handleClearQuery, showToast]);
+
   const handleRequestRemove = useCallback(
     (id) => {
       closeOpenSwipes();
@@ -1156,7 +1161,7 @@ export default function CollectionScreen() {
         query={searchInput}
         width={contentWidth}
         compact={sections.length === 0}
-        onAdded={showToast}
+        onAdded={handleSearchSuggestionAdded}
       />
     )
     : null;

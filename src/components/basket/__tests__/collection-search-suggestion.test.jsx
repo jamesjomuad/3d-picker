@@ -1,5 +1,5 @@
 import { act } from 'react';
-import { Keyboard, Modal, Text } from 'react-native';
+import { Keyboard, Modal } from 'react-native';
 import TestRenderer from 'react-test-renderer';
 
 import { CollectionSearchSuggestion } from '@/components/basket/collection-search-suggestion';
@@ -49,6 +49,9 @@ jest.mock('@/hooks/use-theme', () => ({
     text: '#111',
     textSecondary: '#666',
   }),
+}));
+jest.mock('react-native-safe-area-context', () => ({
+  useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }),
 }));
 
 global.IS_REACT_ACT_ENVIRONMENT = true;
@@ -169,8 +172,8 @@ describe('Collection search permutation selection', () => {
     await act(async () => findButton(tree, 'Add Selected to Collection').props.onPress());
     expect(getCollectionEntriesByDigits).toHaveBeenNthCalledWith(2, ['121']);
     expect(mockImport).toHaveBeenCalledWith(['121']);
-    expect(onAdded).toHaveBeenCalledWith('Added 1 combination.');
-    expect(dismissKeyboard).toHaveBeenCalledTimes(1);
+    expect(onAdded).toHaveBeenCalledWith('Added 1 combination.', 1);
+    expect(dismissKeyboard).toHaveBeenCalledTimes(2);
     expect(tree.root.findByType(Modal).props.visible).toBe(false);
   });
 
@@ -211,7 +214,10 @@ describe('Collection search permutation selection', () => {
 
     expect(getCollectionEntriesByDigits).toHaveBeenNthCalledWith(2, ['123']);
     expect(mockImport).not.toHaveBeenCalled();
-    expect(onAdded).toHaveBeenCalledWith('No new combinations added. 1 already in Collection.');
+    expect(onAdded).toHaveBeenCalledWith(
+      'No new combinations added. 1 already in Collection.',
+      0
+    );
     await openDialog(tree, '123');
     expect(findOption(tree, '123').props.accessibilityState).toMatchObject({
       checked: false,

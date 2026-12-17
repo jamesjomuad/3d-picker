@@ -170,7 +170,7 @@ export function CollectionSearchSuggestion({ query, width, compact = false, onAd
       const added = Number(result.count) || 0;
       const skipped = requested.length - added;
       Keyboard.dismiss();
-      onAdded?.(messageForImport(added, skipped));
+      onAdded?.(messageForImport(added, skipped), added);
       setDialogVisible(false);
       setSelection({ query: submittedQuery, values: new Set() });
 
