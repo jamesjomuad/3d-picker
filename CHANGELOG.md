@@ -3,6 +3,16 @@
 All notable changes to 3D Picker are documented in this file.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project adheres to [semantic versioning](https://semver.org/).
 
+## [2.11.0] - 2026-12-17
+
+### Added
+- Add missing Results draws manually, with edit and delete controls.
+- Select unique permutations before adding them to Collection.
+
+### Improved
+- Collection match indicators distinguish Exact and Rambol results.
+- Manual Results are protected from automatic synchronization overwrites and included in backups.
+
 ## [2.10.0] - 2026-12-12
 
 ### Added

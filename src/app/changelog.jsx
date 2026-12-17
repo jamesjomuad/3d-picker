@@ -2,6 +2,15 @@ import { InfoLink, InfoScreen } from '@/components/info/info-screen';
 
 const SECTIONS = [
   {
+    title: 'Version 2.11.0 — December 17, 2026',
+    items: [
+      'Add missing Results draws manually, then edit or delete them',
+      'Choose unique permutations before adding combinations to Collection',
+      'Collection match indicators distinguish Exact and Rambol results',
+      'Manual Results are protected from sync overwrites and included in backups',
+    ],
+  },
+  {
     title: 'Version 2.10.0 — December 12, 2026',
     items: [
       'Results detail sheet plots the combination on an embedded Angle Board preview',
