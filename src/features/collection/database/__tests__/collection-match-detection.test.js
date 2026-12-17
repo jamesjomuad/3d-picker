@@ -3,12 +3,12 @@ import { loadBasket } from '@/services/basket-storage';
 import {
   clearCollection,
   getCollectionSnapshot,
-  reconcileMatchesForUpdatedResults,
   removeCollectionEntry,
   resetCollectionMigrationForTests,
   saveCollectionEntry,
 } from '@/features/collection/database/collection-repository';
 import {
+  applyResultCorrection,
   persistSyncResult,
   upsertRecords,
 } from '@/features/results/database/results-repository';
@@ -124,12 +124,10 @@ describe('collection match detection', () => {
     await upsertRecords([makeRecord()]);
     flushMatchNotification();
 
-    // Published digits are frozen by mergeRecords, so drive the reconcile
-    // path with the corrected payload it would receive if numbers changed.
-    const { cleared } = await reconcileMatchesForUpdatedResults([
-      { id: 'v2-source-1001', numbers: '888', drawDate: '2026-11-27', gameCode: '3d_lotto_2pm' },
-    ]);
-    expect(cleared).toBe(1);
+    await applyResultCorrection({
+      id: 'v2-source-1001',
+      correctedDigits: '888',
+    });
 
     const { entries } = await getCollectionSnapshot();
     expect(entries[0].match).toBeUndefined();
@@ -137,16 +135,15 @@ describe('collection match detection', () => {
     expect(flushMatchNotification()).toBeNull();
   });
 
-  it('keeps a match when a correction preserves the stored digits', async () => {
+  it('keeps a match when a manual correction preserves the stored digits', async () => {
     await seedEntry();
     await upsertRecords([makeRecord()]);
     flushMatchNotification();
 
-    // A conflicting correction never replaces published digits (first-seen
-    // wins), so the stored numbers still match and the match must stand.
-    await upsertRecords([
-      makeRecord({ result: ['8', '8', '8'], lastVerifiedAt: '2026-11-27T09:00:00.000Z' }),
-    ]);
+    await applyResultCorrection({
+      id: 'v2-source-1001',
+      correctedDigits: '730',
+    });
 
     const { entries } = await getCollectionSnapshot();
     expect(entries[0].match).toMatchObject({
@@ -177,7 +174,7 @@ describe('collection match detection', () => {
     flushMatchNotification();
 
     const second = await persistSyncResult({ records: batch, metadata: {} });
-    expect(second).toEqual({ inserted: 0, updated: 1, skipped: 0, unchanged: 0 });
+    expect(second).toEqual({ inserted: 0, updated: 0, skipped: 0, unchanged: 1 });
     expect(pendingCount()).toBe(0);
     expect(flushMatchNotification()).toBeNull();
   });

@@ -2,16 +2,22 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 
 import { __database, __dbState } from '../../../test/expo-sqlite-mock';
 import { buildCollectionRow } from '@/features/collection/database/collection-repository';
-import { resetResultsDatabaseForTests } from '@/features/results/database/results-database';
+import {
+  getResultsDatabase,
+  resetResultsDatabaseForTests,
+} from '@/features/results/database/results-database';
 import {
   COLLECTION_METADATA_TABLE_COLUMNS,
   COLLECTION_TABLE_COLUMNS,
 } from '@/features/collection/database/collection-schema';
 import {
+  RESULT_CORRECTIONS_TABLE_COLUMNS,
+  LEGACY_RESULTS_TABLE_COLUMNS,
   RESULTS_METADATA_TABLE_COLUMNS,
   RESULTS_SCHEMA_VERSION,
-  RESULTS_TABLE_COLUMNS,
+  RESULTS_V2_TABLE_COLUMNS,
 } from '@/features/results/database/results-schema';
+import { BACKUP_DATABASE_VERSION, BACKUP_TABLES } from '../backup-database';
 import {
   TAGGABLES_TABLE_COLUMNS,
   TAGS_TABLE_COLUMNS,
@@ -77,8 +83,52 @@ function resultRow(overrides = {}) {
   };
 }
 
+function legacyDatabasePayload({
+  results = [],
+  resultMetadata = [],
+  collection = [],
+  collectionMetadata = [],
+  tags = [],
+  taggables = [],
+} = {}) {
+  const database = databasePayload({
+    resultMetadata,
+    collection,
+    collectionMetadata,
+    tags,
+    taggables,
+  });
+  database.version = 1;
+  database.tables.lotto_results = {
+    table: 'lotto_results',
+    columns: LEGACY_RESULTS_TABLE_COLUMNS,
+    rows: rowsFrom(LEGACY_RESULTS_TABLE_COLUMNS, results),
+  };
+  delete database.tables.results_v2;
+  delete database.tables.result_corrections;
+  return database;
+}
+
 function seedResult(row) {
-  __dbState.rows.set(row.id, row);
+  __dbState.resultsV2.set(row.id, {
+    id: row.id,
+    drawDate: row.draw_date,
+    slot: row.slot,
+    result: row.original_combination ?? row.numbers,
+    jackpot: row.prize_amount === null ? null : Number(row.prize_amount),
+    totalWinners: row.winners_count === null ? null : Number(row.winners_count),
+    winnersStatus: row.winners_status,
+    fetchedAt: row.fetched_at,
+    updatedAt: row.updated_at,
+  });
+  if (Number(row.is_manually_corrected) === 1) {
+    __dbState.corrections.set(row.id, {
+      drawId: row.id,
+      originalResult: row.original_combination,
+      correctedResult: row.corrected_combination,
+      correctedAt: row.updated_at,
+    });
+  }
   return row;
 }
 
@@ -123,14 +173,39 @@ function databasePayload({
   tags = [],
   taggables = [],
 } = {}) {
+  const compactResults = results.map((row) => ({
+    id: row.id,
+    drawDate: row.draw_date,
+    slot: row.slot,
+    result: row.original_combination ?? row.numbers,
+    jackpot: row.prize_amount === null ? null : Number(row.prize_amount),
+    totalWinners: row.winners_count === null ? null : Number(row.winners_count),
+    winnersStatus: row.winners_status,
+    fetchedAt: row.fetched_at,
+    updatedAt: row.updated_at,
+  }));
+  const corrections = results
+    .filter((row) => Number(row.is_manually_corrected) === 1)
+    .map((row) => ({
+      drawId: row.id,
+      originalResult: row.original_combination,
+      correctedResult: row.corrected_combination,
+      correctedAt: row.updated_at,
+    }));
+
   return {
-    version: 1,
+    version: BACKUP_DATABASE_VERSION,
     schemaVersion: RESULTS_SCHEMA_VERSION,
     tables: {
-      lotto_results: {
-        table: 'lotto_results',
-        columns: RESULTS_TABLE_COLUMNS,
-        rows: rowsFrom(RESULTS_TABLE_COLUMNS, results),
+      results_v2: {
+        table: BACKUP_TABLES.results_v2.table,
+        columns: RESULTS_V2_TABLE_COLUMNS,
+        rows: rowsFrom(RESULTS_V2_TABLE_COLUMNS, compactResults),
+      },
+      result_corrections: {
+        table: BACKUP_TABLES.result_corrections.table,
+        columns: RESULT_CORRECTIONS_TABLE_COLUMNS,
+        rows: rowsFrom(RESULT_CORRECTIONS_TABLE_COLUMNS, corrections),
       },
       results_sync_metadata: {
         table: 'results_sync_metadata',
@@ -185,6 +260,8 @@ function parseDocument(document) {
 describe('backup service', () => {
   beforeEach(async () => {
     __dbState.rows.clear();
+    __dbState.resultsV2.clear();
+    __dbState.corrections.clear();
     __dbState.metadata.clear();
     __dbState.collectionRows.clear();
     __dbState.collectionMetadata.clear();
@@ -192,6 +269,7 @@ describe('backup service', () => {
     __dbState.taggables.clear();
     __dbState.userVersion = 0;
     resetResultsDatabaseForTests();
+    await getResultsDatabase();
     await AsyncStorage.clear();
     jest.restoreAllMocks();
   });
@@ -199,7 +277,7 @@ describe('backup service', () => {
   it('exports every persistence category, preserving IDs and leading zeros', async () => {
     await saveLibrary(LIBRARY);
     await saveSettings({ version: 1, themeMode: 'light' });
-    const resultRowSeed = seedResult(resultRow());
+    seedResult(resultRow());
     seedResult(resultRow({
       id: 'result-2',
       source_id: 'source-009',
@@ -219,15 +297,22 @@ describe('backup service', () => {
     const backup = await createBackup();
 
     expect(backup.app).toBe(APP_ID);
-    expect(backup.version).toBe(2);
+    expect(backup.version).toBe(3);
     expect(backup.data.library).toEqual(LIBRARY);
     expect(backup.data.settings).toEqual({ version: 1, themeMode: 'light' });
-    expect(backup.data.database.tables.lotto_results.rows).toHaveLength(2);
-    expect(backup.data.database.tables.lotto_results.rows[0]).toEqual(
-      RESULTS_TABLE_COLUMNS.map((column) => resultRowSeed[column] ?? null)
-    );
-    expect(backup.data.database.tables.lotto_results.rows[1][1]).toBe('source-009');
-    expect(backup.data.database.tables.lotto_results.rows[1][6]).toBe('009');
+    expect(backup.data.database.tables.results_v2.rows).toHaveLength(2);
+    expect(backup.data.database.tables.results_v2.rows[0]).toEqual([
+      'result-1',
+      '2026-01-04',
+      'morning',
+      '007',
+      12.5,
+      2,
+      'final',
+      '2026-01-04T08:05:00.000Z',
+      '2026-01-04T08:10:00.000Z',
+    ]);
+    expect(backup.data.database.tables.results_v2.rows[1][3]).toBe('009');
     expect(backup.data.database.tables.results_sync_metadata.rows).toEqual([
       ['display_limit', '200', null],
     ]);
@@ -267,7 +352,7 @@ describe('backup service', () => {
 
     const backup = await createBackup();
 
-    expect(backup.data.database.tables.lotto_results.rows).toHaveLength(200);
+    expect(backup.data.database.tables.results_v2.rows).toHaveLength(200);
   });
 
   it('parses a backup it created and describes its counts', async () => {
@@ -316,10 +401,19 @@ describe('backup service', () => {
     );
   });
 
-  it('accepts older v2 database snapshots without tag tables', () => {
-    const legacy = backupDocument();
-    legacy.schemaVersion = RESULTS_SCHEMA_VERSION - 1;
-    legacy.data.database.schemaVersion = RESULTS_SCHEMA_VERSION - 1;
+  it('converts an older v2 legacy Results table without tag tables', () => {
+    const legacy = backupDocument({
+      database: legacyDatabasePayload({
+        results: [resultRow({
+          original_combination: '007',
+          corrected_combination: '009',
+          is_manually_corrected: 1,
+        })],
+      }),
+    });
+    legacy.version = 2;
+    legacy.schemaVersion = 8;
+    legacy.data.database.schemaVersion = 8;
     delete legacy.data.database.tables.tags;
     delete legacy.data.database.tables.taggables;
 
@@ -328,6 +422,10 @@ describe('backup service', () => {
     expect(parsed.valid).toBe(true);
     expect(parsed.backup.data.database.tables.tags.rows).toEqual([]);
     expect(parsed.backup.data.database.tables.taggables.rows).toEqual([]);
+    expect(parsed.backup.data.database.tables.results_v2.rows[0][3]).toBe('007');
+    expect(parsed.backup.data.database.tables.result_corrections.rows).toEqual([
+      ['result-1', '007', '009', '2026-01-04T08:10:00.000Z'],
+    ]);
   });
 
   it('rejects invalid and incompatible files', () => {
@@ -340,8 +438,8 @@ describe('backup service', () => {
     );
     expect(parseBackup(JSON.stringify({
       ...backupDocument(),
-      version: 3,
-    })).error).toBe('Unsupported backup version: 3.');
+      version: 4,
+    })).error).toBe('Unsupported backup version: 4.');
     expect(parseBackup(JSON.stringify({
       ...backupDocument(),
       app: 'other-app',
@@ -383,8 +481,8 @@ describe('backup service', () => {
     await restoreBackup(incoming);
 
     expect(await boardStorage.loadLibrary()).toEqual(LIBRARY);
-    expect(__dbState.rows.has('old-result')).toBe(false);
-    expect([...__dbState.rows.values()][0].numbers).toBe('007');
+    expect(__dbState.resultsV2.has('old-result')).toBe(false);
+    expect([...__dbState.resultsV2.values()][0].result).toBe('007');
     expect(__dbState.metadata.get('display_limit')).toBe('200');
     expect([...__dbState.collectionRows.values()][0].combination).toBe('007');
     expect(__dbState.collectionMetadata.get('collection_legacy_imported')).toBe('true');
@@ -428,7 +526,7 @@ describe('backup service', () => {
     await restoreBackup(parseDocument(legacy));
 
     expect(await boardStorage.loadLibrary()).toEqual(LIBRARY);
-    expect([...__dbState.rows.values()][0].numbers).toBe('999');
+    expect([...__dbState.resultsV2.values()][0].result).toBe('999');
     expect(__dbState.metadata.get('history_cursors')).toBe('cursor-1');
     expect(await AsyncStorage.getItem('***')).toBe(
       JSON.stringify({ version: 1, themeMode: 'light', backgroundSync: true })
@@ -448,7 +546,7 @@ describe('backup service', () => {
 
     await expect(restoreBackup(incoming)).rejects.toThrow('write failed');
 
-    expect([...__dbState.rows.keys()]).toEqual(['original']);
+    expect([...__dbState.resultsV2.keys()]).toEqual(['original']);
     expect(await boardStorage.loadLibrary()).toEqual(LIBRARY);
   });
 
@@ -502,8 +600,8 @@ describe('backup service', () => {
       errors: 0,
     });
     expect(summary.library.conflicts).toBe(0);
-    expect(__dbState.rows.get('result-1').numbers).toBe('111');
-    expect(__dbState.rows.has('result-2')).toBe(true);
+    expect(__dbState.resultsV2.get('result-1').result).toBe('111');
+    expect(__dbState.resultsV2.has('result-2')).toBe(true);
     expect(__dbState.collectionRows.get(localPick.id).combination).toBe('111');
     expect([...__dbState.collectionRows.values()].some(
       (row) => row.combination === '222'
@@ -559,7 +657,7 @@ describe('backup service', () => {
 
     await expect(mergeBackup(incoming)).rejects.toThrow('write failed');
 
-    expect([...__dbState.rows.keys()]).toEqual(['original']);
+    expect([...__dbState.resultsV2.keys()]).toEqual(['original']);
     expect(await boardStorage.loadLibrary()).toEqual(LIBRARY);
   });
 

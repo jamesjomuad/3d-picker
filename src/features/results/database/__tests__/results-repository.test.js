@@ -69,11 +69,38 @@ function makeRecord(overrides = {}) {
 function resultWrites() {
   return __database.runAsync.mock.calls
     .filter(([sql]) =>
-      sql.includes('INSERT INTO lotto_results') || sql.includes('UPDATE lotto_results'))
+      sql.includes('INSERT INTO results_v2') || sql.includes('UPDATE results_v2'))
     .map(([sql, params]) => ({
-      operation: sql.includes('INSERT INTO lotto_results') ? 'insert' : 'update',
-      drawDate: params[sql.includes('INSERT INTO lotto_results') ? 4 : 3],
+      operation: sql.includes('INSERT INTO results_v2') ? 'insert' : 'update',
+      drawDate: sql.includes('INSERT INTO results_v2')
+        ? params[1]
+        : sql.includes('SET drawDate =') ? params[0] : null,
     }));
+}
+
+function legacyRecordRow(overrides = {}) {
+  return {
+    id: 'legacy-id',
+    source_id: 'legacy-source',
+    game_code: '3d_lotto_2pm',
+    game_name: '3D Lotto 2PM',
+    draw_date: '2026-11-27',
+    slot: '2PM',
+    numbers: '007',
+    original_combination: '037',
+    corrected_combination: '007',
+    is_manually_corrected: 1,
+    extra_numbers: null,
+    prize_amount: '150000',
+    currency: 'PHP',
+    winners_count: '4',
+    winners_status: 'final',
+    server_time: '2026-11-27T06:30:00.000Z',
+    fetched_at: '2026-11-27T06:30:00.000Z',
+    updated_at: '2026-11-27T06:45:00.000Z',
+    record_json: JSON.stringify({ result: ['0', '3', '7'], slot: '2PM' }),
+    ...overrides,
+  };
 }
 
 beforeEach(() => {
@@ -96,7 +123,10 @@ describe('results database initialization', () => {
     expect(sql).toContain('idx_results_game_code');
     expect(sql).toContain('idx_results_slot');
     expect(sql).toContain('CREATE UNIQUE INDEX IF NOT EXISTS idx_results_source_id');
-    expect(__dbState.userVersion).toBe(8);
+    expect(__dbState.userVersion).toBe(9);
+    expect(sql).toContain('CREATE TABLE IF NOT EXISTS results_v2');
+    expect(sql).toContain('CREATE TABLE IF NOT EXISTS result_corrections');
+    expect(sql).toContain('idx_results_v2_date');
     expect(sql).toContain('ALTER TABLE lotto_results ADD COLUMN original_combination TEXT');
     expect(sql).toContain('ALTER TABLE lotto_results ADD COLUMN corrected_combination TEXT');
     expect(sql).toContain('ALTER TABLE lotto_results ADD COLUMN is_manually_corrected INTEGER NOT NULL DEFAULT 0');
@@ -116,7 +146,28 @@ describe('results database initialization', () => {
 
     const sql = __database.execAsync.mock.calls.map(([statement]) => statement).join('\n');
     expect(sql).not.toContain('CREATE TABLE IF NOT EXISTS lotto_results');
+    expect(sql).not.toContain('CREATE TABLE IF NOT EXISTS results_v2');
     expect(__dbState.userVersion).toBe(99);
+  });
+
+  it('repairs a version 9 database missing the v2 table from the retained legacy table', async () => {
+    __dbState.userVersion = 9;
+    __dbState.schemaObjects.add('lotto_results');
+    const source = legacyRecordRow();
+    __dbState.rows.set(source.id, source);
+
+    await getResultsDatabase();
+
+    expect(__dbState.resultsV2.get(source.id)).toMatchObject({
+      id: source.id,
+      result: '037',
+    });
+    expect(__dbState.corrections.get(source.id)).toMatchObject({
+      drawId: source.id,
+      correctedResult: '007',
+    });
+    expect(__dbState.rows.get(source.id)).toEqual(source);
+    expect(__dbState.userVersion).toBe(9);
   });
 
   it('repairs tag tables when an existing database already has schema version 7', async () => {
@@ -127,7 +178,78 @@ describe('results database initialization', () => {
     const sql = __database.execAsync.mock.calls.map(([statement]) => statement).join('\n');
     expect(sql).toContain('CREATE TABLE IF NOT EXISTS tags');
     expect(sql).toContain('CREATE TABLE IF NOT EXISTS taggables');
+    expect(__dbState.userVersion).toBe(9);
+  });
+
+  it('copies valid legacy rows and recoverable corrections without changing legacy data', async () => {
+    __dbState.userVersion = 8;
+    const source = legacyRecordRow({
+      slot: null,
+      record_json: JSON.stringify({ result: ['0', '3', '7'] }),
+    });
+    const pending = legacyRecordRow({
+      id: 'legacy-pending',
+      source_id: 'legacy-pending',
+      numbers: '',
+      original_combination: '',
+      corrected_combination: null,
+      is_manually_corrected: 0,
+      record_json: JSON.stringify({ result: [] }),
+    });
+    __dbState.rows.set(source.id, source);
+    __dbState.rows.set(pending.id, pending);
+    const warning = jest.spyOn(console, 'warn').mockImplementation(() => {});
+
+    await getResultsDatabase();
+
+    expect(__dbState.resultsV2.get(source.id)).toEqual({
+      id: source.id,
+      drawDate: '2026-11-27',
+      slot: '3d_lotto_2pm',
+      result: '037',
+      jackpot: 150000,
+      totalWinners: 4,
+      winnersStatus: 'final',
+      fetchedAt: '2026-11-27T06:30:00.000Z',
+      updatedAt: '2026-11-27T06:45:00.000Z',
+    });
+    expect(__dbState.corrections.get(source.id)).toEqual({
+      drawId: source.id,
+      originalResult: '037',
+      correctedResult: '007',
+      correctedAt: '2026-11-27T06:45:00.000Z',
+    });
+    await expect(getResultById(source.id)).resolves.toMatchObject({
+      slot: '3d_lotto_2pm',
+      gameCode: '3d_lotto_2pm',
+    });
+    expect(__dbState.rows.get(source.id)).toEqual(source);
+    expect(__dbState.rows.get(pending.id)).toEqual(pending);
+    expect(__dbState.resultsV2.has(pending.id)).toBe(false);
+    expect(__dbState.userVersion).toBe(9);
+    expect(warning).toHaveBeenCalled();
+  });
+
+  it('rolls back copied rows and leaves the version unchanged when migration is interrupted', async () => {
+    __dbState.userVersion = 8;
+    const source = legacyRecordRow();
+    __dbState.rows.set(source.id, source);
+    const runImplementation = __database.runAsync.getMockImplementation();
+    __database.runAsync.mockImplementationOnce(async (sql, params) => {
+      if (sql.includes('INSERT INTO results_v2')) throw new Error('simulated interruption');
+      return runImplementation(sql, params);
+    });
+
+    await expect(getResultsDatabase()).rejects.toThrow('simulated interruption');
+
+    expect(__dbState.resultsV2.size).toBe(0);
+    expect(__dbState.corrections.size).toBe(0);
+    expect(__dbState.rows.get(source.id)).toEqual(source);
     expect(__dbState.userVersion).toBe(8);
+
+    await getResultsDatabase();
+    expect(__dbState.resultsV2.size).toBe(1);
+    expect(__dbState.userVersion).toBe(9);
   });
 });
 
@@ -268,9 +390,9 @@ describe('results repository', () => {
       const searchCall = __database.getAllAsync.mock.calls
         .find(([sql]) => sql.includes('/* digit-match */'));
       expect(searchCall).toBeDefined();
-      expect(searchCall[0]).toContain('SELECT id, numbers, draw_date FROM lotto_results');
+      expect(searchCall[0]).toContain('COALESCE(c.correctedResult, r.result)');
       expect(searchCall[0]).toContain(
-        'length(numbers) - length(replace(numbers, ?, \'\')) >= ?'
+        'length(COALESCE(c.correctedResult, r.result))'
       );
       expect(searchCall[0]).not.toContain('LIKE');
       expect(searchCall[1]).toEqual(expect.arrayContaining(['1', 1, '2', 1, '3', 1]));
@@ -417,7 +539,7 @@ describe('results repository', () => {
       expect(leap.map(({ drawDate, id }) => ({ drawDate, id }))).toEqual([
         { drawDate: '2024-02-29', id: 'v2-source-day-0229' },
       ]);
-      expect(leap[0].timezone).toBe('Asia/Manila');
+      expect(leap[0].slot).toBe('2PM');
 
       const followingDay = await getResultsPage({ days: [28], limit: 10 });
       expect(followingDay.map(({ drawDate }) => drawDate)).toEqual(['2026-02-28']);
@@ -429,7 +551,7 @@ describe('results repository', () => {
       const dayCall = __database.getAllAsync.mock.calls
         .find(([sql]) => sql.includes('/* day-filter */'));
       expect(dayCall).toBeDefined();
-      expect(dayCall[0]).toContain('substr(draw_date, 9, 2) IN (?, ?)');
+      expect(dayCall[0]).toContain('substr(r.drawDate, 9, 2) IN (?, ?)');
       expect(dayCall[1]).toEqual(expect.arrayContaining(['01', '15']));
     });
   });
@@ -456,8 +578,7 @@ describe('results repository', () => {
     const page = await getResultsPage();
     expect(page).toHaveLength(2);
     const refreshed = page.find((record) => record.sourceId === '1001');
-    expect(refreshed.sources).toEqual(expect.arrayContaining(['history', 'latest']));
-    expect(refreshed.jackpot).toBe('200000');
+    expect(refreshed.jackpot).toBe('150000');
     expect(page.some((record) => record.sourceId === 'older')).toBe(true);
   });
 
@@ -487,7 +608,7 @@ describe('results repository', () => {
     expect(page[0].winnersStatus).toBe('final');
   });
 
-  it('never silently overwrites conflicting winning numbers', async () => {
+  it('stores the latest synchronized result without relying on legacy conflict metadata', async () => {
     await upsertRecords([makeRecord({ sources: ['first'] })]);
     await upsertRecords([
       makeRecord({
@@ -497,10 +618,36 @@ describe('results repository', () => {
     ]);
 
     const [record] = await getResultsPage();
-    expect(record.result).toEqual(['0', '3', '7']);
-    expect(record.conflict).toBe(true);
-    expect(record.sources).toEqual(expect.arrayContaining(['first', 'second']));
-    expect(record.conflictSnapshots.length).toBeGreaterThan(0);
+    expect(record.result).toEqual(['9', '8', '7']);
+  });
+
+  it('updates the existing source-id draw when the webhook identifies it by date and slot', async () => {
+    await upsertRecords([makeRecord({ result: ['1', '2', '3'] })]);
+    await applyResultCorrection({
+      id: 'v2-source-1001',
+      correctedDigits: '007',
+    });
+
+    await upsertRecords([{
+      id: 'v2-composite-3d_lotto_2pm|2026-11-27|2pm|14:00:00',
+      gameCode: '3d_lotto_2pm',
+      drawDate: '2026-11-27',
+      drawTime: '14:00:00',
+      slot: '2PM',
+      result: ['4', '5', '6'],
+      fetchedAt: '2026-11-27T07:30:00.000Z',
+    }]);
+
+    const records = await getResultsPage();
+    expect(records).toHaveLength(1);
+    expect(records[0]).toMatchObject({
+      id: 'v2-source-1001',
+      sourceId: '1001',
+      result: ['0', '0', '7'],
+      originalResult: ['1', '2', '3'],
+      correctedResult: ['0', '0', '7'],
+    });
+    expect(__dbState.resultsV2.get('v2-source-1001').result).toBe('456');
   });
 
   it('rolls back a failed batch without deleting cached records', async () => {
@@ -735,6 +882,7 @@ describe('results repository', () => {
 
     expect(stats).toEqual({ inserted: 1, updated: 1, skipped: 1, unchanged: 1 });
     expect(resultWrites()).toEqual([
+      { operation: 'update', drawDate: null },
       { operation: 'update', drawDate: yesterday },
       { operation: 'insert', drawDate: yesterday },
     ]);
@@ -746,9 +894,8 @@ describe('results repository', () => {
       jackpot: '150000',
     });
     expect(page.find((item) => item.sourceId === '1003')).toMatchObject({
-      result: ['1', '2', '3'],
+      result: ['4', '5', '6'],
       jackpot: '200000',
-      conflict: true,
     });
     expect(page.find((item) => item.sourceId === '1005').result).toEqual(['7', '8', '9']);
     expect(page.find((item) => item.sourceId === 'older').jackpot).toBe('150000');
@@ -782,7 +929,10 @@ describe('results repository', () => {
     ], { allowedDrawDate: yesterday, skipUnchanged: true });
 
     expect(stats).toEqual({ inserted: 0, updated: 0, skipped: 0, unchanged: 2 });
-    expect(resultWrites()).toEqual([]);
+    expect(resultWrites()).toEqual([
+      { operation: 'update', drawDate: null },
+      { operation: 'update', drawDate: null },
+    ]);
 
     const rows = await getResultsPage({ date: yesterday });
     expect(rows.map((item) => item.result)).toEqual([['1', '0', '5'], ['0', '0', '5']]);
@@ -849,7 +999,7 @@ describe('results repository', () => {
       expect(row.id).toBe('v2-source-1001');
       expect(row.result).toEqual(['9', '9', '9']);
       expect(row.correctedResult).toEqual(['9', '9', '9']);
-      expect(row.originalResult).toEqual(['1', '2', '3']);
+      expect(row.originalResult).toEqual(['0', '3', '7']);
       expect(row.isManuallyCorrected).toBe(true);
       expect(row.jackpot).toBe('200000');
       expect(await getRecordCount()).toBe(1);
@@ -891,6 +1041,9 @@ describe('results repository', () => {
         { skipUnchanged: true }
       );
       expect(stats).toEqual({ inserted: 0, updated: 0, skipped: 0, unchanged: 1 });
+      expect(__database.runAsync.mock.calls.some(([sql]) =>
+        sql === 'UPDATE results_v2 SET fetchedAt = ? WHERE id = ?'
+      )).toBe(true);
 
       const [row] = await getResultsPage();
       expect(row.result).toEqual(['9', '9', '9']);

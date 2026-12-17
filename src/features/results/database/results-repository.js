@@ -1,5 +1,4 @@
 import { loadDrawResults } from '@/services/lottery-storage';
-import { mergeRecords } from '@/services/lottery-merge';
 import { formatCombination } from '@/services/lottery-normalize';
 import {
   getDrawSession,
@@ -19,6 +18,7 @@ import { getResultsDatabase } from './results-database';
 import {
   RESULTS_METADATA_KEYS,
   RESULTS_PAGE_SIZE,
+  RESULTS_V2_TABLE_COLUMNS,
   parseDisplayLimit,
 } from './results-schema';
 import {
@@ -30,47 +30,16 @@ import { queueMatchNotification } from '@/store/collectionMatchStore';
 /**
  * Results repository.
  *
- * SQLite is the local source of truth. Records keep their full normalized JSON
- * for the detail sheet, while indexed columns support date and session queries
- * without loading the whole table into Zustand.
+ * SQLite is the local source of truth. The legacy `lotto_results` table is
+ * retained only for recovery; all active reads and writes use `results_v2`.
  */
-
-const RESULT_COLUMNS = Object.freeze([
-  'id',
-  'source_id',
-  'game_code',
-  'game_name',
-  'draw_date',
-  'slot',
-  'numbers',
-  'original_combination',
-  'corrected_combination',
-  'is_manually_corrected',
-  'extra_numbers',
-  'prize_amount',
-  'currency',
-  'winners_count',
-  'winners_status',
-  'server_time',
-  'fetched_at',
-  'updated_at',
-  'record_json',
-]);
 
 const SEARCH_DATE_BATCH_SIZE = 400;
 export const SEARCH_RESULTS_PAGE_SIZE = 50;
 
 const INSERT_RESULT_SQL = `
-INSERT INTO lotto_results (${RESULT_COLUMNS.join(', ')})
-VALUES (${RESULT_COLUMNS.map(() => '?').join(', ')})
-`;
-
-const UPDATE_RESULT_SQL = `
-UPDATE lotto_results
-SET ${RESULT_COLUMNS.filter((column) => column !== 'id')
-  .map((column) => `${column} = ?`)
-  .join(', ')}
-WHERE id = ?
+INSERT INTO results_v2 (${RESULTS_V2_TABLE_COLUMNS.join(', ')})
+VALUES (${RESULTS_V2_TABLE_COLUMNS.map(() => '?').join(', ')})
 `;
 
 const UPSERT_METADATA_SQL = `
@@ -78,6 +47,21 @@ INSERT INTO results_sync_metadata (key, value, updated_at)
 VALUES (?, ?, ?)
 ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at
 `;
+
+const JOINED_RESULTS_SQL = `
+FROM results_v2 AS r
+LEFT JOIN result_corrections AS c ON c.drawId = r.id
+`;
+
+const SELECT_RESULTS_SQL = `
+SELECT r.*, c.originalResult AS correctionOriginalResult,
+  c.correctedResult, c.correctedAt
+${JOINED_RESULTS_SQL}
+`;
+
+const RESULTS_DATE_EXPRESSION = 'r.drawDate';
+const EFFECTIVE_RESULT_EXPRESSION = 'COALESCE(c.correctedResult, r.result)';
+const DRAW_IDENTITY_QUERY_BATCH_SIZE = 400;
 
 function textValue(value) {
   if (typeof value === 'string') {
@@ -88,29 +72,11 @@ function textValue(value) {
   return null;
 }
 
-function nullableValue(value) {
-  return textValue(value);
-}
-
 function timestampValue(value) {
   const text = textValue(value);
   if (!text) return null;
   const parsed = Date.parse(text);
   return Number.isFinite(parsed) ? new Date(parsed).toISOString() : null;
-}
-
-function newerTimestamp(previous, incoming) {
-  const previousTime = Date.parse(previous ?? '') || 0;
-  const incomingTime = Date.parse(incoming ?? '') || 0;
-  return incomingTime > previousTime ? incoming : previous;
-}
-
-const WINNERS_STATUS_RANK = Object.freeze({ final: 3, pending: 2, unknown: 1 });
-
-function preferredWinnersStatus(previous, incoming) {
-  const previousRank = WINNERS_STATUS_RANK[previous] ?? 0;
-  const incomingRank = WINNERS_STATUS_RANK[incoming] ?? 0;
-  return incomingRank > previousRank ? incoming : previous ?? incoming ?? null;
 }
 
 /**
@@ -144,295 +110,137 @@ function digitsFromText(value) {
   return typeof value === 'string' && /^\d{3}$/.test(value) ? value.split('') : null;
 }
 
+function validDrawDate(value) {
+  if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  const parsed = Date.parse(`${value}T00:00:00.000Z`);
+  return Number.isFinite(parsed) && new Date(parsed).toISOString().slice(0, 10) === value;
+}
+
+function normalizedDigits(value) {
+  const digits = typeof value === 'string'
+    ? value.trim()
+    : Array.isArray(value) ? value.map(String).join('') : '';
+  return /^\d{3}$/.test(digits) ? digits : null;
+}
+
+function normalizedNumber(value, integer = false) {
+  if (value === null || value === undefined || value === '') return null;
+  const number = typeof value === 'number' ? value : Number(String(value).trim());
+  if (!Number.isFinite(number) || (integer && !Number.isInteger(number))) return null;
+  return number;
+}
+
 function parseStoredRecord(row) {
-  if (!row?.record_json) return null;
-  try {
-    const parsed = JSON.parse(row.record_json);
-    if (!parsed || typeof parsed !== 'object') return null;
+  if (!row?.id) return null;
+  const rawDigits = digitsFromText(row.result);
+  const correctedDigits = digitsFromText(row.correctedResult);
+  if (!rawDigits) throw new Error('Corrupt saved draw result');
 
-    // `numbers` is the effective displayed combination: the manual correction
-    // when one is active, otherwise the latest API value.
-    const effectiveDigits = digitsFromText(row.numbers) ?? parsed.result;
-    const originalDigits =
-      digitsFromText(row.original_combination) ??
-      (Array.isArray(parsed.result) ? parsed.result.map(String) : null) ??
-      (Array.isArray(effectiveDigits) ? effectiveDigits.map(String) : []);
-    const correctedDigits = digitsFromText(row.corrected_combination);
-    const isManuallyCorrected = Boolean(correctedDigits) && row.is_manually_corrected === 1;
-
-    return {
-      ...parsed,
-      id: row.id ?? parsed.id,
-      result: Array.isArray(effectiveDigits) ? effectiveDigits.map(String) : [],
-      originalResult: Array.isArray(originalDigits) ? originalDigits.map(String) : [],
-      correctedResult: isManuallyCorrected ? correctedDigits.map(String) : null,
-      isManuallyCorrected,
-      sources: Array.isArray(parsed.sources) ? parsed.sources : [],
-      conflictSnapshots: Array.isArray(parsed.conflictSnapshots)
-        ? parsed.conflictSnapshots
-        : [],
-    };
-  } catch {
-    throw new Error('Corrupt saved draw result');
-  }
-}
-
-function rowValues(record, identity) {
-  const now = new Date().toISOString();
-  const nextRecord = { ...record, id: identity };
-  const {
-    originalResult,
-    correctedResult,
-    isManuallyCorrected,
-    ...storedRecord
-  } = nextRecord;
-  const originalCombination = formatCombination(originalResult ?? nextRecord.result);
-  const valueByColumn = {
-    id: identity,
-    source_id: nullableValue(nextRecord.sourceId),
-    game_code: nullableValue(nextRecord.gameCode),
-    game_name: nullableValue(nextRecord.gameName),
-    draw_date: nullableValue(nextRecord.drawDate) ?? '',
-    slot: nullableValue(nextRecord.slot ?? nextRecord.drawNumber),
-    numbers: formatCombination(nextRecord.result),
-    original_combination: originalCombination || null,
-    corrected_combination: isManuallyCorrected && Array.isArray(correctedResult)
-      ? formatCombination(correctedResult)
-      : null,
-    is_manually_corrected: isManuallyCorrected ? 1 : 0,
-    extra_numbers: nullableValue(nextRecord.extraNumbers),
-    prize_amount: nullableValue(nextRecord.jackpot),
-    currency: nullableValue(nextRecord.currency),
-    winners_count: nullableValue(nextRecord.totalWinners),
-    winners_status: nullableValue(nextRecord.winnersStatus),
-    server_time: nullableValue(nextRecord.serverTime),
-    fetched_at: timestampValue(nextRecord.fetchedAt) ?? now,
-    updated_at: now,
-    // The JSON copy stays API-owned. Manual corrections live only in their
-    // dedicated columns, so the API value and the displayed value never mix.
-    record_json: JSON.stringify({
-      ...storedRecord,
-      result: Array.isArray(originalResult) ? originalResult : nextRecord.result,
-    }),
-  };
-
-  return RESULT_COLUMNS.map((column) => valueByColumn[column] ?? null);
-}
-
-const OVERLAY_FIELDS = Object.freeze([
-  'lottery',
-  'drawNumber',
-  'drawTime',
-  'gameCode',
-  'gameName',
-  'slot',
-  'sourceId',
-  'drawId',
-  'serverTime',
-  'timezone',
-  'jackpot',
-  'currency',
-  'totalWinners',
-  'collectedAt',
-]);
-
-// Capture timestamps change on every request. Correction checks compare only
-// API-owned result fields, so an unchanged draw is not rewritten.
-const API_FINGERPRINT_FIELDS = Object.freeze([
-  'lottery',
-  'drawNumber',
-  'drawTime',
-  'gameCode',
-  'gameName',
-  'slot',
-  'sourceId',
-  'drawId',
-  'serverTime',
-  'timezone',
-  'jackpot',
-  'currency',
-  'totalWinners',
-  'winnersStatus',
-  'provisional',
-  'result',
-  'sources',
-  'conflict',
-  'conflictSnapshots',
-]);
-
-function fingerprintValue(value) {
-  if (Array.isArray(value)) {
-    return value.map(fingerprintValue).sort((left, right) =>
-      JSON.stringify(left).localeCompare(JSON.stringify(right))
-    );
-  }
-  if (value && typeof value === 'object') {
-    return Object.keys(value).sort().map((key) => [key, fingerprintValue(value[key])]);
-  }
-  return value ?? null;
-}
-
-function apiFingerprint(record) {
-  return JSON.stringify(
-    API_FINGERPRINT_FIELDS.map((field) => fingerprintValue(record[field]))
-  );
-}
-
-function hasPublishedDigits(result) {
-  return Array.isArray(result)
-    && result.length === 3
-    && result.every((digit) => /^\d$/.test(String(digit)));
-}
-
-function overlayMetadata(base, incoming) {
-  const next = { ...base };
-  for (const field of OVERLAY_FIELDS) {
-    const value = incoming[field];
-    if (value !== null && value !== undefined && value !== '') next[field] = value;
-  }
-  return next;
-}
-
-function mergeForStorage(existing, incoming) {
-  const identity = incoming.id;
-  const normalizedIncoming = {
-    ...incoming,
-    id: identity,
-    result: Array.isArray(incoming.result) ? incoming.result.map(String) : [],
-    sources: Array.isArray(incoming.sources) ? incoming.sources : [],
-    conflictSnapshots: Array.isArray(incoming.conflictSnapshots)
-      ? incoming.conflictSnapshots
-      : [],
-  };
-  if (!existing) return normalizedIncoming;
-
-  // A pending row can have no digits yet. Filling those digits is an update,
-  // not a conflicting result, so it must not be frozen by mergeRecords.
-  const shouldAdoptNumbers =
-    !hasPublishedDigits(existing.result) && hasPublishedDigits(normalizedIncoming.result);
-  const mergedBySource = mergeRecords([existing], [normalizedIncoming]).records[0] ?? existing;
-  const merged = shouldAdoptNumbers
-    ? {
-        ...mergedBySource,
-        result: [...normalizedIncoming.result],
-        conflict: existing.conflict === true,
-        conflictSnapshots: Array.isArray(existing.conflictSnapshots)
-          ? existing.conflictSnapshots
-          : [],
-      }
-    : mergedBySource;
-
-  const winnersStatus = preferredWinnersStatus(
-    existing.winnersStatus,
-    normalizedIncoming.winnersStatus
-  );
-  const provisional = winnersStatus === 'final'
-    ? false
-    : winnersStatus
-      ? true
-      : existing.provisional ?? normalizedIncoming.provisional;
-
+  const effectiveDigits = correctedDigits ?? rawDigits;
+  const winnersStatus = row.winnersStatus ?? null;
+  const slot = row.slot;
+  const session = getDrawSession({ slot, gameCode: slot, drawTime: slot });
   return {
-    ...overlayMetadata(merged, normalizedIncoming),
-    id: identity,
+    id: row.id,
+    lottery: '3DL',
+    sourceId: row.id.startsWith('v2-source-') ? row.id.slice('v2-source-'.length) : null,
+    gameName: '3D Lotto',
+    gameCode: session ? `3d_lotto_${session}` : null,
+    drawNumber: slot,
+    slot,
+    drawDate: row.drawDate,
+    result: effectiveDigits,
+    originalResult: digitsFromText(row.correctionOriginalResult) ?? rawDigits,
+    correctedResult: correctedDigits,
+    correctedAt: row.correctedAt ?? null,
+    isManuallyCorrected: correctedDigits !== null,
+    jackpot: row.jackpot === null || row.jackpot === undefined
+      ? null
+      : String(row.jackpot),
+    totalWinners: row.totalWinners ?? null,
     winnersStatus,
-    provisional,
-    fetchedAt: newerTimestamp(existing.fetchedAt, normalizedIncoming.fetchedAt),
-    lastVerifiedAt: newerTimestamp(
-      existing.lastVerifiedAt,
-      normalizedIncoming.lastVerifiedAt
-    ) ?? existing.lastVerifiedAt ?? normalizedIncoming.lastVerifiedAt ?? null,
-    lastSuccessfulCaptureAt: newerTimestamp(
-      existing.lastSuccessfulCaptureAt,
-      normalizedIncoming.lastSuccessfulCaptureAt
-    ),
+    provisional: winnersStatus === 'pending' || winnersStatus === 'unknown',
+    fetchedAt: row.fetchedAt ?? null,
+    updatedAt: row.updatedAt ?? null,
   };
 }
 
 async function upsertRecordsInTransaction(db, records, stats, options = {}) {
-  const { allowedDrawDate = null, skipUnchanged = false } = options;
+  const { allowedDrawDate = null } = options;
   const insertedCollector = options.insertedRecords;
   const updatedCollector = options.updatedRecords;
+  const inputRecords = Array.isArray(records) ? records : [];
+  const drawIdentities = await getExistingDrawIdentities(db, inputRecords);
 
-  for (const record of Array.isArray(records) ? records : []) {
+  for (const record of inputRecords) {
     if (allowedDrawDate && record.drawDate !== allowedDrawDate) {
       stats.skipped += 1;
       continue;
     }
 
-    const identity = getStorageIdentity(record);
-    if (!identity) {
+    const recordIdentity = getStorageIdentity(record);
+    const digits = normalizedDigits(record?.result);
+    const drawDate = record?.drawDate;
+    const slot = textValue(record?.slot ?? record?.drawNumber ?? record?.gameCode);
+    const session = getDrawSession(record);
+    const aliasIdentity = !textValue(record?.sourceId)
+      ? drawIdentities.get(drawIdentityKey(drawDate, session))
+      : null;
+    const identity = aliasIdentity ?? recordIdentity;
+    if (!identity || !validDrawDate(drawDate) || !slot || !digits) {
       stats.skipped += 1;
       continue;
     }
 
     const previousRow = await db.getFirstAsync(
-      'SELECT * FROM lotto_results WHERE id = ?',
+      `SELECT r.result, c.correctedResult
+       ${JOINED_RESULTS_SQL}
+       WHERE r.id = ?`,
       [identity]
     );
-    const existing = previousRow ? parseStoredRecord(previousRow) : null;
+    const fetchedAt = timestampValue(record.fetchedAt);
+    const updatedAt = timestampValue(record.updatedAt) ?? new Date().toISOString();
 
-    // Merge against the API-side digits, never the manual correction. An API
-    // update therefore compares original-to-original and still lands while a
-    // correction is active.
-    const apiExisting = existing
-      ? {
-          ...existing,
-          result: Array.isArray(existing.originalResult)
-            ? existing.originalResult
-            : existing.result,
-        }
-      : null;
-    const mergedApi = mergeForStorage(apiExisting, { ...record, id: identity });
-
-    const hasActiveCorrection = Boolean(
-      existing?.isManuallyCorrected && existing.correctedResult
-    );
-    // mergeRecords freezes a conflicting API digit change. With an active
-    // correction that freeze must not hide the new API value, so compare the
-    // published digits separately before deciding the row is unchanged.
-    const originalDigitsChanged =
-      hasActiveCorrection &&
-      hasPublishedDigits(record.result) &&
-      formatCombination(record.result) !== formatCombination(apiExisting?.result ?? []);
-
-    if (
-      skipUnchanged &&
-      apiExisting &&
-      !originalDigitsChanged &&
-      apiFingerprint(apiExisting) === apiFingerprint(mergedApi)
-    ) {
+    if (previousRow && previousRow.result === digits) {
+      if (fetchedAt) {
+        await db.runAsync(
+          'UPDATE results_v2 SET fetchedAt = ? WHERE id = ?',
+          [fetchedAt, identity]
+        );
+      }
       stats.unchanged += 1;
       continue;
     }
 
-    // The latest API value always replaces the stored original. If the API
-    // supplied no new published digits, the previously stored original stays.
-    const originalResult =
-      hasActiveCorrection && hasPublishedDigits(record.result)
-        ? record.result.map(String)
-        : mergedApi.result;
-    const effectiveResult = hasActiveCorrection
-      ? existing.correctedResult
-      : originalResult;
-    const nextRecord = {
-      ...mergedApi,
+    const valuesByColumn = {
       id: identity,
-      result: effectiveResult,
-      originalResult: Array.isArray(originalResult) ? originalResult : [],
-      correctedResult: hasActiveCorrection ? existing.correctedResult : null,
-      isManuallyCorrected: hasActiveCorrection,
+      drawDate,
+      slot,
+      result: digits,
+      jackpot: normalizedNumber(record.jackpot),
+      totalWinners: normalizedNumber(record.totalWinners, true),
+      winnersStatus: ['pending', 'final', 'unknown'].includes(record.winnersStatus)
+        ? record.winnersStatus
+        : null,
+      fetchedAt,
+      updatedAt,
     };
-
-    const values = rowValues(nextRecord, identity);
+    const values = RESULTS_V2_TABLE_COLUMNS.map((column) => valuesByColumn[column] ?? null);
+    const effectiveResult = previousRow?.correctedResult ?? digits;
     const writeOutcome = {
       id: identity,
-      numbers: formatCombination(effectiveResult),
-      drawDate: nextRecord.drawDate ?? '',
-      gameCode: nextRecord.gameCode ?? null,
+      numbers: effectiveResult,
+      drawDate,
+      gameCode: session ? `3d_lotto_${session}` : null,
     };
-    if (existing) {
-      await db.runAsync(UPDATE_RESULT_SQL, [...values.slice(1), identity]);
+    if (previousRow) {
+      await db.runAsync(
+        `UPDATE results_v2
+         SET drawDate = ?, slot = ?, result = ?, jackpot = ?, totalWinners = ?,
+             winnersStatus = ?, fetchedAt = ?, updatedAt = ?
+         WHERE id = ?`,
+        [...values.slice(1), identity]
+      );
       stats.updated += 1;
       updatedCollector?.push(writeOutcome);
     } else {
@@ -440,6 +248,8 @@ async function upsertRecordsInTransaction(db, records, stats, options = {}) {
       stats.inserted += 1;
       insertedCollector?.push(writeOutcome);
     }
+    const identityKey = drawIdentityKey(drawDate, session);
+    if (identityKey) drawIdentities.set(identityKey, identity);
   }
 
   return stats;
@@ -466,6 +276,40 @@ function emptyUpsertStats() {
   return { inserted: 0, updated: 0, skipped: 0, unchanged: 0 };
 }
 
+function drawIdentityKey(drawDate, session) {
+  return session ? `${drawDate}|${session}` : null;
+}
+
+async function getExistingDrawIdentities(db, records) {
+  const dates = [...new Set(
+    records
+      .map((record) => record?.drawDate)
+      .filter((drawDate) => validDrawDate(drawDate))
+  )];
+  const identities = new Map();
+
+  for (let index = 0; index < dates.length; index += DRAW_IDENTITY_QUERY_BATCH_SIZE) {
+    const batch = dates.slice(index, index + DRAW_IDENTITY_QUERY_BATCH_SIZE);
+    const rows = await db.getAllAsync(
+      `SELECT id, drawDate, slot FROM results_v2
+       WHERE drawDate IN (${batch.map(() => '?').join(', ')})
+       ORDER BY drawDate DESC, id DESC`,
+      batch
+    );
+    for (const row of rows ?? []) {
+      const session = getDrawSession({
+        slot: row.slot,
+        gameCode: row.slot,
+        drawTime: row.slot,
+      });
+      const key = drawIdentityKey(row.drawDate, session);
+      if (key && !identities.has(key)) identities.set(key, row.id);
+    }
+  }
+
+  return identities;
+}
+
 /**
  * Post-transaction Collection match evaluation. Runs only after the results
  * transaction committed, so a failed write never queues a notification.
@@ -488,7 +332,7 @@ async function runCollectionMatchEvaluation({ insertedRecords = [], updatedRecor
   }
 }
 
-/** Inserts or updates records atomically. Conflicting digits are never replaced. */
+/** Inserts or updates validated three-digit result records atomically. */
 export async function upsertRecords(records, options = {}) {
   const db = await getResultsDatabase();
   const matchInput = { insertedRecords: [], updatedRecords: [] };
@@ -503,11 +347,11 @@ export async function upsertRecords(records, options = {}) {
   return stats;
 }
 
-/** Reads one draw by its stored identity. */
+/** Reads one draw, including its effective corrected result. */
 export async function getResultById(id) {
   const db = await getResultsDatabase();
   const row = await db.getFirstAsync(
-    'SELECT * FROM lotto_results WHERE id = ?',
+    `${SELECT_RESULTS_SQL} WHERE r.id = ?`,
     [id]
   );
   return row ? parseStoredRecord(row) : null;
@@ -523,10 +367,7 @@ function correctionMatchOutcome(record, numbers) {
 }
 
 /**
- * Applies a manual correction without touching the API-owned original.
- *
- * Only the displayed combination and the correction columns change. The
- * stored record id and every draw metadata field stay as they were.
+ * Applies a manual correction while keeping the latest API value in results_v2.
  */
 export async function applyResultCorrection({ id, correctedDigits } = {}) {
   const digitsText = typeof correctedDigits === 'string'
@@ -540,7 +381,7 @@ export async function applyResultCorrection({ id, correctedDigits } = {}) {
   let outcome;
   await db.withExclusiveTransactionAsync(async (txn) => {
     const row = await txn.getFirstAsync(
-      'SELECT * FROM lotto_results WHERE id = ?',
+      `${SELECT_RESULTS_SQL} WHERE r.id = ?`,
       [id]
     );
     if (!row) throw new Error('Draw result not found');
@@ -548,23 +389,26 @@ export async function applyResultCorrection({ id, correctedDigits } = {}) {
     const record = parseStoredRecord(row);
     if (!record) throw new Error('Draw result not found');
 
-    const correctedResult = digitsText.split('');
+    const correctedResult = digitsText;
+    const now = new Date().toISOString();
     await txn.runAsync(
-      `UPDATE lotto_results
-       SET corrected_combination = ?, is_manually_corrected = 1,
-           numbers = ?, updated_at = ?
-       WHERE id = ?`,
-      [digitsText, digitsText, new Date().toISOString(), id]
+      `INSERT INTO result_corrections (drawId, originalResult, correctedResult, correctedAt)
+       VALUES (?, ?, ?, ?)
+       ON CONFLICT(drawId) DO UPDATE SET correctedResult = excluded.correctedResult,
+         correctedAt = excluded.correctedAt`,
+      [id, formatCombination(record.originalResult), correctedResult, now]
     );
-
+    if (formatCombination(record.result) !== correctedResult) {
+      await txn.runAsync('UPDATE results_v2 SET updatedAt = ? WHERE id = ?', [now, id]);
+    }
+    const updatedRow = await txn.getFirstAsync(
+      `${SELECT_RESULTS_SQL} WHERE r.id = ?`,
+      [id]
+    );
+    const updatedRecord = parseStoredRecord(updatedRow);
     outcome = {
-      record: {
-        ...record,
-        result: correctedResult,
-        correctedResult,
-        isManuallyCorrected: true,
-      },
-      matchOutcome: correctionMatchOutcome(record, digitsText),
+      record: updatedRecord,
+      matchOutcome: correctionMatchOutcome(updatedRecord, correctedResult),
     };
   });
 
@@ -574,41 +418,36 @@ export async function applyResultCorrection({ id, correctedDigits } = {}) {
   return outcome.record;
 }
 
-/** Clears a manual correction and displays the latest API combination. */
+/** Removes a correction and reveals the latest raw API result. */
 export async function restoreOriginalResult(id) {
   const db = await getResultsDatabase();
   let outcome;
   await db.withExclusiveTransactionAsync(async (txn) => {
     const row = await txn.getFirstAsync(
-      'SELECT * FROM lotto_results WHERE id = ?',
+      `${SELECT_RESULTS_SQL} WHERE r.id = ?`,
       [id]
     );
     if (!row) throw new Error('Draw result not found');
 
     const record = parseStoredRecord(row);
     if (!record) throw new Error('Draw result not found');
-
-    const originalDigits = Array.isArray(record.originalResult)
-      ? record.originalResult
-      : [];
-    const originalText = formatCombination(originalDigits);
-
-    await txn.runAsync(
-      `UPDATE lotto_results
-       SET corrected_combination = NULL, is_manually_corrected = 0,
-           numbers = ?, updated_at = ?
-       WHERE id = ?`,
-      [originalText, new Date().toISOString(), id]
+    const rawResult = formatCombination(record.originalResult);
+    const now = new Date().toISOString();
+    const deleted = await txn.runAsync(
+      'DELETE FROM result_corrections WHERE drawId = ?',
+      [id]
     );
-
+    if (Number(deleted?.changes ?? (record.isManuallyCorrected ? 1 : 0)) > 0) {
+      await txn.runAsync('UPDATE results_v2 SET updatedAt = ? WHERE id = ?', [now, id]);
+    }
+    const updatedRow = await txn.getFirstAsync(
+      `${SELECT_RESULTS_SQL} WHERE r.id = ?`,
+      [id]
+    );
+    const updatedRecord = parseStoredRecord(updatedRow);
     outcome = {
-      record: {
-        ...record,
-        result: originalDigits,
-        correctedResult: null,
-        isManuallyCorrected: false,
-      },
-      matchOutcome: correctionMatchOutcome(record, originalText),
+      record: updatedRecord,
+      matchOutcome: correctionMatchOutcome(updatedRecord, rawResult),
     };
   });
 
@@ -722,16 +561,20 @@ export async function getResultsSyncState() {
   return { ...syncStateFromMetadata(metadata), drawMonths };
 }
 
-function buildDayExpression(days, params) {
+function buildDayExpression(days, params, dateExpression = RESULTS_DATE_EXPRESSION) {
   const selectedDays = normalizeSelectedDays(days);
   if (selectedDays.length === 0) return null;
 
   const placeholders = selectedDays.map(() => '?').join(', ');
   for (const day of selectedDays) params.push(String(day).padStart(2, '0'));
-  return `/* day-filter */ (substr(draw_date, 9, 2) IN (${placeholders}))`;
+  return `/* day-filter */ (substr(${dateExpression}, 9, 2) IN (${placeholders}))`;
 }
 
-function buildDigitMatchExpression(query, params) {
+function buildDigitMatchExpression(
+  query,
+  params,
+  resultExpression = EFFECTIVE_RESULT_EXPRESSION
+) {
   const terms = parseCombinationSearchTerms(query);
   if (terms.length === 0) return null;
 
@@ -739,7 +582,7 @@ function buildDigitMatchExpression(query, params) {
     const digitClauses = [];
     for (const [digit, count] of term.counts) {
       digitClauses.push(
-        `(length(numbers) - length(replace(numbers, ?, '')) >= ?)`
+        `(length(${resultExpression}) - length(replace(${resultExpression}, ?, '')) >= ?)`
       );
       params.push(digit, count);
     }
@@ -760,7 +603,7 @@ function buildResultFilters({
   const params = [];
 
   if (typeof date === 'string' && date) {
-    conditions.push('draw_date = ?');
+    conditions.push(`${RESULTS_DATE_EXPRESSION} = ?`);
     params.push(date);
   } else {
     const months = Array.isArray(month) ? [...new Set(month)] : month ? [month] : [];
@@ -772,7 +615,7 @@ function buildResultFilters({
     if (validRanges.length) {
       const expressions = validRanges.map(({ start, end }) => {
         params.push(start, end);
-        return '(draw_date >= ? AND draw_date < ?)';
+        return `(${RESULTS_DATE_EXPRESSION} >= ? AND ${RESULTS_DATE_EXPRESSION} < ?)`;
       });
       conditions.push(expressions.length === 1 ? expressions[0] : `(${expressions.join(' OR ')})`);
     }
@@ -802,7 +645,7 @@ export async function getResultsPage({
   const { where, params: filterParams } = buildResultFilters({ date, month, days, query });
   const whereSql = where ? `WHERE ${where} ` : '';
   const rows = await db.getAllAsync(
-    `SELECT * FROM lotto_results ${whereSql}ORDER BY draw_date DESC, id DESC LIMIT ?`,
+    `${SELECT_RESULTS_SQL} ${whereSql}ORDER BY r.drawDate DESC, r.id DESC LIMIT ?`,
     [...filterParams, pageSize]
   );
   return (rows ?? []).map(parseStoredRecord).filter(Boolean);
@@ -822,15 +665,19 @@ export async function getDrawDates({
     conditions: filterConditions,
     params: filterParams,
   } = buildResultFilters({ date, month, days, query });
-  const conditions = ['draw_date IS NOT NULL', "draw_date <> ''", ...filterConditions];
+  const conditions = [
+    'r.drawDate IS NOT NULL',
+    "r.drawDate <> ''",
+    ...filterConditions,
+  ];
   if (before) {
-    conditions.push('/* before-date */ draw_date < ?');
+    conditions.push(`/* before-date */ ${RESULTS_DATE_EXPRESSION} < ?`);
     filterParams.push(before);
   }
   const rows = await db.getAllAsync(
-    `SELECT DISTINCT draw_date FROM lotto_results
+    `SELECT DISTINCT r.drawDate AS draw_date ${JOINED_RESULTS_SQL}
      WHERE ${conditions.join(' AND ')}
-     ORDER BY draw_date DESC LIMIT ?`,
+     ORDER BY r.drawDate DESC LIMIT ?`,
     [...filterParams, pageSize]
   );
   return (rows ?? [])
@@ -841,8 +688,8 @@ export async function getDrawDates({
 export async function getDrawMonths() {
   const db = await getResultsDatabase();
   const rows = await db.getAllAsync(
-    `SELECT DISTINCT substr(draw_date, 1, 7) AS month FROM lotto_results
-     WHERE draw_date IS NOT NULL AND draw_date <> ''
+    `SELECT DISTINCT substr(r.drawDate, 1, 7) AS month ${JOINED_RESULTS_SQL}
+     WHERE r.drawDate IS NOT NULL AND r.drawDate <> ''
      ORDER BY month DESC`
   );
 
@@ -867,14 +714,17 @@ async function getMatchingResultInfo(query, { date = null, month = null, days = 
   const { where, params } = buildResultFilters({ date, month, days, searchQuery: query });
   const whereSql = where ? `WHERE ${where} ` : '';
   const rows = await db.getAllAsync(
-    `SELECT id, numbers, draw_date FROM lotto_results ${whereSql}ORDER BY draw_date DESC, id DESC`,
+    `SELECT r.id, ${EFFECTIVE_RESULT_EXPRESSION} AS effectiveResult,
+       r.drawDate AS draw_date
+     ${JOINED_RESULTS_SQL} ${whereSql}
+     ORDER BY r.drawDate DESC, r.id DESC`,
     params
   );
 
   const ids = new Set();
   const dates = new Set();
   for (const row of rows ?? []) {
-    if (!row?.id || !combinationMatchesSearchQuery(row.numbers, query)) continue;
+    if (!row?.id || !combinationMatchesSearchQuery(row.effectiveResult, query)) continue;
     ids.add(row.id);
     if (typeof row.draw_date === 'string' && row.draw_date.length > 0) {
       dates.add(row.draw_date);
@@ -908,15 +758,18 @@ export async function getSearchFilteredPage({
   for (let index = 0; index < pageDates.length; index += SEARCH_DATE_BATCH_SIZE) {
     const batch = pageDates.slice(index, index + SEARCH_DATE_BATCH_SIZE);
     const rows = await db.getAllAsync(
-      `SELECT * FROM lotto_results WHERE draw_date IN (${batch.map(() => '?').join(', ')})
-       ORDER BY draw_date DESC, id DESC`,
+      `${SELECT_RESULTS_SQL} WHERE r.drawDate IN (${batch.map(() => '?').join(', ')})
+       ORDER BY r.drawDate DESC, r.id DESC`,
       batch
     );
     for (const row of rows) {
       const record = parseStoredRecord(row);
       if (!record) continue;
       records.push(record);
-      if (row.id && combinationMatchesSearchQuery(row.numbers, searchQuery)) {
+      if (row.id && combinationMatchesSearchQuery(
+        row.correctedResult ?? row.result,
+        searchQuery
+      )) {
         matchingIds.push(row.id);
       }
     }
@@ -931,9 +784,11 @@ export async function getSearchFilteredPage({
 
 // This SQL expression is the database-side equivalent of getDigitSum. It is
 // used only to narrow candidate dates; the shared JS utilities decide matches.
-const SQL_DIGIT_SUM = `CASE WHEN length(numbers) = 3 AND numbers NOT GLOB '*[^0-9]*'
-  THEN CAST(substr(numbers, 1, 1) AS INTEGER) + CAST(substr(numbers, 2, 1) AS INTEGER)
-    + CAST(substr(numbers, 3, 1) AS INTEGER) END`;
+const SQL_DIGIT_SUM = `CASE WHEN length(${EFFECTIVE_RESULT_EXPRESSION}) = 3
+  AND ${EFFECTIVE_RESULT_EXPRESSION} NOT GLOB '*[^0-9]*'
+  THEN CAST(substr(${EFFECTIVE_RESULT_EXPRESSION}, 1, 1) AS INTEGER)
+    + CAST(substr(${EFFECTIVE_RESULT_EXPRESSION}, 2, 1) AS INTEGER)
+    + CAST(substr(${EFFECTIVE_RESULT_EXPRESSION}, 3, 1) AS INTEGER) END`;
 const SUM_CANDIDATE_BATCH = 40;
 export const SUM_RESULTS_PAGE_SIZE = 50;
 
@@ -950,16 +805,24 @@ export async function getSumFilteredPage({
 
   while (true) {
     const { conditions, params } = buildResultFilters({ date, month, days });
-    conditions.push("draw_date <> ''");
+    conditions.push("r.drawDate <> ''");
     if (cursor) {
-      conditions.push('draw_date < ?');
+      conditions.push('r.drawDate < ?');
       params.push(cursor);
     }
     const digitParams = [];
-    const digitMatch = buildDigitMatchExpression(searchQuery, digitParams);
+    const digitMatch = buildDigitMatchExpression(
+      searchQuery,
+      digitParams,
+      'COALESCE(matchedCorrection.correctedResult, matched.result)'
+    );
     if (digitMatch) {
-      conditions.push(`EXISTS (SELECT 1 FROM lotto_results AS matched
-        WHERE matched.draw_date = candidates.draw_date AND ${digitMatch})`);
+      conditions.push(`EXISTS (
+        SELECT 1 FROM results_v2 AS matched
+        LEFT JOIN result_corrections AS matchedCorrection
+          ON matchedCorrection.drawId = matched.id
+        WHERE matched.drawDate = r.drawDate AND ${digitMatch}
+      )`);
       params.push(...digitParams);
     }
     let having = '';
@@ -972,18 +835,19 @@ export async function getSumFilteredPage({
     }
     params.push(SUM_CANDIDATE_BATCH);
     const candidateRows = await db.getAllAsync(
-      `SELECT draw_date FROM lotto_results AS candidates
+      `SELECT r.drawDate AS draw_date
+       ${JOINED_RESULTS_SQL}
        WHERE ${conditions.join(' AND ')}
-       GROUP BY draw_date ${having}
-       ORDER BY draw_date DESC LIMIT ?`,
+       GROUP BY r.drawDate ${having}
+       ORDER BY r.drawDate DESC LIMIT ?`,
       params
     );
     if (!candidateRows.length) return { records, matchingIds, dates, hasMore: false, cursor: null };
 
     const candidateDates = candidateRows.map((row) => row.draw_date);
     const rows = await db.getAllAsync(
-      `SELECT * FROM lotto_results WHERE draw_date IN (${candidateDates.map(() => '?').join(', ')})
-       ORDER BY draw_date DESC, id DESC`,
+      `${SELECT_RESULTS_SQL} WHERE r.drawDate IN (${candidateDates.map(() => '?').join(', ')})
+       ORDER BY r.drawDate DESC, r.id DESC`,
       candidateDates
     );
     const parsedRecords = rows.map(parseStoredRecord).filter(Boolean);
@@ -1019,7 +883,7 @@ export async function getRecordCount({ date = null, month = null, days = [], que
   const { where, params } = buildResultFilters({ date, month, days, query });
   const whereSql = where ? ` WHERE ${where}` : '';
   const row = await db.getFirstAsync(
-    `SELECT COUNT(*) AS count FROM lotto_results${whereSql}`,
+    `SELECT COUNT(*) AS count ${JOINED_RESULTS_SQL}${whereSql}`,
     params
   );
   return Number(row?.count ?? 0);

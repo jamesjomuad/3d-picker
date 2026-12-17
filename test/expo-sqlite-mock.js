@@ -23,6 +23,25 @@ const RESULT_COLUMNS = [
   'record_json',
 ];
 
+const RESULTS_V2_COLUMNS = [
+  'id',
+  'drawDate',
+  'slot',
+  'result',
+  'jackpot',
+  'totalWinners',
+  'winnersStatus',
+  'fetchedAt',
+  'updatedAt',
+];
+
+const CORRECTION_COLUMNS = [
+  'drawId',
+  'originalResult',
+  'correctedResult',
+  'correctedAt',
+];
+
 const COLLECTION_COLUMNS = [
   'id',
   'combination',
@@ -54,11 +73,14 @@ const TAGGABLE_COLUMNS = [
 
 const state = {
   rows: new Map(),
+  resultsV2: new Map(),
+  corrections: new Map(),
   metadata: new Map(),
   collectionRows: new Map(),
   collectionMetadata: new Map(),
   tags: new Map(),
   taggables: new Map(),
+  schemaObjects: new Set(),
   userVersion: 0,
   openedNames: [],
   activeTransactions: 0,
@@ -67,6 +89,8 @@ const state = {
 function snapshotState() {
   return {
     rows: new Map([...state.rows].map(([key, value]) => [key, { ...value }])),
+    resultsV2: new Map([...state.resultsV2].map(([key, value]) => [key, { ...value }])),
+    corrections: new Map([...state.corrections].map(([key, value]) => [key, { ...value }])),
     metadata: new Map(state.metadata),
     collectionRows: new Map(
       [...state.collectionRows].map(([key, value]) => [key, { ...value }])
@@ -74,23 +98,40 @@ function snapshotState() {
     collectionMetadata: new Map(state.collectionMetadata),
     tags: new Map([...state.tags].map(([key, value]) => [key, { ...value }])),
     taggables: new Map([...state.taggables].map(([key, value]) => [key, { ...value }])),
+    schemaObjects: new Set(state.schemaObjects),
     userVersion: state.userVersion,
   };
 }
 
 function restoreState(snapshot) {
   state.rows = snapshot.rows;
+  state.resultsV2 = snapshot.resultsV2;
+  state.corrections = snapshot.corrections;
   state.metadata = snapshot.metadata;
   state.collectionRows = snapshot.collectionRows;
   state.collectionMetadata = snapshot.collectionMetadata;
   state.tags = snapshot.tags;
   state.taggables = snapshot.taggables;
+  state.schemaObjects = snapshot.schemaObjects;
   state.userVersion = snapshot.userVersion;
 }
 
-function matchLimit(params) {
+function matchLimit(params, sql) {
+  if (!/LIMIT\s*\?/i.test(sql)) return Infinity;
   const value = params[params.length - 1];
   return Number.isFinite(value) && value > 0 ? value : Infinity;
+}
+
+function activeResultRows() {
+  return [...state.resultsV2.values()].map((row) => {
+    const correction = state.corrections.get(row.id);
+    return {
+      ...row,
+      correctionOriginalResult: correction?.originalResult ?? null,
+      correctedResult: correction?.correctedResult ?? null,
+      correctedAt: correction?.correctedAt ?? null,
+    };
+  });
 }
 
 function likeNeedle(value) {
@@ -107,17 +148,14 @@ function rowMatchesDigitSearch(row, sql, params, startIndex) {
 
   let index = startIndex;
   let matchesAnyTerm = false;
-  const clausePattern =
-    /length\(numbers\)\s*-\s*length\(replace\(numbers,\s*\?,\s*''\)\)\s*>=\s*\?/gi;
-
   for (const termPart of termParts) {
-    const clauses = [...termPart.matchAll(clausePattern)];
+    const clauses = [...termPart.matchAll(/>=\s*\?/g)];
     let matchesTerm = clauses.length > 0;
     for (const _clause of clauses) {
       const digit = String(params[index]);
       const required = Number(params[index + 1]);
       index += 2;
-      const available = [...String(row.numbers ?? '')]
+      const available = [...String(row.correctedResult ?? row.result ?? row.numbers ?? '')]
         .filter((value) => value === digit).length;
       if (!Number.isFinite(required) || available < required) matchesTerm = false;
     }
@@ -129,13 +167,14 @@ function rowMatchesDigitSearch(row, sql, params, startIndex) {
 
 function rowMatchesDayFilter(row, sql, params, startIndex) {
   const clause = sql.match(
-    /\/\* day-filter \*\/\s*\(substr\(draw_date,\s*9,\s*2\)\s*IN\s*\(([^)]*)\)\)/i
+    /\/\* day-filter \*\/\s*\(substr\([^,]+,\s*9,\s*2\)\s*IN\s*\(([^)]*)\)\)/i
   );
   if (!clause) return { matches: true, nextIndex: startIndex };
 
   const count = (clause[1].match(/\?/g) ?? []).length;
   const selectedDays = params.slice(startIndex, startIndex + count).map(String);
-  const day = typeof row.draw_date === 'string' ? row.draw_date.slice(8, 10) : '';
+  const drawDate = row.drawDate ?? row.draw_date;
+  const day = typeof drawDate === 'string' ? drawDate.slice(8, 10) : '';
   return {
     matches: selectedDays.includes(day),
     nextIndex: startIndex + count,
@@ -145,25 +184,27 @@ function rowMatchesDayFilter(row, sql, params, startIndex) {
 function rowMatchesFilters(row, sql, params = []) {
   let index = 0;
 
-  const dateList = sql.match(/draw_date IN\s*\(([^)]*)\)/i);
+  const dateList = sql.match(/(?:r\.)?drawDate IN\s*\(([^)]*)\)|draw_date IN\s*\(([^)]*)\)/i);
   if (dateList) {
-    const count = (dateList[1].match(/\?/g) ?? []).length;
-    if (!params.slice(index, index + count).includes(row.draw_date)) return false;
+    const placeholders = dateList[1] ?? dateList[2] ?? '';
+    const count = (placeholders.match(/\?/g) ?? []).length;
+    if (!params.slice(index, index + count).includes(row.drawDate ?? row.draw_date)) return false;
     index += count;
   }
 
-  if (/draw_date = \?/i.test(sql)) {
-    if (row.draw_date !== params[index]) return false;
+  if (/(?:r\.)?drawDate = \?|draw_date = \?/i.test(sql)) {
+    if ((row.drawDate ?? row.draw_date) !== params[index]) return false;
     index += 1;
   }
 
-  const monthRanges = [...sql.matchAll(/draw_date >= \? AND draw_date < \?/gi)];
+  const monthRanges = [...sql.matchAll(/(?:r\.)?drawDate >= \? AND (?:r\.)?drawDate < \?|draw_date >= \? AND draw_date < \?/gi)];
   if (monthRanges.length) {
-    if (typeof row.draw_date !== 'string') return false;
+    const drawDate = row.drawDate ?? row.draw_date;
+    if (typeof drawDate !== 'string') return false;
     const matches = monthRanges.some((_, rangeIndex) => {
       const start = params[index + rangeIndex * 2];
       const end = params[index + rangeIndex * 2 + 1];
-      return row.draw_date >= start && row.draw_date < end;
+      return drawDate >= start && drawDate < end;
     });
     index += monthRanges.length * 2;
     if (!matches) return false;
@@ -174,8 +215,8 @@ function rowMatchesFilters(row, sql, params = []) {
 
   const digitMatch = rowMatchesDigitSearch(row, sql, params, dayMatch.nextIndex);
   if (!digitMatch.matches) return false;
-  if (/\/\* before-date \*\/ draw_date < \?/i.test(sql)) {
-    if (row.draw_date >= params[digitMatch.nextIndex]) return false;
+  if (/\/\* before-date \*\/\s*(?:r\.)?drawDate < \?|draw_date < \?/i.test(sql)) {
+    if ((row.drawDate ?? row.draw_date) >= params[digitMatch.nextIndex]) return false;
   }
   return true;
 }
@@ -201,12 +242,39 @@ function applyImplementations() {
   database.execAsync.mockImplementation(async (sql) => {
     const versionMatch = /PRAGMA user_version\s*=\s*(\d+)/i.exec(sql);
     if (versionMatch) state.userVersion = Number(versionMatch[1]);
+    for (const match of sql.matchAll(
+      /CREATE\s+(?:UNIQUE\s+)?(?:TABLE|INDEX)\s+IF\s+NOT\s+EXISTS\s+([^\s(]+)/gi
+    )) {
+      state.schemaObjects.add(match[1]);
+    }
     return [];
   });
 
   database.getFirstAsync.mockImplementation(async (sql, params = []) => {
     if (/PRAGMA user_version/i.test(sql)) {
       return { user_version: state.userVersion };
+    }
+    if (/SELECT r\.result, c\.correctedResult\s+FROM results_v2/i.test(sql)) {
+      const row = state.resultsV2.get(params[0]);
+      if (!row) return null;
+      return {
+        result: row.result,
+        correctedResult: state.corrections.get(params[0])?.correctedResult ?? null,
+      };
+    }
+    if (/FROM results_v2 AS r/i.test(sql) && /WHERE r\.id = \?/i.test(sql)) {
+      return activeResultRows().find((row) => row.id === params[0]) ?? null;
+    }
+    if (/SELECT COUNT\(DISTINCT id\) AS count FROM results_v2/i.test(sql)) {
+      return { count: state.resultsV2.size };
+    }
+    if (/SELECT COUNT\(\*\) AS count FROM result_corrections/i.test(sql)) {
+      return { count: state.corrections.size };
+    }
+    if (/SELECT COUNT\(\*\) AS count\s+FROM results_v2/i.test(sql)) {
+      return {
+        count: activeResultRows().filter((row) => rowMatchesFilters(row, sql, params)).length,
+      };
     }
     if (/SELECT \* FROM lotto_results WHERE id = \?/i.test(sql)) {
       const row = state.rows.get(params[0]);
@@ -270,6 +338,90 @@ function applyImplementations() {
   });
 
   database.getAllAsync.mockImplementation(async (sql, params = []) => {
+    if (/FROM sqlite_master/i.test(sql)) {
+      return [...state.schemaObjects]
+        .filter((name) => params.includes(name))
+        .map((name) => ({ name }));
+    }
+
+    if (/PRAGMA foreign_key_check\(result_corrections\)/i.test(sql)) return [];
+
+    if (/SELECT id, drawDate, slot, result, jackpot, totalWinners, winnersStatus, fetchedAt, updatedAt FROM results_v2/i.test(sql)) {
+      return [...state.resultsV2.values()]
+        .sort((a, b) => String(a.id).localeCompare(String(b.id)))
+        .map((row) => Object.fromEntries(
+          RESULTS_V2_COLUMNS.map((column) => [column, row[column] ?? null])
+        ));
+    }
+
+    if (/FROM lotto_results ORDER BY id/i.test(sql)) {
+      return [...state.rows.values()]
+        .sort((a, b) => String(a.id).localeCompare(String(b.id)))
+        .map((row) => Object.fromEntries(
+          RESULT_COLUMNS.map((column) => [column, row[column] === undefined ? null : row[column]])
+        ));
+    }
+
+    if (/FROM result_corrections/i.test(sql) && /ORDER BY drawId/i.test(sql)) {
+      return [...state.corrections.values()]
+        .sort((a, b) => String(a.drawId).localeCompare(String(b.drawId)))
+        .map((row) => Object.fromEntries(
+          CORRECTION_COLUMNS.map((column) => [column, row[column] ?? null])
+        ));
+    }
+
+    if (/FROM results_v2/i.test(sql)) {
+      const rows = activeResultRows().filter((row) => rowMatchesFilters(row, sql, params));
+      const sorted = rows.sort(
+        (a, b) =>
+          String((b.drawDate ?? '')).localeCompare(String(a.drawDate ?? ''))
+          || String(b.id).localeCompare(String(a.id))
+      );
+
+      if (/SELECT DISTINCT substr\(r\.drawDate/i.test(sql)) {
+        return [...new Set(sorted.map((row) => row.drawDate.slice(0, 7)))]
+          .sort().reverse().map((month) => ({ month }));
+      }
+
+      if (/SELECT DISTINCT r\.drawDate AS draw_date/i.test(sql)) {
+        return [...new Set(sorted.map((row) => row.drawDate))]
+          .slice(0, matchLimit(params, sql))
+          .map((draw_date) => ({ draw_date }));
+      }
+
+      if (/SELECT r\.drawDate AS draw_date/i.test(sql)) {
+        return [...new Set(sorted.map((row) => row.drawDate))]
+          .slice(0, matchLimit(params, sql))
+          .map((draw_date) => ({ draw_date }));
+      }
+
+      if (/AS effectiveResult/i.test(sql)) {
+        return sorted.map((row) => ({
+          id: row.id,
+          effectiveResult: row.correctedResult ?? row.result,
+          draw_date: row.drawDate,
+        }));
+      }
+
+      if (/COUNT\(\*\)/i.test(sql)) return [{ count: sorted.length }];
+      if (/r\.\*/i.test(sql) || /SELECT \*/i.test(sql)) {
+        return sorted
+          .slice(0, matchLimit(params, sql))
+          .map((row) => ({ ...row }));
+      }
+
+      const selectedColumns = sql.match(/^SELECT\s+(.+?)\s+FROM/i)?.[1]
+        ?.split(',')
+        .map((column) => column.trim().replace(/^r\./, ''));
+      if (selectedColumns?.length) {
+        return sorted
+          .slice(0, matchLimit(params, sql))
+          .map((row) => Object.fromEntries(
+            selectedColumns.map((column) => [column, row[column] ?? null])
+          ));
+      }
+    }
+
     if (/SELECT id, source_id, game_code, game_name, draw_date, slot, numbers, original_combination, corrected_combination, is_manually_corrected, extra_numbers, prize_amount, currency, winners_count, winners_status, server_time, fetched_at, updated_at, record_json FROM lotto_results/i.test(sql)) {
       return [...state.rows.values()]
         .sort((a, b) => String(a.id).localeCompare(String(b.id)))
@@ -305,7 +457,7 @@ function applyImplementations() {
           .map((row) => row.draw_date)
           .filter((date) => typeof date === 'string' && date.length > 0)
       )].sort().reverse();
-      return dates.slice(0, matchLimit(params)).map((draw_date) => ({ draw_date }));
+      return dates.slice(0, matchLimit(params, sql)).map((draw_date) => ({ draw_date }));
     }
 
     if (/SELECT id, numbers(?:, draw_date)? FROM lotto_results/i.test(sql)) {
@@ -328,7 +480,7 @@ function applyImplementations() {
           String(b.draw_date ?? '').localeCompare(String(a.draw_date ?? '')) ||
           String(b.id).localeCompare(String(a.id))
       );
-      return rows.slice(0, matchLimit(params)).map((row) => Object.fromEntries(
+      return rows.slice(0, matchLimit(params, sql)).map((row) => Object.fromEntries(
         RESULT_COLUMNS.map((column) => [column, row[column] === undefined ? null : row[column]])
       ));
     }
@@ -342,7 +494,7 @@ function applyImplementations() {
           String(b.draw_date ?? '').localeCompare(String(a.draw_date ?? '')) ||
           String(b.id).localeCompare(String(a.id))
       );
-      return rows.slice(0, matchLimit(params)).map(({ record_json }) => ({ record_json }));
+      return rows.slice(0, matchLimit(params, sql)).map(({ record_json }) => ({ record_json }));
     }
 
     if (/SELECT key, value, updated_at FROM collection_metadata/i.test(sql)) {
@@ -518,6 +670,73 @@ function applyImplementations() {
   }));
 
   database.runAsync.mockImplementation(async (sql, params = []) => {
+    if (/INSERT INTO results_v2/i.test(sql)) {
+      const columns = sql.match(/INTO results_v2\s*\(([^)]*)\)/i)?.[1]
+        ?.split(',')
+        .map((column) => column.trim()) ?? RESULTS_V2_COLUMNS;
+      const row = Object.fromEntries(columns.map((column, index) => [column, params[index] ?? null]));
+      state.resultsV2.set(row.id, row);
+      return { changes: 1 };
+    }
+
+    if (/UPDATE results_v2 SET fetchedAt = \? WHERE id = \?/i.test(sql)) {
+      const [fetchedAt, id] = params;
+      const existing = state.resultsV2.get(id);
+      if (!existing) return { changes: 0 };
+      state.resultsV2.set(id, { ...existing, fetchedAt });
+      return { changes: 1 };
+    }
+
+    if (/UPDATE results_v2 SET updatedAt = \? WHERE id = \?/i.test(sql)) {
+      const [updatedAt, id] = params;
+      const existing = state.resultsV2.get(id);
+      if (!existing) return { changes: 0 };
+      state.resultsV2.set(id, { ...existing, updatedAt });
+      return { changes: 1 };
+    }
+
+    if (/UPDATE results_v2\s+SET drawDate = \?, slot = \?, result = \?/i.test(sql)) {
+      const [drawDate, slot, result, jackpot, totalWinners, winnersStatus, fetchedAt, updatedAt, id] = params;
+      const existing = state.resultsV2.get(id);
+      if (!existing) return { changes: 0 };
+      state.resultsV2.set(id, {
+        ...existing,
+        drawDate,
+        slot,
+        result,
+        jackpot,
+        totalWinners,
+        winnersStatus,
+        fetchedAt,
+        updatedAt,
+      });
+      return { changes: 1 };
+    }
+
+    if (/INSERT(?: OR IGNORE)? INTO result_corrections/i.test(sql)) {
+      const [drawId, originalResult, correctedResult, correctedAt] = params;
+      const existing = state.corrections.get(drawId);
+      state.corrections.set(drawId, {
+        drawId,
+        originalResult: existing?.originalResult ?? originalResult,
+        correctedResult,
+        correctedAt,
+      });
+      return { changes: 1 };
+    }
+
+    if (/DELETE FROM result_corrections WHERE drawId = \?/i.test(sql)) {
+      const changed = state.corrections.delete(params[0]);
+      return { changes: changed ? 1 : 0 };
+    }
+
+    if (/DELETE FROM results_v2\s*$/i.test(sql)) {
+      const count = state.resultsV2.size;
+      state.resultsV2.clear();
+      state.corrections.clear();
+      return { changes: count };
+    }
+
     if (/INSERT INTO lotto_results/i.test(sql)) {
       const row = {};
       RESULT_COLUMNS.forEach((column, index) => {
@@ -906,11 +1125,14 @@ function applyImplementations() {
 
 function reset() {
   state.rows.clear();
+  state.resultsV2.clear();
+  state.corrections.clear();
   state.metadata.clear();
   state.collectionRows.clear();
   state.collectionMetadata.clear();
   state.tags.clear();
   state.taggables.clear();
+  state.schemaObjects.clear();
   state.userVersion = 0;
   state.openedNames.length = 0;
   state.activeTransactions = 0;

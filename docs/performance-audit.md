@@ -45,7 +45,13 @@ The fix reads dates in parameterized batches of at most 400, retaining the
 existing ordering, deduplication and complete groups. `EXPLAIN QUERY PLAN`
 for the batched lookup reported
 `SEARCH lotto_results USING INDEX idx_results_draw_date (draw_date=?)`.
-No schema or index was changed.
+That query plan and its timings describe the legacy schema at the time of this
+audit.
+
+On 2026-12-17, Results moved to the additive `results_v2` table. Its date and
+slot indexes now support the same bounded date-group queries; `lotto_results`
+is retained only as a migration/recovery source and is no longer queried by
+the active repository.
 
 ## Search pagination investigation
 

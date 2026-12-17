@@ -12,7 +12,6 @@ import {
 import {
   syncLoadOlder,
   syncRefresh,
-  syncYesterdayCorrections,
 } from '@/features/results/database/results-sync';
 import {
   cancelResultsRequests,
@@ -36,7 +35,6 @@ jest.mock('@/features/results/database/results-repository', () => ({
 jest.mock('@/features/results/database/results-sync', () => ({
   syncRefresh: jest.fn(),
   syncLoadOlder: jest.fn(),
-  syncYesterdayCorrections: jest.fn(),
 }));
 
 const record = (sourceId, drawDate) => ({
@@ -117,7 +115,6 @@ beforeEach(() => {
   setDisplayLimit.mockResolvedValue(400);
   syncRefresh.mockResolvedValue({ success: true, reason: null });
   syncLoadOlder.mockResolvedValue({ success: true, reason: null });
-  syncYesterdayCorrections.mockResolvedValue({ success: true, reason: null });
 });
 
 describe('useResultsStore sum filters', () => {
@@ -141,7 +138,6 @@ describe('useResultsStore sum filters', () => {
     expect(useResultsStore.getState().searchQuery).toBe('007');
     expect(syncRefresh).not.toHaveBeenCalled();
     expect(syncLoadOlder).not.toHaveBeenCalled();
-    expect(syncYesterdayCorrections).not.toHaveBeenCalled();
   });
 
   it('combines filters, resets local pagination and never invokes sync', async () => {
@@ -164,7 +160,6 @@ describe('useResultsStore sum filters', () => {
     }));
     expect(syncRefresh).not.toHaveBeenCalled();
     expect(syncLoadOlder).not.toHaveBeenCalled();
-    expect(syncYesterdayCorrections).not.toHaveBeenCalled();
   });
 
   it('clears only the sum filter and keeps other filters', async () => {
@@ -354,34 +349,28 @@ describe('useResultsStore.refresh', () => {
     await refreshPromise;
 
     expect(getResultsSnapshot).not.toHaveBeenCalled();
-    expect(syncYesterdayCorrections).not.toHaveBeenCalled();
     expect(useResultsStore.getState()).toMatchObject({
       isRefreshing: false,
       error: null,
     });
   });
 
-  it('corrects yesterday before the single SQLite reload', async () => {
+  it('reloads SQLite once after a successful webhook sync', async () => {
     useResultsStore.setState({ isLoaded: true });
     await useResultsStore.getState().refresh();
 
-    expect(syncYesterdayCorrections).toHaveBeenCalledWith({
-      signal: expect.any(AbortSignal),
-    });
     expect(getResultsSnapshot).toHaveBeenCalledTimes(1);
     expect(syncRefresh.mock.invocationCallOrder[0])
-      .toBeLessThan(syncYesterdayCorrections.mock.invocationCallOrder[0]);
-    expect(syncYesterdayCorrections.mock.invocationCallOrder[0])
       .toBeLessThan(getResultsSnapshot.mock.invocationCallOrder[0]);
   });
 
-  it('keeps cached results and reloads once when correction fails', async () => {
+  it('keeps cached results when a successful webhook sync reloads them', async () => {
     useResultsStore.setState({
       isLoaded: true,
       records: snapshot.records,
       drawDates: snapshot.drawDates,
     });
-    syncYesterdayCorrections.mockResolvedValueOnce({ success: false, reason: 'network' });
+    syncRefresh.mockResolvedValueOnce({ success: true, reason: null });
 
     await useResultsStore.getState().refresh();
 
@@ -390,7 +379,7 @@ describe('useResultsStore.refresh', () => {
       isRefreshing: false,
       records: snapshot.records,
       drawDates: snapshot.drawDates,
-      error: "Yesterday's results could not be corrected. Showing saved results.",
+      error: null,
     });
   });
 });
@@ -599,7 +588,6 @@ describe('useResultsStore month and search filters', () => {
     });
     expect(syncRefresh).not.toHaveBeenCalled();
     expect(syncLoadOlder).not.toHaveBeenCalled();
-    expect(syncYesterdayCorrections).not.toHaveBeenCalled();
   });
 
   it('clears the month filter when All months is chosen', async () => {
@@ -632,7 +620,6 @@ describe('useResultsStore month and search filters', () => {
     });
     expect(syncRefresh).not.toHaveBeenCalled();
     expect(syncLoadOlder).not.toHaveBeenCalled();
-    expect(syncYesterdayCorrections).not.toHaveBeenCalled();
   });
 
   it('treats an empty search as no query', async () => {
@@ -719,7 +706,6 @@ describe('useResultsStore month and search filters', () => {
     });
     expect(syncRefresh).not.toHaveBeenCalled();
     expect(syncLoadOlder).not.toHaveBeenCalled();
-    expect(syncYesterdayCorrections).not.toHaveBeenCalled();
   });
 
   it('clears days with an empty selection', async () => {
@@ -787,7 +773,6 @@ describe('useResultsStore month and search filters', () => {
     });
     expect(syncRefresh).not.toHaveBeenCalled();
     expect(syncLoadOlder).not.toHaveBeenCalled();
-    expect(syncYesterdayCorrections).not.toHaveBeenCalled();
   });
 
   it('clears filters when the search query is already empty', async () => {
@@ -816,7 +801,6 @@ describe('useResultsStore month and search filters', () => {
     });
     expect(syncRefresh).not.toHaveBeenCalled();
     expect(syncLoadOlder).not.toHaveBeenCalled();
-    expect(syncYesterdayCorrections).not.toHaveBeenCalled();
   });
 
   it('preserves active filters when refresh reloads SQLite', async () => {

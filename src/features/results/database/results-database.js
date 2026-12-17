@@ -5,6 +5,17 @@ import {
   RESULTS_SCHEMA_VERSION,
   statementsForSchemaVersion,
 } from './results-schema';
+import {
+  migrateLegacyCorrectionsToV2,
+  migrateLegacyResultsToV2,
+} from './results-migration';
+
+const RESULTS_V2_SCHEMA_OBJECTS = [
+  'results_v2',
+  'result_corrections',
+  'idx_results_v2_date',
+  'idx_results_v2_slot',
+];
 
 /**
  * Shared SQLite connection for Results.
@@ -26,16 +37,50 @@ async function applyMigrations(db) {
     ? Math.floor(parsedVersion)
     : 0;
 
-  if (currentVersion >= RESULTS_SCHEMA_VERSION) return;
+  if (currentVersion > RESULTS_SCHEMA_VERSION) return;
+  if (currentVersion === RESULTS_SCHEMA_VERSION) {
+    await repairResultsV2Schema(db);
+    return;
+  }
 
   for (let version = currentVersion + 1; version <= RESULTS_SCHEMA_VERSION; version += 1) {
     await db.withTransactionAsync(async () => {
       for (const statement of statementsForSchemaVersion(version)) {
         await db.execAsync(statement);
       }
+      if (version === 9) await migrateLegacyResultsToV2(db);
       await db.execAsync(`PRAGMA user_version = ${version};`);
     });
   }
+}
+
+async function repairResultsV2Schema(db) {
+  const objectNames = [
+    ...RESULTS_V2_SCHEMA_OBJECTS,
+    'lotto_results',
+  ];
+  const placeholders = objectNames.map(() => '?').join(', ');
+  const rows = await db.getAllAsync(
+    `SELECT name FROM sqlite_master WHERE name IN (${placeholders})`,
+    objectNames
+  );
+  const existing = new Set((rows ?? []).map((row) => row.name));
+  const hasResults = existing.has('results_v2');
+  const hasCorrections = existing.has('result_corrections');
+  const needsRepair = RESULTS_V2_SCHEMA_OBJECTS.some((name) => !existing.has(name));
+  if (!needsRepair) return;
+
+  await db.withTransactionAsync(async () => {
+    for (const statement of statementsForSchemaVersion(RESULTS_SCHEMA_VERSION)) {
+      await db.execAsync(statement);
+    }
+
+    if (!hasResults && existing.has('lotto_results')) {
+      await migrateLegacyResultsToV2(db);
+    } else if (hasResults && !hasCorrections && existing.has('lotto_results')) {
+      await migrateLegacyCorrectionsToV2(db);
+    }
+  });
 }
 
 /** Opens, migrates and returns the Results database. */

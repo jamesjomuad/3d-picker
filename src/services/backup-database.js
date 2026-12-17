@@ -17,9 +17,10 @@ import {
   COLLECTION_TABLE_NAME,
 } from '@/features/collection/database/collection-schema';
 import {
+  RESULT_CORRECTIONS_TABLE_COLUMNS,
   RESULTS_METADATA_TABLE_COLUMNS,
   RESULTS_SCHEMA_VERSION,
-  RESULTS_TABLE_COLUMNS,
+  RESULTS_V2_TABLE_COLUMNS,
 } from '@/features/results/database/results-schema';
 import {
   TAGGABLES_TABLE_COLUMNS,
@@ -28,15 +29,22 @@ import {
   TAGS_TABLE_NAME,
 } from '@/features/tags/database/tags-schema';
 
-export const BACKUP_DATABASE_VERSION = 1;
+export const BACKUP_DATABASE_VERSION = 2;
 
 export const BACKUP_TABLES = Object.freeze({
-  lotto_results: {
-    table: 'lotto_results',
-    columns: RESULTS_TABLE_COLUMNS,
+  results_v2: {
+    table: 'results_v2',
+    columns: RESULTS_V2_TABLE_COLUMNS,
     idColumn: 'id',
-    naturalKey: 'source_id',
+    naturalKey: null,
     orderBy: 'id',
+  },
+  result_corrections: {
+    table: 'result_corrections',
+    columns: RESULT_CORRECTIONS_TABLE_COLUMNS,
+    idColumn: 'drawId',
+    naturalKey: null,
+    orderBy: 'drawId',
   },
   results_sync_metadata: {
     table: 'results_sync_metadata',

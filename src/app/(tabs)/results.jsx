@@ -48,7 +48,7 @@ import { SUM_TARGETS } from '@/utils/results-sum-filter';
 const FILTER_ALL = 'all';
 
 /**
- * Results tab: Philippine 3D Lotto draw results from PCSO Lotto API v2.
+ * Results tab: Philippine 3D Lotto draw results from the Results webhook.
  * Cached records render immediately; refresh updates them in the background
  * and a failed request keeps everything already on screen.
  */

@@ -14,11 +14,11 @@ import {
 import { TAGS_MIGRATION_STATEMENTS } from '../../tags/database/tags-schema';
 
 export const RESULTS_DATABASE_NAME = 'results.db';
-export const RESULTS_SCHEMA_VERSION = 8;
+export const RESULTS_SCHEMA_VERSION = 9;
 export const RESULTS_PAGE_SIZE = 200;
 
-/** Column order for full-row backup export and restore. Keep in schema order. */
-export const RESULTS_TABLE_COLUMNS = Object.freeze([
+/** Column order for the retained legacy table. */
+export const LEGACY_RESULTS_TABLE_COLUMNS = Object.freeze([
   'id',
   'source_id',
   'game_code',
@@ -38,6 +38,26 @@ export const RESULTS_TABLE_COLUMNS = Object.freeze([
   'fetched_at',
   'updated_at',
   'record_json',
+]);
+
+/** Column order for the active compact Results table. */
+export const RESULTS_V2_TABLE_COLUMNS = Object.freeze([
+  'id',
+  'drawDate',
+  'slot',
+  'result',
+  'jackpot',
+  'totalWinners',
+  'winnersStatus',
+  'fetchedAt',
+  'updatedAt',
+]);
+
+export const RESULT_CORRECTIONS_TABLE_COLUMNS = Object.freeze([
+  'drawId',
+  'originalResult',
+  'correctedResult',
+  'correctedAt',
 ]);
 
 export const RESULTS_METADATA_TABLE_COLUMNS = Object.freeze([
@@ -105,6 +125,35 @@ CREATE TABLE IF NOT EXISTS results_sync_metadata (
 );
 `;
 
+export const CREATE_RESULTS_V2_TABLE_SQL = `
+CREATE TABLE IF NOT EXISTS results_v2 (
+  id TEXT PRIMARY KEY NOT NULL,
+  drawDate TEXT NOT NULL
+    CHECK(length(drawDate) = 10 AND drawDate GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]'),
+  slot TEXT NOT NULL,
+  result TEXT NOT NULL CHECK(length(result) = 3 AND result NOT GLOB '*[^0-9]*'),
+  jackpot REAL,
+  totalWinners INTEGER,
+  winnersStatus TEXT CHECK(winnersStatus IS NULL OR winnersStatus IN ('pending', 'final', 'unknown')),
+  fetchedAt TEXT,
+  updatedAt TEXT
+);
+`;
+
+export const CREATE_RESULT_CORRECTIONS_TABLE_SQL = `
+CREATE TABLE IF NOT EXISTS result_corrections (
+  drawId TEXT PRIMARY KEY NOT NULL REFERENCES results_v2(id) ON DELETE CASCADE,
+  originalResult TEXT NOT NULL CHECK(length(originalResult) = 3 AND originalResult NOT GLOB '*[^0-9]*'),
+  correctedResult TEXT NOT NULL CHECK(length(correctedResult) = 3 AND correctedResult NOT GLOB '*[^0-9]*'),
+  correctedAt TEXT NOT NULL
+);
+`;
+
+export const CREATE_RESULTS_V2_INDEXES_SQL = Object.freeze([
+  'CREATE INDEX IF NOT EXISTS idx_results_v2_date ON results_v2(drawDate DESC, id DESC);',
+  'CREATE INDEX IF NOT EXISTS idx_results_v2_slot ON results_v2(slot, drawDate DESC, id DESC);',
+]);
+
 /**
  * Manual correction columns are added by migration 5 rather than in the
  * version-1 CREATE, so a fresh database and an upgraded one run the exact
@@ -132,6 +181,11 @@ const MIGRATIONS = Object.freeze({
   7: TAGS_MIGRATION_STATEMENTS,
   // Re-run idempotent tag DDL for databases stamped at version 7 without those tables.
   8: TAGS_MIGRATION_STATEMENTS,
+  9: [
+    CREATE_RESULTS_V2_TABLE_SQL,
+    CREATE_RESULT_CORRECTIONS_TABLE_SQL,
+    ...CREATE_RESULTS_V2_INDEXES_SQL,
+  ],
 });
 
 /** Every migration for one schema version. Unknown versions are no-ops. */

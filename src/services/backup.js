@@ -1,17 +1,23 @@
 /**
  * Local backup documents
  *
- * Version 2 backups contain every local persistence source: the board library
+ * Version 3 backups contain every local persistence source: the board library
  * and settings (AsyncStorage documents) plus raw rows from the shared Results
- * and Collection SQLite database. Version 1 backups are still readable and are
- * migrated in memory; their missing categories stay untouched on import.
+ * and Collection SQLite database. Versions 1 and 2 are still readable and are
+ * migrated in memory; absent categories stay untouched on import.
  *
  * Import is strict. Every file must pass the same structural checks the app's
  * storage services enforce before a caller may preview, restore or merge it.
  */
 
 import { buildCollectionRow } from '@/features/collection/database/collection-repository';
-import { RESULTS_SCHEMA_VERSION } from '@/features/results/database/results-schema';
+import {
+  RESULT_CORRECTIONS_TABLE_COLUMNS,
+  LEGACY_RESULTS_TABLE_COLUMNS,
+  RESULTS_SCHEMA_VERSION,
+  RESULTS_V2_TABLE_COLUMNS,
+} from '@/features/results/database/results-schema';
+import { normalizeLegacyResultRow } from '@/features/results/database/results-migration';
 import { loadLibrary, saveLibrary } from '@/services/board-storage';
 import {
   THEME_MODES,
@@ -36,8 +42,12 @@ import {
 
 export const APP_ID = '3d-picker';
 export const BACKUP_FORMAT = '3d-picker-backup';
-export const BACKUP_VERSION = 2;
-export const SUPPORTED_BACKUP_VERSIONS = Object.freeze([1, 2]);
+export const BACKUP_VERSION = 3;
+export const SUPPORTED_BACKUP_VERSIONS = Object.freeze([1, 2, 3]);
+
+const LEGACY_RESULTS_COLUMNS_V1 = LEGACY_RESULTS_TABLE_COLUMNS.filter(
+  (column) => !['original_combination', 'corrected_combination', 'is_manually_corrected'].includes(column)
+);
 
 function serializeBackup(backup) {
   return JSON.stringify(backup, null, 2);
@@ -205,6 +215,59 @@ function tableError(name, spec, table) {
       return `Backup table ${name} contains an unsupported value.`;
     }
 
+    if (name === 'results_v2') {
+      const field = (column) => row[spec.columns.indexOf(column)];
+      const date = field('drawDate');
+      if (
+        typeof date !== 'string'
+        || !/^\d{4}-\d{2}-\d{2}$/.test(date)
+        || !Number.isFinite(Date.parse(`${date}T00:00:00.000Z`))
+        || new Date(Date.parse(`${date}T00:00:00.000Z`)).toISOString().slice(0, 10) !== date
+      ) {
+        return 'Backup Results contain an invalid drawDate.';
+      }
+      if (typeof field('slot') !== 'string' || field('slot').trim() === '') {
+        return 'Backup Results contain an invalid slot.';
+      }
+      if (typeof field('result') !== 'string' || !/^\d{3}$/.test(field('result'))) {
+        return 'Backup Results contain an invalid three-digit result.';
+      }
+      if (field('jackpot') !== null && typeof field('jackpot') !== 'number') {
+        return 'Backup Results contain an invalid jackpot.';
+      }
+      if (field('jackpot') !== null && !Number.isFinite(field('jackpot'))) {
+        return 'Backup Results contain an invalid jackpot.';
+      }
+      if (field('totalWinners') !== null && !Number.isInteger(field('totalWinners'))) {
+        return 'Backup Results contain an invalid totalWinners.';
+      }
+      if (
+        field('winnersStatus') !== null
+        && !['pending', 'final', 'unknown'].includes(field('winnersStatus'))
+      ) {
+        return 'Backup Results contain an unsupported winnersStatus.';
+      }
+      if (
+        ['fetchedAt', 'updatedAt'].some((column) =>
+          field(column) !== null && !isIsoUtcTimestamp(field(column))
+        )
+      ) {
+        return 'Backup Results contain an invalid timestamp.';
+      }
+    }
+
+    if (name === 'result_corrections') {
+      const original = row[spec.columns.indexOf('originalResult')];
+      const corrected = row[spec.columns.indexOf('correctedResult')];
+      if (
+        typeof original !== 'string' || !/^\d{3}$/.test(original)
+        || typeof corrected !== 'string' || !/^\d{3}$/.test(corrected)
+        || !isIsoUtcTimestamp(row[spec.columns.indexOf('correctedAt')])
+      ) {
+        return 'Backup contains an invalid Results correction.';
+      }
+    }
+
     for (const column of new Set([...identityColumns, ...uniqueColumns])) {
       const index = spec.columns.indexOf(column);
       const value = row[index];
@@ -231,6 +294,61 @@ function tableError(name, spec, table) {
   return null;
 }
 
+function isIsoUtcTimestamp(value) {
+  if (typeof value !== 'string') return false;
+  const parsed = Date.parse(value);
+  return Number.isFinite(parsed) && new Date(parsed).toISOString() === value;
+}
+
+function legacyResultsTables(table) {
+  if (!isPlainObject(table)) return { error: 'Backup table lotto_results is invalid.' };
+  const allowedColumns = [LEGACY_RESULTS_TABLE_COLUMNS, LEGACY_RESULTS_COLUMNS_V1];
+  if (!allowedColumns.some((columns) =>
+    columns.length === table.columns?.length
+    && columns.every((column, index) => column === table.columns[index])
+  )) {
+    return { error: 'Backup table lotto_results has incompatible columns.' };
+  }
+  const spec = {
+    table: 'lotto_results',
+    columns: table.columns,
+    idColumn: 'id',
+  };
+  const error = tableError('lotto_results', spec, table);
+  if (error) return { error };
+
+  const results = [];
+  const corrections = [];
+  for (const values of table.rows) {
+    const source = Object.fromEntries(table.columns.map((column, index) => [column, values[index]]));
+    const normalized = normalizeLegacyResultRow(source);
+    if (!normalized) {
+      return { error: 'A legacy Results row cannot be converted to the compact format.' };
+    }
+    results.push(RESULTS_V2_TABLE_COLUMNS.map((column) => normalized.draw[column] ?? null));
+    if (normalized.correction) {
+      corrections.push(
+        RESULT_CORRECTIONS_TABLE_COLUMNS.map((column) => normalized.correction[column] ?? null)
+      );
+    }
+  }
+
+  return {
+    tables: {
+      results_v2: {
+        table: BACKUP_TABLES.results_v2.table,
+        columns: [...RESULTS_V2_TABLE_COLUMNS],
+        rows: results,
+      },
+      result_corrections: {
+        table: BACKUP_TABLES.result_corrections.table,
+        columns: [...RESULT_CORRECTIONS_TABLE_COLUMNS],
+        rows: corrections,
+      },
+    },
+  };
+}
+
 function normalizeTable(table) {
   return {
     table: table.table,
@@ -240,9 +358,13 @@ function normalizeTable(table) {
 }
 
 function parseDatabase(database) {
-  if (!isPlainObject(database) || database.version !== BACKUP_DATABASE_VERSION) {
+  if (
+    !isPlainObject(database)
+    || ![1, BACKUP_DATABASE_VERSION].includes(database.version)
+  ) {
     return { error: 'The backup database format is invalid.' };
   }
+  const isLegacyResults = database.version === 1;
 
   const schemaVersion = Number(database.schemaVersion);
   if (!Number.isInteger(schemaVersion) || schemaVersion < 1 || schemaVersion > RESULTS_SCHEMA_VERSION) {
@@ -253,9 +375,28 @@ function parseDatabase(database) {
     return { error: 'The backup database tables are invalid.' };
   }
 
+  let migratedResults = null;
+  if (isLegacyResults) {
+    migratedResults = legacyResultsTables(database.tables.lotto_results);
+    if (migratedResults.error) return { error: migratedResults.error };
+  }
+
   const tables = {};
   for (const [name, spec] of Object.entries(BACKUP_TABLES)) {
     const isNewTagTable = name === 'tags' || name === 'taggables';
+    const migratedTable = migratedResults?.tables?.[name];
+    if (migratedTable) {
+      tables[name] = migratedTable;
+      continue;
+    }
+    if (isLegacyResults && (name === 'results_v2' || name === 'result_corrections')) {
+      tables[name] = normalizeTable({
+        table: spec.table,
+        columns: spec.columns,
+        rows: [],
+      });
+      continue;
+    }
     const sourceTable = database.tables[name];
     if (isNewTagTable && !sourceTable) {
       tables[name] = normalizeTable({
@@ -268,6 +409,14 @@ function parseDatabase(database) {
     const error = tableError(name, spec, sourceTable);
     if (error) return { error };
     tables[name] = normalizeTable(sourceTable);
+  }
+
+  const resultIds = new Set(
+    tables.results_v2.rows.map((row) => row[RESULTS_V2_TABLE_COLUMNS.indexOf('id')])
+  );
+  const drawIdIndex = RESULT_CORRECTIONS_TABLE_COLUMNS.indexOf('drawId');
+  if (tables.result_corrections.rows.some((row) => !resultIds.has(row[drawIdIndex]))) {
+    return { error: 'Backup contains a correction for a missing draw.' };
   }
 
   return {
@@ -298,6 +447,9 @@ function warningsFor(sourceVersion) {
   if (sourceVersion === 1) {
     return ['Older backup: Results and settings were not included and stay unchanged.'];
   }
+  if (sourceVersion === 2) {
+    return ['Older backup: legacy Results records were converted to the compact format.'];
+  }
   return [];
 }
 
@@ -307,7 +459,7 @@ function invalid(error) {
 
 /**
  * Parses, validates and normalizes backup text from a file.
- * v1 documents are migrated in memory to the v2 internal shape.
+ * v1 and v2 documents are migrated in memory to the v3 internal shape.
  * @param {string} text
  * @returns {{ valid: true, backup: Object } | { valid: false, error: string }}
  */
@@ -331,7 +483,7 @@ export function parseBackup(text) {
   if (typeof parsed.exportedAt !== 'string' || Number.isNaN(new Date(parsed.exportedAt).getTime())) {
     return invalid('The backup has no valid export date.');
   }
-  if (parsed.version === 2 && parsed.app !== APP_ID) {
+  if (parsed.version >= 2 && parsed.app !== APP_ID) {
     return invalid('The selected file is not a 3D Picker backup.');
   }
   if (!isPlainObject(parsed.data)) {
@@ -413,7 +565,7 @@ export function parseBackup(text) {
     valid: true,
     backup: {
       ...common,
-      sourceVersion: 2,
+      sourceVersion: parsed.version,
       schemaVersion,
       data: {
         library: libraryResult.library,
@@ -442,7 +594,7 @@ export function describeBackup(backup) {
     counts: {
       boards: backup.data.library.boards.length,
       collection: rowsFor('collection_items'),
-      results: rowsFor('lotto_results'),
+      results: rowsFor('results_v2'),
       settings: backup.data.settings ? 1 : 0,
     },
     favorites: {

@@ -15,20 +15,25 @@ function filter(target, text) {
 }
 
 function insert(id, date, session, digits) {
-  const record = {
-    id, drawDate: date, gameCode: `3d_lotto_${session}`, result: digits.split(''),
-  };
-  sqlite.prepare('INSERT INTO lotto_results VALUES (?, ?, ?, ?)').run(
-    id, date, digits, JSON.stringify(record)
+  sqlite.prepare(
+    'INSERT INTO results_v2 (id, drawDate, slot, result) VALUES (?, ?, ?, ?)'
+  ).run(
+    id, date, session.toUpperCase(), digits
   );
 }
 
 beforeEach(() => {
   sqlite = new DatabaseSync(':memory:');
   fetchedBatches = [];
-  sqlite.exec(`CREATE TABLE lotto_results (
-    id TEXT PRIMARY KEY, draw_date TEXT, numbers TEXT, record_json TEXT
-  ); CREATE INDEX idx_date ON lotto_results(draw_date DESC, id DESC);
+  sqlite.exec(`CREATE TABLE results_v2 (
+    id TEXT PRIMARY KEY, drawDate TEXT NOT NULL, slot TEXT NOT NULL,
+    result TEXT NOT NULL CHECK(length(result) = 3 AND result NOT GLOB '*[^0-9]*'),
+    jackpot REAL, totalWinners INTEGER, winnersStatus TEXT, fetchedAt TEXT, updatedAt TEXT
+  ); CREATE INDEX idx_date ON results_v2(drawDate DESC, id DESC);
+  CREATE TABLE result_corrections (
+    drawId TEXT PRIMARY KEY, originalResult TEXT NOT NULL, correctedResult TEXT NOT NULL,
+    correctedAt TEXT NOT NULL
+  );
   CREATE TABLE results_sync_metadata (key TEXT PRIMARY KEY, value TEXT);
   INSERT INTO results_sync_metadata VALUES ('legacy_imported', '1');`);
   getResultsDatabase.mockResolvedValue({
@@ -57,7 +62,7 @@ describeSqlite('search snapshot date loading', () => {
 
     const snapshot = await getResultsSnapshot({ searchQuery: '007', limit: 1, searchLimit: 401 });
     const dateQueries = fetchedBatches.filter(({ sql }) =>
-      /SELECT \* FROM lotto_results WHERE draw_date/i.test(sql)
+      /WHERE r\.drawDate IN/i.test(sql)
     );
 
     expect(snapshot.matchingIds).toHaveLength(401);
@@ -123,7 +128,6 @@ describeSqlite('sum-filtered SQLite pages', () => {
     insert('c', '2026-12-09', '9pm', '789');
     insert('d', '2026-12-08', '2pm', '007');
     insert('e', '2026-12-08', '5pm', '000');
-    insert('f', '2026-12-07', '2pm', '');
     insert('g', '2026-11-09', '2pm', '456');
   });
 
@@ -131,9 +135,8 @@ describeSqlite('sum-filtered SQLite pages', () => {
     'highlights individual sums %s without dropping nonmatching dates',
     async (text) => {
       const page = await getSumFilteredPage({ sumFilter: filter(SUM_TARGETS.DRAW, text) });
-      expect(page.dates).toEqual(['2026-12-09', '2026-12-08', '2026-12-07', '2026-11-09']);
+      expect(page.dates).toEqual(['2026-12-09', '2026-12-08', '2026-11-09']);
       expect(page.matchingIds).toContain('b');
-      expect(page.matchingIds).not.toContain('f');
       expect(page.records.filter((record) => record.drawDate === '2026-12-09')).toHaveLength(3);
     }
   );
@@ -155,14 +158,14 @@ describeSqlite('sum-filtered SQLite pages', () => {
     expect(zero.matchingIds).not.toContain('f');
   });
 
-  it('uses the parsed result when legacy numbers are unavailable', async () => {
-    sqlite.prepare('UPDATE lotto_results SET numbers = ? WHERE id = ?').run('', 'd');
-    const page = await getSumFilteredPage({ sumFilter: filter(SUM_TARGETS.DAILY, '7') });
-    expect(page.dates).toEqual(['2026-12-08']);
+  it('rejects rows without a three-digit result', async () => {
+    expect(() => insert('invalid', '2026-12-05', '2pm', '')).toThrow();
   });
 
   it('combines search, month and day with the daily total and effective corrected numbers', async () => {
-    sqlite.prepare('UPDATE lotto_results SET numbers = ? WHERE id = ?').run('000', 'b');
+    sqlite.prepare('INSERT INTO result_corrections VALUES (?, ?, ?, ?)').run(
+      'b', '456', '000', '2026-12-09T00:00:00.000Z'
+    );
     const page = await getSumFilteredPage({
       month: '2026-12', days: [9], searchQuery: '123',
       sumFilter: filter(SUM_TARGETS.DAILY, '30'),
@@ -217,19 +220,20 @@ describeSqlite('sum-filtered SQLite pages', () => {
     const first = await getResultsPage({ month, limit: 200 });
     const expanded = await getResultsPage({ month, limit: 400 });
     expect(first).toHaveLength(200);
-    expect(expanded).toHaveLength(266);
-    expect(new Set(expanded.map((record) => record.id)).size).toBe(266);
+    expect(expanded).toHaveLength(265);
+    expect(new Set(expanded.map((record) => record.id)).size).toBe(265);
     expect(expanded.some((record) => record.drawDate.startsWith('2026-11'))).toBe(false);
   });
 
   it('returns bounded, complete pages across a large database', async () => {
-    const insertMany = sqlite.prepare('INSERT INTO lotto_results VALUES (?, ?, ?, ?)');
+    const insertMany = sqlite.prepare(
+      'INSERT INTO results_v2 (id, drawDate, slot, result) VALUES (?, ?, ?, ?)'
+    );
     sqlite.exec('BEGIN');
     for (let index = 0; index < 20000; index += 1) {
       const date = new Date(Date.UTC(1960, 0, index + 1)).toISOString().slice(0, 10);
       const id = `bulk-${index}`;
-      const record = { id, drawDate: date, gameCode: '3d_lotto_2pm', result: ['0', '0', '7'] };
-      insertMany.run(id, date, '007', JSON.stringify(record));
+      insertMany.run(id, date, '2PM', '007');
     }
     sqlite.exec('COMMIT');
     const sumFilter = filter(SUM_TARGETS.DAILY, '7');
@@ -241,7 +245,7 @@ describeSqlite('sum-filtered SQLite pages', () => {
     expect(new Set([...first.dates, ...second.dates]).size).toBe(100);
     expect(first.records).toHaveLength(51);
     expect(Math.max(...fetchedBatches
-      .filter((batch) => batch.sql.includes('draw_date IN'))
+      .filter((batch) => batch.sql.includes('drawDate IN'))
       .map((batch) => batch.paramCount))).toBeLessThanOrEqual(40);
     expect(Math.max(...fetchedBatches.map((batch) => batch.count))).toBeLessThanOrEqual(120);
   });

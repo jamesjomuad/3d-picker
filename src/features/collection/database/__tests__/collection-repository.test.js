@@ -47,10 +47,10 @@ beforeEach(() => {
 });
 
 describe('collection repository', () => {
-  it('creates the shared schema at version 7 with Collection and tag tables', async () => {
+  it('creates the shared schema at version 9 with Results, Collection and tag tables', async () => {
     await getCollectionSnapshot();
 
-    expect(__dbState.userVersion).toBe(8);
+    expect(__dbState.userVersion).toBe(9);
     expect(CREATE_COLLECTION_TABLE_SQL).toContain('CREATE TABLE IF NOT EXISTS collection_items');
     expect(COLLECTION_MIGRATION_STATEMENTS.join('\n')).toContain(
       'idx_collection_favorite_added_at'
@@ -89,7 +89,7 @@ describe('collection repository', () => {
 
     const snapshot = await getCollectionSnapshot();
 
-    expect(__dbState.userVersion).toBe(8);
+    expect(__dbState.userVersion).toBe(9);
     expect(snapshot).toMatchObject({
       entries: [
         {
