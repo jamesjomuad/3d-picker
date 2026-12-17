@@ -1,6 +1,6 @@
 {
   "name": "3d Picker",
-  "version": "2.11.1",
+  "version": "2.12.0",
   "main": "expo-router/entry",
   "dependencies": {
     "@expo/ui": "~58.2.0",
