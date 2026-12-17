@@ -3,7 +3,6 @@ import {
   ActivityIndicator,
   AppState,
   FlatList,
-  Platform,
   Pressable,
   StyleSheet,
   Text,
@@ -31,7 +30,6 @@ import {
   Spacing,
   Typography,
 } from '@/constants/theme';
-import { useDebouncedValue } from '@/hooks/use-debounced-value';
 import { useScreenInsets } from '@/hooks/use-screen-insets';
 import { useTheme } from '@/hooks/use-theme';
 import { cancelResultsRequests, useResultsStore } from '@/store/resultsStore';
@@ -40,10 +38,13 @@ import {
   useCollectionMatchStore,
 } from '@/store/collectionMatchStore';
 import {
-  DRAW_SESSIONS,
   getDateWindow,
   groupRecordsStable,
 } from '@/utils/results-history';
+import {
+  classifyLoadedResults,
+  parseResultsHighlightSearch,
+} from '@/utils/results-highlight-search';
 import { SUM_TARGETS } from '@/utils/results-sum-filter';
 
 const FILTER_ALL = 'all';
@@ -63,8 +64,6 @@ export default function ResultsScreen() {
   const dateFilter = useResultsStore((state) => state.dateFilter);
   const monthFilter = useResultsStore((state) => state.monthFilter);
   const selectedDays = useResultsStore((state) => state.selectedDays);
-  const searchQuery = useResultsStore((state) => state.searchQuery);
-  const searchHasMore = useResultsStore((state) => state.searchHasMore);
   const sumFilter = useResultsStore((state) => state.sumFilter);
   const sumHasMore = useResultsStore((state) => state.sumHasMore);
   const matchingIds = useResultsStore((state) => state.matchingIds);
@@ -79,7 +78,6 @@ export default function ResultsScreen() {
   const emptyOlderPage = useResultsStore((state) => state.emptyOlderPage);
   const matchToast = useCollectionMatchStore((state) => state.toast);
   const load = useResultsStore((state) => state.load);
-  const setSearchQuery = useResultsStore((state) => state.setSearchQuery);
   const applyFilters = useResultsStore((state) => state.applyFilters);
   const clearFilters = useResultsStore((state) => state.clearFilters);
   const refresh = useResultsStore((state) => state.refresh);
@@ -95,7 +93,7 @@ export default function ResultsScreen() {
   const [selectedRecord, setSelectedRecord] = useState(null);
   const [filterSheetVisible, setFilterSheetVisible] = useState(false);
   const [filterDraftVersion, setFilterDraftVersion] = useState(0);
-  const [searchDraft, setSearchDraft] = useState(searchQuery);
+  const [searchDraft, setSearchDraft] = useState('');
   const [showBackToTop, setShowBackToTop] = useState(false);
   const [editingRecord, setEditingRecord] = useState(null);
   const [restoreTarget, setRestoreTarget] = useState(null);
@@ -108,10 +106,8 @@ export default function ResultsScreen() {
   const [manualToast, setManualToast] = useState(null);
   const [manualDeleteTarget, setManualDeleteTarget] = useState(null);
   const [isDeletingManual, setIsDeletingManual] = useState(false);
-  const debouncedSearchQuery = useDebouncedValue(searchDraft, 250);
   const listRef = useRef(null);
   const hasAutoRefreshed = useRef(false);
-  const lastAppliedSearchRef = useRef(searchQuery);
   const savingCorrectionRef = useRef(false);
   const savingManualRef = useRef(false);
   const deletingManualRef = useRef(false);
@@ -121,11 +117,9 @@ export default function ResultsScreen() {
     dateFilter !== FILTER_ALL
     || monthFilter !== FILTER_ALL
     || selectedDays.length > 0
-    || searchQuery
     || sumFilter
   );
   const isUnfilteredHistory = !hasActiveFilter;
-  const isSearching = Boolean(searchQuery);
   const hideDerivedStatus = dateFilter !== FILTER_ALL
     || monthFilter !== FILTER_ALL
     || selectedDays.length > 0;
@@ -138,19 +132,6 @@ export default function ResultsScreen() {
   useEffect(() => {
     load();
   }, [load]);
-
-  useEffect(() => {
-    if (debouncedSearchQuery !== searchDraft) return;
-    if (debouncedSearchQuery === searchQuery) return;
-    lastAppliedSearchRef.current = debouncedSearchQuery;
-    setSearchQuery(debouncedSearchQuery);
-  }, [debouncedSearchQuery, searchDraft, searchQuery, setSearchQuery]);
-
-  useEffect(() => {
-    if (searchQuery === lastAppliedSearchRef.current) return;
-    setSearchDraft(searchQuery);
-    lastAppliedSearchRef.current = searchQuery;
-  }, [searchQuery]);
 
   useEffect(() => {
     const subscription = AppState.addEventListener('change', (nextAppState) => {
@@ -173,35 +154,21 @@ export default function ResultsScreen() {
   }, [isLoaded, refresh]);
 
   const matchingRecordIds = useMemo(() => new Set(matchingIds ?? []), [matchingIds]);
-
-  // Search keeps every draw in a matching date row so nonmatches can render
-  // grey. Date rows with no matching draw are hidden.
+  const parsedSearch = useMemo(
+    () => parseResultsHighlightSearch(searchDraft),
+    [searchDraft]
+  );
+  const hasSearchTerms = parsedSearch.validTerms.length > 0;
+  const searchValidationMessage = parsedSearch.invalidTerms.length
+    ? 'Each entry must be exactly three digits (for example: 123, 456).'
+    : null;
+  const searchMatchTypes = useMemo(
+    () => classifyLoadedResults(records, parsedSearch),
+    [records, parsedSearch]
+  );
   const groupedRows = useMemo(() => groupRecordsStable(records), [records]);
-  const visibleRows = useMemo(() => {
-    const rows = groupedRows;
-    if (!isSearching || sumFilter) return rows;
-
-    return rows.filter((group) => DRAW_SESSIONS.some(
-      ({ key }) => {
-        const record = group.sessions[key];
-        return record && matchingRecordIds.has(record.id);
-      }
-    ));
-  }, [groupedRows, isSearching, matchingRecordIds, sumFilter]);
-  const hasLocalMore = sumFilter ? sumHasMore : isSearching ? searchHasMore : records.length < totalCount;
-
-  useEffect(() => {
-    if (
-      isLoaded && isSearching && !sumFilter && visibleRows.length === 0 && searchHasMore
-      && !isLoadingMore && !isRefreshing && !olderError
-      && debouncedSearchQuery === searchDraft && searchDraft.trim() === searchQuery
-    ) {
-      showMoreLocal();
-    }
-  }, [
-    debouncedSearchQuery, isLoaded, isLoadingMore, isRefreshing, isSearching, olderError,
-    searchDraft, searchHasMore, searchQuery, showMoreLocal, sumFilter, visibleRows.length,
-  ]);
+  const visibleRows = groupedRows;
+  const hasLocalMore = sumFilter ? sumHasMore : records.length < totalCount;
 
   const handleRefresh = useCallback(() => {
     if (isRefreshing) return;
@@ -212,10 +179,6 @@ export default function ResultsScreen() {
     if (isLoadingMore || isRefreshing) return;
     if (sumFilter) {
       if (sumHasMore) showMoreLocal();
-      return;
-    }
-    if (isSearching) {
-      if (searchHasMore) showMoreLocal();
       return;
     }
     if (monthFilter !== FILTER_ALL) {
@@ -233,27 +196,21 @@ export default function ResultsScreen() {
     hasMore,
     isLoadingMore,
     isRefreshing,
-    isSearching,
     isUnfilteredHistory,
     loadOlder,
     monthFilter,
-    searchHasMore,
     showMoreLocal,
     sumFilter,
     sumHasMore,
   ]);
 
   const handleSearchChange = useCallback((value) => {
-    suppressAutomaticPaging.current = true;
     setSearchDraft(value);
   }, []);
 
   const handleClearSearch = useCallback(() => {
-    suppressAutomaticPaging.current = true;
     setSearchDraft('');
-    lastAppliedSearchRef.current = '';
-    setSearchQuery('');
-  }, [setSearchQuery]);
+  }, []);
 
   const handleApplyFilters = useCallback((filters) => {
     const unchanged = filters.dateFilter === dateFilter
@@ -268,7 +225,6 @@ export default function ResultsScreen() {
   const handleClearFilters = useCallback(() => {
     suppressAutomaticPaging.current = true;
     setSearchDraft('');
-    lastAppliedSearchRef.current = '';
     setFilterDraftVersion((version) => version + 1);
     clearFilters();
   }, [clearFilters]);
@@ -469,15 +425,18 @@ export default function ResultsScreen() {
         onSelectRecord={handleSelectRecord}
         hideDerivedStatus={hideDerivedStatus}
         matchingRecordIds={matchingRecordIds}
-        isSearching={isSearching || sumFilter?.target === SUM_TARGETS.DRAW}
+        searchMatchTypes={searchMatchTypes}
+        isSearching={hasSearchTerms}
+        isDrawSumFilter={sumFilter?.target === SUM_TARGETS.DRAW}
       />
     ),
     [
       contentWidth,
       handleSelectRecord,
       hideDerivedStatus,
-      isSearching,
+      hasSearchTerms,
       matchingRecordIds,
+      searchMatchTypes,
       sumFilter,
     ]
   );
@@ -513,7 +472,7 @@ export default function ResultsScreen() {
       {isLoadingMore && <ActivityIndicator color={theme.primary} />}
 
       {!isLoadingMore && olderError && (hasMore || hasLocalMore)
-        && (isUnfilteredHistory || sumFilter || isSearching || monthFilter !== FILTER_ALL) && (
+        && (isUnfilteredHistory || sumFilter || monthFilter !== FILTER_ALL) && (
         <>
           <Text style={[styles.endText, { color: theme.textSecondary }]}>{olderError}</Text>
           <Button
@@ -548,7 +507,7 @@ export default function ResultsScreen() {
           Show more saved
         </Button>
       )}
-      {!isLoadingMore && !olderError && !sumFilter && !isSearching && monthFilter !== FILTER_ALL && hasLocalMore && (
+      {!isLoadingMore && !olderError && !sumFilter && monthFilter !== FILTER_ALL && hasLocalMore && (
         <Button variant="outline" size="sm" onPress={handleLoadOlderPress}>
           Show more saved
         </Button>
@@ -563,23 +522,16 @@ export default function ResultsScreen() {
     </View>
   );
 
-  const empty = !isLoaded || (isSearching && !sumFilter && searchHasMore && !olderError) ? (
+  const empty = !isLoaded ? (
     <View style={styles.loadingState}>
       <ActivityIndicator color={theme.primary} />
       <ThemedText themeColor="textSecondary">Loading results...</ThemedText>
     </View>
-  ) : isSearching && searchHasMore && olderError ? (
-    <View style={[styles.emptyState, { width: contentWidth }]}>
-      <ThemedText themeColor="textSecondary">{olderError}</ThemedText>
-      <Button variant="outline" size="sm" onPress={handleLoadOlderPress} icon="arrow.clockwise">
-        Retry
-      </Button>
-    </View>
   ) : visibleRows.length === 0 && hasActiveFilter ? (
     <View style={[styles.emptyState, { width: contentWidth }]}>
       <ThemedText themeColor="textSecondary">No draws match this filter.</ThemedText>
-      <Button variant="outline" size="sm" onPress={searchDraft ? handleClearSearch : () => setFilterSheetVisible(true)}>
-        {searchDraft ? 'Clear search' : 'Edit filters'}
+      <Button variant="outline" size="sm" onPress={() => setFilterSheetVisible(true)}>
+        Edit filters
       </Button>
     </View>
   ) : records.length === 0 && drawDates.length === 0 ? (
@@ -612,8 +564,9 @@ export default function ResultsScreen() {
               placeholderTextColor={theme.textSecondary}
               value={searchDraft}
               onChangeText={handleSearchChange}
-              keyboardType={Platform.OS === 'ios' ? 'numbers-and-punctuation' : 'numeric'}
+              keyboardType="default"
               maxLength={60}
+              accessibilityHint={searchValidationMessage ?? 'Enter three-digit combinations separated by commas to highlight Exact and Rambol matches.'}
               style={[styles.searchInput, { color: theme.text }]}
             />
             {Boolean(searchDraft) && (
@@ -662,6 +615,13 @@ export default function ResultsScreen() {
             </Pressable>
           )}
         </View>
+        {searchValidationMessage && (
+          <Text
+            accessibilityRole="alert"
+            style={[styles.searchValidation, { color: theme.destructive }]}>
+            {searchValidationMessage}
+          </Text>
+        )}
       </View>
       <FlatList
         ref={listRef}
@@ -855,6 +815,12 @@ const styles = StyleSheet.create({
     minHeight: 48,
     paddingHorizontal: Spacing.one,
     fontSize: Typography.size.body,
+  },
+  searchValidation: {
+    width: '100%',
+    paddingTop: Spacing.one,
+    fontSize: Typography.size.caption,
+    lineHeight: Typography.lineHeight.caption,
   },
   searchClear: {
     minWidth: 44,

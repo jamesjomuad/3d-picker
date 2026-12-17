@@ -16,6 +16,7 @@ import { AppIcon } from './app-icon';
  * @param {'primary' | 'secondary' | 'outline' | 'ghost' | 'destructive'} [props.variant='primary'] - Visual variant
  * @param {'sm' | 'md' | 'lg'} [props.size='md'] - Size variant
  * @param {Object} [props.style] - Additional container styles
+ * @param {number | Object} [props.hitSlop] - Extends the interactive hit area
  * @param {string} [props.icon] - Symbol name from app-icon, shown before the label
  * @param {string} [props.accessibilityLabel] - Overrides the spoken label
  * @param {string} [props.accessibilityHint] - Extra spoken context for the action
@@ -28,6 +29,7 @@ export function Button({
   variant = 'primary',
   size = 'md',
   style,
+  hitSlop,
   icon,
   accessibilityLabel,
   accessibilityHint,
@@ -43,6 +45,7 @@ export function Button({
     <Pressable
       onPress={onPress}
       disabled={isDisabled}
+      hitSlop={hitSlop}
       accessibilityRole="button"
       accessibilityState={{ disabled: isDisabled, busy: loading }}
       accessibilityLabel={label}

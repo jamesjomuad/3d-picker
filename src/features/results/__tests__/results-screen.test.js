@@ -1,6 +1,6 @@
 import React from 'react';
 import { act, create } from 'react-test-renderer';
-import { AppState, FlatList, Modal, Platform, Text, TextInput } from 'react-native';
+import { AppState, FlatList, Modal, Text, TextInput } from 'react-native';
 
 import ResultsScreen from '@/app/(tabs)/results';
 
@@ -32,6 +32,7 @@ jest.mock('@/components/results/results-history-row', () => {
       group,
       onSelectRecord,
       matchingRecordIds,
+      searchMatchTypes,
       isSearching,
       hideDerivedStatus,
     }) => {
@@ -41,12 +42,18 @@ jest.mock('@/components/results/results-history-row', () => {
         const record = group.sessions[key];
         return record ? record.result.join('') : '—';
       });
+      const matchTypes = SESSION_KEYS.map((key) => {
+        const record = group.sessions[key];
+        if (!record) return null;
+        const type = searchMatchTypes?.get(record.id) ?? (isSearching ? 'muted' : 'normal');
+        return `${record.id}:${type}`;
+      }).filter(Boolean).join(',');
 
       return React.createElement(
         Pressable,
         {
           testID: `row-${group.date}`,
-          accessibilityLabel: `matching=${matchingLabel};searching=${Boolean(isSearching)};hideDerived=${Boolean(hideDerivedStatus)}`,
+          accessibilityLabel: `matching=${matchingLabel};searching=${Boolean(isSearching)};hideDerived=${Boolean(hideDerivedStatus)};classes=${matchTypes}`,
           onPress: () => onSelectRecord(firstRecord),
         },
         React.createElement(Text, null, `${group.date}: ${values.join('|')}`)
@@ -276,14 +283,14 @@ describe('Results screen SQLite integration', () => {
     mockState = makeState({
       sumFilter: { target: 'draw', values: [15], label: '15' },
       sumHasMore: true,
-      searchQuery: '456',
       matchingIds: [],
     });
     const root = renderScreen();
+    act(() => root.root.findByType(TextInput).props.onChangeText('123'));
     expect(findRowByTestId(root, 'row-2026-11-27')).toBeDefined();
     expect(findRowByTestId(root, 'row-2026-11-26')).toBeDefined();
     expect(findRowByTestId(root, 'row-2026-11-26').props.accessibilityLabel)
-      .toContain('searching=true');
+      .toContain('classes=2pm-2:exact,5pm-2:muted,9pm-2:muted');
     act(() => root.root.findByType(FlatList).props.onEndReached());
     expect(mockState.showMoreLocal).toHaveBeenCalledTimes(1);
     expect(mockState.loadOlder).not.toHaveBeenCalled();
@@ -495,34 +502,22 @@ describe('Results screen SQLite integration', () => {
     expect(mockState.loadOlder).not.toHaveBeenCalled();
   });
 
-  it('automatically pages search results from SQLite, even with month filters', () => {
+  it('keeps search local and leaves history pagination independent', () => {
     mockState = makeState({
       searchQuery: '123', searchHasMore: true, matchingIds: ['2pm-2'],
-      monthFilter: ['2026-11', '2026-10'],
+      totalCount: 20,
     });
     const root = renderScreen();
-    act(() => root.root.findByType(FlatList).props.onEndReached());
-    expect(mockState.showMoreLocal).toHaveBeenCalledTimes(1);
-    expect(mockState.loadOlder).not.toHaveBeenCalled();
-  });
+    act(() => root.root.findByType(TextInput).props.onChangeText('123'));
 
-  it('offers retry for a failed search page without automatically retrying', () => {
-    mockState = makeState({
-      searchQuery: '123', searchHasMore: true, matchingIds: ['2pm-2'],
-      olderError: 'Could not load more saved results.',
-    });
-    const root = renderScreen();
-    act(() => root.root.findByType(FlatList).props.onEndReached());
+    expect(mockState.setSearchQuery).not.toHaveBeenCalled();
     expect(mockState.showMoreLocal).not.toHaveBeenCalled();
-    act(() => findPressableByLabel(root, 'Retry').props.onPress());
-    expect(mockState.showMoreLocal).toHaveBeenCalledTimes(1);
-  });
+    expect(findRowByTestId(root, 'row-2026-11-27')).toBeDefined();
+    expect(findRowByTestId(root, 'row-2026-11-26')).toBeDefined();
 
-  it('continues past search pages with no displayable matching rows', () => {
-    mockState = makeState({ searchQuery: '123', searchHasMore: true, matchingIds: [] });
-    const root = renderScreen();
-    expect(mockState.showMoreLocal).toHaveBeenCalledTimes(1);
-    expect(textContent(root)).toContain('Loading results');
+    act(() => root.root.findByType(FlatList).props.onEndReached());
+    expect(mockState.loadOlder).toHaveBeenCalledTimes(1);
+    expect(mockState.showMoreLocal).not.toHaveBeenCalled();
   });
 
   it('offers a footer action to reveal cached rows after network history is exhausted', () => {
@@ -589,72 +584,86 @@ describe('Results screen SQLite integration', () => {
     expect(mockCancelResultsRequests).toHaveBeenCalledTimes(1);
   });
 
-  it('debounces search input before querying SQLite', () => {
-    jest.useFakeTimers();
-    try {
-      const root = renderScreen();
-      const input = root.root.findByType(TextInput);
-
-      act(() => input.props.onChangeText('037'));
-      expect(mockState.setSearchQuery).not.toHaveBeenCalled();
-
-      act(() => {
-        jest.advanceTimersByTime(250);
-      });
-
-      expect(mockState.setSearchQuery).toHaveBeenCalledTimes(1);
-      expect(mockState.setSearchQuery).toHaveBeenCalledWith('037');
-    } finally {
-      jest.useRealTimers();
-    }
-  });
-
-  it('offers comma-capable numeric input for multi-term searches', () => {
+  it('accepts comma-separated search terms and highlights loaded Exact and Rambol results', () => {
     mockState = makeState();
     const root = renderScreen();
     const input = root.root.findByType(TextInput);
 
     expect(input.props.placeholder).toBe('Search combinations...');
-    expect(input.props.keyboardType).toBe(
-      Platform.OS === 'ios' ? 'numbers-and-punctuation' : 'numeric'
-    );
-  });
+    expect(input.props.keyboardType).toBe('default');
+    act(() => input.props.onChangeText('123, 037, 654'));
 
-  it('hides date rows with no matching draw', () => {
-    mockState = makeState({
-      searchQuery: '123,456',
-      matchingIds: ['2pm-2'],
-    });
-    const root = renderScreen();
-
+    expect(mockState.setSearchQuery).not.toHaveBeenCalled();
+    expect(findRowByTestId(root, 'row-2026-11-27')).toBeDefined();
+    expect(findRowByTestId(root, 'row-2026-11-27').props.accessibilityLabel)
+      .toContain('classes=2pm-1:exact,5pm-1:muted');
     expect(findRowByTestId(root, 'row-2026-11-26').props.accessibilityLabel)
-      .toBe('matching=2pm-2;searching=true;hideDerived=false');
-    expect(findRowByTestId(root, 'row-2026-11-27')).toBeUndefined();
-    expect(textContent(root)).toContain('2026-11-26: 123|456|789');
+      .toContain('classes=2pm-2:exact,5pm-2:rambol,9pm-2:muted');
   });
 
-  it('shows an empty state when no saved draw matches', () => {
-    mockState = makeState({
-      searchQuery: '999',
-      matchingIds: [],
-    });
+  it('classifies newly paginated records without resetting the search or scroll list', () => {
+    mockState = makeState({ hasMore: false, totalCount: 6 });
     const root = renderScreen();
+    act(() => root.root.findByType(TextInput).props.onChangeText('123'));
 
-    expect(textContent(root)).toContain('No draws match this filter.');
-    expect(findRowByTestId(root, 'row-2026-11-26')).toBeUndefined();
-    expect(findRowByTestId(root, 'row-2026-11-27')).toBeUndefined();
+    mockState = {
+      ...mockState,
+      records: [
+        ...mockState.records,
+        makeRecord('older-rambol', '2026-11-25', '3d_lotto_2pm', ['3', '2', '1']),
+      ],
+      drawDates: [...mockState.drawDates, '2026-11-25'],
+    };
+    act(() => root.update(React.createElement(ResultsScreen)));
+
+    expect(root.root.findByType(TextInput).props.value).toBe('123');
+    expect(findRowByTestId(root, 'row-2026-11-25').props.accessibilityLabel)
+      .toContain('classes=older-rambol:rambol');
   });
 
-  it('keeps search highlighting while a month filter is active', () => {
-    mockState = makeState({
-      searchQuery: '037',
+  it('keeps every date visible and greys nonmatches when no result matches', () => {
+    mockState = makeState();
+    const root = renderScreen();
+    act(() => root.root.findByType(TextInput).props.onChangeText('999'));
+
+    expect(findRowByTestId(root, 'row-2026-11-26')).toBeDefined();
+    expect(findRowByTestId(root, 'row-2026-11-27')).toBeDefined();
+    expect(findRowByTestId(root, 'row-2026-11-26').props.accessibilityLabel)
+      .toContain('classes=2pm-2:muted,5pm-2:muted,9pm-2:muted');
+    expect(textContent(root)).not.toContain('No draws match this filter.');
+  });
+
+  it('shows validation feedback for invalid and partially entered combinations', () => {
+    mockState = makeState();
+    const root = renderScreen();
+    const input = root.root.findByType(TextInput);
+
+    act(() => input.props.onChangeText('123, 12, 12, abc'));
+    expect(textContent(root)).toContain('Each entry must be exactly three digits');
+    expect(findRowByTestId(root, 'row-2026-11-26').props.accessibilityLabel)
+      .toContain('2pm-2:exact');
+
+    act(() => root.root.findByType(TextInput).props.onChangeText('12'));
+    expect(findRowByTestId(root, 'row-2026-11-26').props.accessibilityLabel)
+      .toContain('classes=2pm-2:normal,5pm-2:normal,9pm-2:normal');
+  });
+
+  it('keeps search highlighting alongside month and day filters', () => {
+    const state = makeState({
       monthFilter: '2026-11',
-      matchingIds: ['2pm-2'],
+      selectedDays: [26],
     });
+    mockState = {
+      ...state,
+      records: state.records.filter((record) => record.drawDate === '2026-11-26'),
+      drawDates: ['2026-11-26'],
+      totalCount: 3,
+    };
     const root = renderScreen();
+    act(() => root.root.findByType(TextInput).props.onChangeText('123'));
 
     expect(findRowByTestId(root, 'row-2026-11-26').props.accessibilityLabel)
-      .toBe('matching=2pm-2;searching=true;hideDerived=true');
+      .toContain('searching=true;hideDerived=true;classes=2pm-2:exact,5pm-2:muted,9pm-2:muted');
     expect(findRowByTestId(root, 'row-2026-11-27')).toBeUndefined();
   });
 
@@ -677,12 +686,17 @@ describe('Results screen SQLite integration', () => {
     expect(textContent(root)).not.toMatch(/\b(Newer|Older)\b/);
   });
 
-  it('stops muting rows when the search clears', () => {
+  it('restores normal result styling when the search clears', () => {
     mockState = makeState({ matchingIds: [] });
     const root = renderScreen();
 
+    act(() => root.root.findByType(TextInput).props.onChangeText('123'));
     expect(findRowByTestId(root, 'row-2026-11-26').props.accessibilityLabel)
-      .toBe('matching=;searching=false;hideDerived=false');
+      .toContain('2pm-2:exact');
+    act(() => findPressableByLabel(root, 'Clear search').props.onPress());
+
+    expect(findRowByTestId(root, 'row-2026-11-26').props.accessibilityLabel)
+      .toContain('searching=false;hideDerived=false;classes=2pm-2:normal,5pm-2:normal,9pm-2:normal');
   });
 
   it('offers compact day chips with selected state and toggles', () => {
@@ -691,7 +705,7 @@ describe('Results screen SQLite integration', () => {
     act(() => findPressableByLabel(root, 'Open filters').props.onPress());
 
     expect(findRowByTestId(root, 'row-2026-11-26').props.accessibilityLabel)
-      .toBe('matching=;searching=false;hideDerived=true');
+      .toContain('matching=;searching=false;hideDerived=true;');
     expect(findPressableByLabel(root, 'All days').props.accessibilityState.selected)
       .toBe(false);
     expect(findPressableByLabel(root, 'Day 1').props.accessibilityState.selected)
@@ -769,9 +783,9 @@ describe('Results screen SQLite integration', () => {
     mockState = makeState({
       selectedDays: [15, 30],
       monthFilter: '2026-11',
-      searchQuery: '037',
     });
     const root = renderScreen();
+    act(() => root.root.findByType(TextInput).props.onChangeText('037'));
     act(() => findPressableByLabel(root, 'Open filters').props.onPress());
 
     mockState.refresh.mockClear();
@@ -787,6 +801,7 @@ describe('Results screen SQLite integration', () => {
     expect(mockState.setSearchQuery).not.toHaveBeenCalled();
     expect(mockState.refresh).not.toHaveBeenCalled();
     expect(mockState.loadOlder).not.toHaveBeenCalled();
+    expect(root.root.findByType(TextInput).props.value).toBe('037');
   });
 
   it('keeps day chips available when no draw dates are loaded', () => {
@@ -810,20 +825,23 @@ describe('Results screen SQLite integration', () => {
     mockState = makeState({
       selectedDays: [15],
       monthFilter: '2026-11',
-      searchQuery: '037',
     });
     const root = renderScreen();
+    act(() => root.root.findByType(TextInput).props.onChangeText('037'));
     mockState.refresh.mockClear();
     mockState.loadOlder.mockClear();
 
     act(() => findPressableByLabel(root, 'Clear search').props.onPress());
 
-    expect(mockState.setSearchQuery).toHaveBeenCalledWith('');
+    expect(root.root.findByType(TextInput).props.value).toBe('');
+    expect(mockState.setSearchQuery).not.toHaveBeenCalled();
     expect(mockState.clearFilters).not.toHaveBeenCalled();
     expect(mockState.applyFilters).not.toHaveBeenCalled();
     expect(mockState.refresh).not.toHaveBeenCalled();
     expect(mockState.loadOlder).not.toHaveBeenCalled();
-    expect(findPressableByLabel(root, 'Clear all filters')).toBeUndefined();
+    act(() => findPressableByLabel(root, 'Open filters').props.onPress());
+    expect(findPressableByLabel(root, 'November 2026').props.accessibilityState.selected).toBe(true);
+    expect(findPressableByLabel(root, 'Day 15').props.accessibilityState.selected).toBe(true);
   });
 
   it('shows the active filter count without offering to clear an empty search', () => {
@@ -845,13 +863,14 @@ describe('Results screen SQLite integration', () => {
 
   it('clears active filters and search and discards a stale draft', () => {
     mockState = makeState({
-      monthFilter: '2026-11', selectedDays: [15], searchQuery: '007',
+      monthFilter: '2026-11', selectedDays: [15],
       sumFilter: { target: 'draw', values: [7], label: '7' },
     });
     mockState.clearFilters.mockImplementation(() => Object.assign(mockState, {
       dateFilter: 'all', monthFilter: 'all', selectedDays: [], sumFilter: null, searchQuery: '',
     }));
     const root = renderScreen();
+    act(() => root.root.findByType(TextInput).props.onChangeText('007'));
     mockState.refresh.mockClear();
     act(() => findPressableByLabel(root, 'Open filters').props.onPress());
     act(() => findPressableByLabel(root, 'Day 30').props.onPress());
@@ -870,25 +889,20 @@ describe('Results screen SQLite integration', () => {
   });
 
   it('does not show Clear filters for search alone', () => {
-    mockState = makeState({ searchQuery: '007' });
+    mockState = makeState();
     const root = renderScreen();
+    act(() => root.root.findByType(TextInput).props.onChangeText('007'));
     expect(findPressableByLabel(root, 'Clear filters')).toBeUndefined();
   });
 
-  it('does not restore a pending search after clearing filters', () => {
-    jest.useFakeTimers();
-    try {
-      mockState = makeState({ monthFilter: '2026-11' });
-      mockState.clearFilters.mockImplementation(() => { mockState.monthFilter = 'all'; });
-      const root = renderScreen();
-      act(() => root.root.findByProps({ accessibilityLabel: 'Search results' }).props.onChangeText('007'));
-      act(() => findPressableByLabel(root, 'Clear filters').props.onPress());
-      act(() => jest.advanceTimersByTime(250));
-      expect(root.root.findByProps({ accessibilityLabel: 'Search results' }).props.value).toBe('');
-      expect(mockState.setSearchQuery).not.toHaveBeenCalled();
-    } finally {
-      jest.useRealTimers();
-    }
+  it('clears the local search draft when active filters are cleared', () => {
+    mockState = makeState({ monthFilter: '2026-11' });
+    mockState.clearFilters.mockImplementation(() => { mockState.monthFilter = 'all'; });
+    const root = renderScreen();
+    act(() => root.root.findByProps({ accessibilityLabel: 'Search results' }).props.onChangeText('007'));
+    act(() => findPressableByLabel(root, 'Clear filters').props.onPress());
+    expect(root.root.findByProps({ accessibilityLabel: 'Search results' }).props.value).toBe('');
+    expect(mockState.setSearchQuery).not.toHaveBeenCalled();
   });
 
   it('hides Clear search when the query and filters are all inactive', () => {
@@ -907,12 +921,13 @@ describe('Results screen SQLite integration', () => {
 
     act(() => findPressableByLabel(root, 'Clear search').props.onPress());
     expect(root.root.findByType(TextInput).props.value).toBe('');
-    expect(mockState.setSearchQuery).toHaveBeenCalledWith('');
+    expect(mockState.setSearchQuery).not.toHaveBeenCalled();
   });
 
   it('preserves an unfinished draft across dismissals and applies valid combined filters', () => {
-    mockState = makeState({ searchQuery: '007' });
+    mockState = makeState();
     const root = renderScreen();
+    act(() => root.root.findByType(TextInput).props.onChangeText('007'));
     mockState.refresh.mockClear();
     act(() => findPressableByLabel(root, 'Open filters').props.onPress());
     act(() => findPressableByLabel(root, 'November 2026').props.onPress());
@@ -937,10 +952,11 @@ describe('Results screen SQLite integration', () => {
 
   it('clears sheet filters without closing or touching search', () => {
     mockState = makeState({
-      searchQuery: '007', monthFilter: '2026-11', selectedDays: [15],
+      monthFilter: '2026-11', selectedDays: [15],
       sumFilter: { target: 'draw', values: [7], label: '7' },
     });
     const root = renderScreen();
+    act(() => root.root.findByType(TextInput).props.onChangeText('007'));
     act(() => findPressableByLabel(root, 'Open filters').props.onPress());
     act(() => findPressableByLabel(root, 'Clear all').props.onPress());
     expect(mockState.applyFilters).toHaveBeenCalledWith({

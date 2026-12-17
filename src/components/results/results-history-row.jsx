@@ -59,10 +59,23 @@ export const ResultsHistoryHeader = memo(function ResultsHistoryHeader({ width }
 });
 
 /** One date row with three session cells. Unavailable sessions show their state. */
-function isRecordMuted(group, matchingRecordIds, isSearching) {
+function getRecordHighlightType({
+  record,
+  matchingRecordIds,
+  searchMatchTypes,
+  isSearching,
+  isDrawSumFilter,
+}) {
+  if (!record) return null;
+  if (isSearching) return searchMatchTypes?.get(record.id) ?? 'muted';
+  if (isDrawSumFilter && !matchingRecordIds?.has(record.id)) return 'muted';
+  return null;
+}
+
+function getRowHighlightTypes(group, props) {
   return DRAW_SESSIONS.map(({ key }) => {
     const record = group.sessions[key];
-    return isSearching && record ? !matchingRecordIds?.has(record.id) : false;
+    return getRecordHighlightType({ ...props, record });
   });
 }
 
@@ -74,12 +87,13 @@ function areRowPropsEqual(prev, next) {
     || prev.onSelectRecord !== next.onSelectRecord
     || prev.hideDerivedStatus !== next.hideDerivedStatus
     || prev.isSearching !== next.isSearching
+    || prev.isDrawSumFilter !== next.isDrawSumFilter
   ) {
     return false;
   }
-  if (!next.isSearching) return true;
-  const a = isRecordMuted(prev.group, prev.matchingRecordIds, true);
-  const b = isRecordMuted(next.group, next.matchingRecordIds, true);
+  if (!next.isSearching && !next.isDrawSumFilter) return true;
+  const a = getRowHighlightTypes(prev.group, prev);
+  const b = getRowHighlightTypes(next.group, next);
   return a.every((value, index) => value === b[index]);
 }
 
@@ -89,7 +103,9 @@ export const ResultsHistoryRow = memo(function ResultsHistoryRow({
   onSelectRecord,
   hideDerivedStatus = false,
   matchingRecordIds = null,
+  searchMatchTypes = null,
   isSearching = false,
+  isDrawSumFilter = false,
 }) {
   const theme = useTheme();
   const fullDate = formatDrawDate(group.date);
@@ -122,14 +138,21 @@ export const ResultsHistoryRow = memo(function ResultsHistoryRow({
             date: group.date,
           });
         const isAvailable = state === DRAW_DISPLAY_STATES.AVAILABLE;
-        const isMuted = isAvailable
-          && isSearching
-          && !matchingRecordIds?.has(record.id);
+        const highlightType = isAvailable
+          ? getRecordHighlightType({
+            record,
+            matchingRecordIds,
+            searchMatchTypes,
+            isSearching,
+            isDrawSumFilter,
+          })
+          : null;
+        const isMuted = highlightType === 'muted';
         const stateLabel =
           DRAW_STATE_LABELS[state] ??
           DRAW_STATE_LABELS[DRAW_DISPLAY_STATES.UNKNOWN];
         const detail = isAvailable
-          ? `winning combination ${combinationLabel(record.result)}${isMuted ? ', no match' : ''}${record.isManuallyCorrected ? ', manually corrected' : ''}${record.isManuallyEntered ? ', manually entered' : ''}`
+          ? `winning combination ${combinationLabel(record.result)}${isMuted ? ', no match' : highlightType ? `, ${highlightType} match` : ''}${record.isManuallyCorrected ? ', manually corrected' : ''}${record.isManuallyEntered ? ', manually entered' : ''}`
           : stateLabel;
         const cellLabel = `${fullDate}, ${session.label} draw, ${detail}`;
         const statusColor =
@@ -158,6 +181,7 @@ export const ResultsHistoryRow = memo(function ResultsHistoryRow({
                   size={22}
                   gap={0}
                   muted={isMuted}
+                  highlightType={highlightType}
                   accessibilityLabel={`${session.label}: ${combinationLabel(
                     record.result
                   )}`}

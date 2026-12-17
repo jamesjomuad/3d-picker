@@ -10,6 +10,14 @@ import { formatDateFilterLabel, formatMonthLabel } from '@/utils/results-history
 import { parseSumFilter, SUM_TARGETS } from '@/utils/results-sum-filter';
 
 const DAYS = Array.from({ length: 31 }, (_, index) => index + 1);
+const COMPACT_BUTTON_HEIGHT = 40;
+const COMPACT_BUTTON_HIT_SLOP = Math.ceil(Math.max(0, (TouchTarget - COMPACT_BUTTON_HEIGHT) / 2));
+const COMPACT_BUTTON_HIT_AREA = {
+  top: COMPACT_BUTTON_HIT_SLOP,
+  bottom: COMPACT_BUTTON_HIT_SLOP,
+  left: COMPACT_BUTTON_HIT_SLOP,
+  right: COMPACT_BUTTON_HIT_SLOP,
+};
 
 function Choice({ label, selected, onPress, accessibilityLabel }) {
   const theme = useTheme();
@@ -19,6 +27,7 @@ function Choice({ label, selected, onPress, accessibilityLabel }) {
       accessibilityLabel={accessibilityLabel ?? label}
       accessibilityState={{ selected }}
       onPress={onPress}
+      hitSlop={COMPACT_BUTTON_HIT_AREA}
       style={[styles.choice, {
         backgroundColor: selected ? theme.primary : theme.backgroundElement,
         borderColor: selected ? theme.primary : (theme.buttonBorder ?? theme.border),
@@ -149,8 +158,8 @@ export function ResultsFilterSheet({ visible, onClose, onApply, monthFilter, sel
             </View>
           )}
           <View style={styles.actions}>
-            <Button variant="outline" onPress={clear}>Clear all</Button>
-            <Button variant="primary" onPress={apply}>Apply filters</Button>
+            <Button variant="outline" size="sm" hitSlop={COMPACT_BUTTON_HIT_AREA} style={styles.compactAction} onPress={clear}>Clear all</Button>
+            <Button variant="primary" size="sm" hitSlop={COMPACT_BUTTON_HIT_AREA} style={styles.compactAction} onPress={apply}>Apply filters</Button>
           </View>
     </TopSheet>
   );
@@ -159,10 +168,11 @@ export function ResultsFilterSheet({ visible, onClose, onApply, monthFilter, sel
 const styles = StyleSheet.create({
   section: { gap: Spacing.two, paddingVertical: Spacing.three, borderBottomWidth: StyleSheet.hairlineWidth },
   heading: { fontSize: Typography.size.bodyLarge, fontWeight: Typography.weight.semibold },
-  choices: { flexDirection: 'row', gap: Spacing.two },
+  choices: { flexDirection: 'row', gap: Spacing.one },
   selectedChips: { flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.one },
   selectedChip: { borderRadius: BorderRadius.full, paddingHorizontal: Spacing.two, paddingVertical: Spacing.one },
-  choice: { minHeight: TouchTarget, paddingHorizontal: Spacing.three, borderWidth: 1, borderRadius: BorderRadius.md, justifyContent: 'center', alignItems: 'center' },
+  choice: { minWidth: COMPACT_BUTTON_HEIGHT, minHeight: COMPACT_BUTTON_HEIGHT, paddingVertical: Spacing.one, paddingHorizontal: Spacing.two, borderWidth: 1, borderRadius: BorderRadius.md, justifyContent: 'center', alignItems: 'center' },
   choiceText: { fontSize: Typography.size.body, fontWeight: Typography.weight.semibold },
-  actions: { flexDirection: 'row', justifyContent: 'flex-end', gap: Spacing.two, paddingTop: Spacing.three },
+  compactAction: { minHeight: COMPACT_BUTTON_HEIGHT, paddingVertical: Spacing.one },
+  actions: { flexDirection: 'row', justifyContent: 'flex-end', gap: Spacing.one, paddingTop: Spacing.two },
 });

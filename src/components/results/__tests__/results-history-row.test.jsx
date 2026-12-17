@@ -10,6 +10,7 @@ const theme = {
   background: '#ffffff',
   border: '#dddddd',
   primary: '#f48c06',
+  match: '#FFB340',
   text: '#111111',
   textSecondary: '#666666',
   lotteryBall: '#FFD34D',
@@ -19,12 +20,17 @@ const theme = {
   lotteryBallMutedBorder: '#A8ACB3',
   lotteryBallMutedText: '#3F434A',
 };
+let mockTheme = theme;
 
 jest.mock('@/hooks/use-theme', () => ({
-  useTheme: () => theme,
+  useTheme: () => mockTheme,
 }));
 
 global.IS_REACT_ACT_ENVIRONMENT = true;
+
+beforeEach(() => {
+  mockTheme = theme;
+});
 
 function render(element) {
   let root;
@@ -128,12 +134,42 @@ describe('Results search highlighting', () => {
     ]);
   });
 
+  it('renders Rambol balls with the theme match treatment', () => {
+    const root = render(
+      <LotteryCombination result={['3', '2', '1']} highlightType="rambol" />
+    );
+
+    expect(ballStyles(root).map((ball) => [ball.backgroundColor, ball.borderColor]))
+      .toEqual(Array(3).fill([theme.match, theme.primary]));
+  });
+
+  it('uses the active theme tokens for Rambol balls in light and dark modes', () => {
+    const root = render(
+      <LotteryCombination result={['3', '2', '1']} highlightType="rambol" />
+    );
+    const darkTheme = {
+      ...theme,
+      match: '#E89A37',
+      primary: '#F6A43A',
+    };
+
+    expect(ballStyles(root)[0].backgroundColor).toBe(theme.match);
+    mockTheme = darkTheme;
+    act(() => {
+      root.update(
+        <LotteryCombination key="dark" result={['3', '2', '1']} highlightType="rambol" />
+      );
+    });
+    expect(ballStyles(root)[0].backgroundColor).toBe(darkTheme.match);
+    expect(ballStyles(root)[0].borderColor).toBe(darkTheme.primary);
+  });
+
   it('mutes only nonmatching available sessions during search', () => {
     const root = render(
       <ResultsHistoryRow
         group={makeGroup()}
         width={360}
-        matchingRecordIds={new Set(['match-1'])}
+        searchMatchTypes={new Map([['match-1', 'exact']])}
         isSearching
       />
     );
@@ -153,17 +189,46 @@ describe('Results search highlighting', () => {
       <ResultsHistoryRow
         group={makeFullGroup()}
         width={360}
-        matchingRecordIds={new Set(['match-1'])}
+        searchMatchTypes={new Map([['match-1', 'rambol']])}
+        isSearching
+      />
+    );
+
+    expect(ballStyles(sessionCell(root, '2PM'))[0].backgroundColor)
+      .toBe(theme.match);
+    expect(sessionCell(root, '2PM').props.accessibilityLabel).toContain('rambol match');
+    expect(ballStyles(sessionCell(root, '5PM'))[0].backgroundColor)
+      .toBe(theme.lotteryBallMuted);
+    expect(ballStyles(sessionCell(root, '9PM'))[0].backgroundColor)
+      .toBe(theme.lotteryBallMuted);
+  });
+
+  it('updates memoized rows when a match changes from Exact to Rambol', () => {
+    const group = makeGroup();
+    const root = render(
+      <ResultsHistoryRow
+        group={group}
+        width={360}
+        searchMatchTypes={new Map([['match-1', 'exact']])}
         isSearching
       />
     );
 
     expect(ballStyles(sessionCell(root, '2PM'))[0].backgroundColor)
       .toBe(theme.lotteryBall);
-    expect(ballStyles(sessionCell(root, '5PM'))[0].backgroundColor)
-      .toBe(theme.lotteryBallMuted);
-    expect(ballStyles(sessionCell(root, '9PM'))[0].backgroundColor)
-      .toBe(theme.lotteryBallMuted);
+    act(() => {
+      root.update(
+        <ResultsHistoryRow
+          group={group}
+          width={360}
+          searchMatchTypes={new Map([['match-1', 'rambol']])}
+          isSearching
+        />
+      );
+    });
+
+    expect(ballStyles(sessionCell(root, '2PM'))[0].backgroundColor)
+      .toBe(theme.match);
   });
 
   it('restores normal balls when no search is active', () => {
@@ -214,7 +279,7 @@ describe('Results manual correction affordances', () => {
       <ResultsHistoryRow
         group={group}
         width={360}
-        matchingRecordIds={new Set()}
+        searchMatchTypes={new Map()}
         isSearching
       />
     );

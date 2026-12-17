@@ -13,14 +13,24 @@ function digitsFrom(result) {
 }
 
 /** One compact lottery ball. Digits stay strings, so zeros survive. */
-export const LotteryBall = memo(function LotteryBall({ digit, size = 20, muted = false }) {
+export const LotteryBall = memo(function LotteryBall({
+  digit,
+  size = 20,
+  muted = false,
+  highlightType = null,
+}) {
   const theme = useTheme();
   const value = String(digit ?? '');
 
   if (!DIGIT_PATTERN.test(value)) return null;
 
-  const backgroundColor = muted ? theme.lotteryBallMuted : theme.lotteryBall;
-  const borderColor = muted ? theme.lotteryBallMutedBorder : theme.lotteryBallBorder;
+  const isRambol = !muted && highlightType === 'rambol';
+  const backgroundColor = muted
+    ? theme.lotteryBallMuted
+    : isRambol ? theme.match : theme.lotteryBall;
+  const borderColor = muted
+    ? theme.lotteryBallMutedBorder
+    : isRambol ? theme.primary : theme.lotteryBallBorder;
 
   return (
     <View
@@ -72,6 +82,7 @@ export const LotteryCombination = memo(function LotteryCombination({
   size = 20,
   gap = 2,
   muted = false,
+  highlightType = null,
   accessibilityLabel,
 }) {
   const theme = useTheme();
@@ -101,6 +112,7 @@ export const LotteryCombination = memo(function LotteryCombination({
           digit={digit}
           size={size}
           muted={muted}
+          highlightType={highlightType}
         />
       ))}
     </View>
