@@ -3,6 +3,11 @@
 All notable changes to 3D Picker are documented in this file.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project adheres to [semantic versioning](https://semver.org/).
 
+## [2.11.1] - 2026-12-17
+
+### Fixed
+- Android APK builds can now connect to the Results webhook and refresh draw results.
+
 ## [2.11.0] - 2026-12-17
 
 ### Added

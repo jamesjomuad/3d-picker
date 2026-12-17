@@ -2,6 +2,12 @@ import { InfoLink, InfoScreen } from '@/components/info/info-screen';
 
 const SECTIONS = [
   {
+    title: 'Version 2.11.1 — December 17, 2026',
+    items: [
+      'Fixed Results refresh failing in Android APK builds',
+    ],
+  },
+  {
     title: 'Version 2.11.0 — December 17, 2026',
     items: [
       'Add missing Results draws manually, then edit or delete them',
