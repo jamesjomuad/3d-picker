@@ -41,6 +41,7 @@ export const SYMBOL_NAMES = {
   curlybraces: { ios: 'curlybraces', android: 'data_object', web: 'data_object' },
   'square.grid.2x2': { ios: 'square.grid.2x2', android: 'grid_view', web: 'grid_view' },
   eye: { ios: 'eye', android: 'visibility', web: 'visibility' },
+  'eye.slash': { ios: 'eye.slash', android: 'visibility_off', web: 'visibility_off' },
   swap: { ios: 'arrow.left.arrow.right', android: 'swap_horiz', web: 'swap_horiz' },
   sparkles: { ios: 'sparkles', android: 'auto_awesome', web: 'auto_awesome' },
   'chart.bar': { ios: 'chart.bar', android: 'bar_chart', web: 'bar_chart' },

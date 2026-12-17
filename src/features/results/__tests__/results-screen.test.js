@@ -601,6 +601,85 @@ describe('Results screen SQLite integration', () => {
       .toContain('classes=2pm-2:exact,5pm-2:rambol,9pm-2:muted');
   });
 
+  it('keeps only dates with a match while preserving and greying their other draws', () => {
+    mockState = makeState();
+    const root = renderScreen();
+    const toggle = findPressableByLabel(root, 'Show dates with matches only');
+
+    expect(toggle.props.disabled).toBe(true);
+    expect(toggle.props.accessibilityState).toEqual({ checked: false, disabled: true });
+
+    act(() => root.root.findByType(TextInput).props.onChangeText('123, 456'));
+    expect(findPressableByLabel(root, 'Show dates with matches only').props.disabled)
+      .toBe(false);
+    expect(textContent(findRowByTestId(root, 'row-2026-11-26'))).toContain('123|456|789');
+
+    const loadOlderCalls = mockState.loadOlder.mock.calls.length;
+    const refreshCalls = mockState.refresh.mock.calls.length;
+    const allRows = root.root.findByType(FlatList).props.data;
+    act(() => findPressableByLabel(root, 'Show dates with matches only').props.onPress());
+
+    act(() => root.root.findByType(FlatList).props.onEndReached());
+    const filteredRows = root.root.findByType(FlatList).props.data;
+    expect(filteredRows).not.toBe(allRows);
+    expect(filteredRows.map((group) => group.date)).toEqual(['2026-11-26']);
+    expect(filteredRows.find((group) => group.date === '2026-11-26').sessions['9pm'].id)
+      .toBe('9pm-2');
+    expect(findRowByTestId(root, 'row-2026-11-27')).toBeUndefined();
+    expect(textContent(findRowByTestId(root, 'row-2026-11-26'))).toContain('123|456|789');
+    expect(findRowByTestId(root, 'row-2026-11-26').props.accessibilityLabel)
+      .toContain('classes=2pm-2:exact,5pm-2:exact,9pm-2:muted');
+    expect(mockState.loadOlder).toHaveBeenCalledTimes(loadOlderCalls);
+    expect(mockState.refresh).toHaveBeenCalledTimes(refreshCalls);
+    expect(mockState.showMoreLocal).not.toHaveBeenCalled();
+    expect(mockState.applyFilters).not.toHaveBeenCalled();
+
+    act(() => findPressableByLabel(root, 'Show all dates').props.onPress());
+    expect(textContent(findRowByTestId(root, 'row-2026-11-26'))).toContain('123|456|789');
+    expect(root.root.findByType(FlatList).props.data).toBe(allRows);
+    expect(findRowByTestId(root, 'row-2026-11-27')).toBeDefined();
+  });
+
+  it('removes all dates and shows an empty state when no loaded result matches', () => {
+    mockState = makeState();
+    const root = renderScreen();
+
+    act(() => root.root.findByType(TextInput).props.onChangeText('999'));
+    act(() => findPressableByLabel(root, 'Show dates with matches only').props.onPress());
+
+    expect(root.root.findByType(FlatList).props.data).toEqual([]);
+    expect(textContent(root)).toContain('No dates contain matching results.');
+    expect(findRowByTestId(root, 'row-2026-11-27')).toBeUndefined();
+  });
+
+  it('disables and resets date filtering for invalid-only search, then clears with Search', () => {
+    mockState = makeState();
+    const root = renderScreen();
+    const input = root.root.findByType(TextInput);
+
+    act(() => input.props.onChangeText('123'));
+    act(() => findPressableByLabel(root, 'Show dates with matches only').props.onPress());
+    expect(findPressableByLabel(root, 'Show all dates').props.accessibilityState.checked)
+      .toBe(true);
+
+    act(() => root.root.findByType(TextInput).props.onChangeText('12, xyz'));
+    const disabledToggle = findPressableByLabel(root, 'Show dates with matches only');
+    expect(disabledToggle.props.disabled).toBe(true);
+    expect(disabledToggle.props.accessibilityState.checked).toBe(false);
+
+    act(() => root.root.findByType(TextInput).props.onChangeText('123'));
+    expect(findPressableByLabel(root, 'Show dates with matches only').props.accessibilityState.checked)
+      .toBe(false);
+    act(() => findPressableByLabel(root, 'Show dates with matches only').props.onPress());
+    act(() => findPressableByLabel(root, 'Clear search').props.onPress());
+
+    const clearedToggle = findPressableByLabel(root, 'Show dates with matches only');
+    expect(clearedToggle.props.disabled).toBe(true);
+    expect(clearedToggle.props.accessibilityState).toEqual({ checked: false, disabled: true });
+    expect(findRowByTestId(root, 'row-2026-11-26').props.accessibilityLabel)
+      .toContain('searching=false');
+  });
+
   it('classifies newly paginated records without resetting the search or scroll list', () => {
     mockState = makeState({ hasMore: false, totalCount: 6 });
     const root = renderScreen();

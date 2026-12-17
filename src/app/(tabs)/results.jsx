@@ -27,6 +27,7 @@ import { ThemedText } from '@/components/themed-text';
 import {
   BorderRadius,
   BottomTabInset,
+  Interaction,
   Spacing,
   Typography,
 } from '@/constants/theme';
@@ -94,6 +95,7 @@ export default function ResultsScreen() {
   const [filterSheetVisible, setFilterSheetVisible] = useState(false);
   const [filterDraftVersion, setFilterDraftVersion] = useState(0);
   const [searchDraft, setSearchDraft] = useState('');
+  const [showMatchingDatesOnly, setShowMatchingDatesOnly] = useState(false);
   const [showBackToTop, setShowBackToTop] = useState(false);
   const [editingRecord, setEditingRecord] = useState(null);
   const [restoreTarget, setRestoreTarget] = useState(null);
@@ -159,6 +161,7 @@ export default function ResultsScreen() {
     [searchDraft]
   );
   const hasSearchTerms = parsedSearch.validTerms.length > 0;
+  const isMatchingDatesOnly = hasSearchTerms && showMatchingDatesOnly;
   const searchValidationMessage = parsedSearch.invalidTerms.length
     ? 'Each entry must be exactly three digits (for example: 123, 456).'
     : null;
@@ -167,7 +170,15 @@ export default function ResultsScreen() {
     [records, parsedSearch]
   );
   const groupedRows = useMemo(() => groupRecordsStable(records), [records]);
-  const visibleRows = groupedRows;
+  const visibleRows = useMemo(() => {
+    if (!isMatchingDatesOnly) return groupedRows;
+
+    return groupedRows.filter((group) =>
+      Object.values(group.sessions).some(
+        (record) => record && searchMatchTypes.has(record.id)
+      )
+    );
+  }, [groupedRows, isMatchingDatesOnly, searchMatchTypes]);
   const hasLocalMore = sumFilter ? sumHasMore : records.length < totalCount;
 
   const handleRefresh = useCallback(() => {
@@ -206,11 +217,21 @@ export default function ResultsScreen() {
 
   const handleSearchChange = useCallback((value) => {
     setSearchDraft(value);
+    if (!parseResultsHighlightSearch(value).validTerms.length) {
+      setShowMatchingDatesOnly(false);
+    }
   }, []);
 
   const handleClearSearch = useCallback(() => {
     setSearchDraft('');
+    setShowMatchingDatesOnly(false);
   }, []);
+
+  const handleToggleMatchingDates = useCallback(() => {
+    if (!hasSearchTerms) return;
+    suppressAutomaticPaging.current = true;
+    setShowMatchingDatesOnly((current) => !current);
+  }, [hasSearchTerms]);
 
   const handleApplyFilters = useCallback((filters) => {
     const unchanged = filters.dateFilter === dateFilter
@@ -225,6 +246,7 @@ export default function ResultsScreen() {
   const handleClearFilters = useCallback(() => {
     suppressAutomaticPaging.current = true;
     setSearchDraft('');
+    setShowMatchingDatesOnly(false);
     setFilterDraftVersion((version) => version + 1);
     clearFilters();
   }, [clearFilters]);
@@ -534,6 +556,10 @@ export default function ResultsScreen() {
         Edit filters
       </Button>
     </View>
+  ) : visibleRows.length === 0 && isMatchingDatesOnly ? (
+    <View style={[styles.emptyState, { width: contentWidth }]}>
+      <ThemedText themeColor="textSecondary">No dates contain matching results.</ThemedText>
+    </View>
   ) : records.length === 0 && drawDates.length === 0 ? (
     <View style={[styles.emptyState, { width: contentWidth }]}>
       <ThemedText type="smallBold">No results yet</ThemedText>
@@ -575,6 +601,35 @@ export default function ResultsScreen() {
               </Pressable>
             )}
           </View>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={isMatchingDatesOnly
+              ? 'Show all dates'
+              : 'Show dates with matches only'}
+            accessibilityHint="When enabled, dates without a search match are removed. Other draws on matching dates remain visible."
+            accessibilityState={{
+              checked: isMatchingDatesOnly,
+              disabled: !hasSearchTerms,
+            }}
+            disabled={!hasSearchTerms}
+            onPress={handleToggleMatchingDates}
+            style={({ pressed }) => [
+              styles.searchToggle,
+              {
+                backgroundColor: isMatchingDatesOnly
+                  ? theme.backgroundSelected
+                  : theme.backgroundElement,
+                borderColor: isMatchingDatesOnly ? theme.primary : theme.border,
+                opacity: !hasSearchTerms ? Interaction.disabledOpacity : 1,
+              },
+              pressed && hasSearchTerms && styles.pressed,
+            ]}>
+            <AppIcon
+              name={isMatchingDatesOnly ? 'eye.slash' : 'eye'}
+              size="small"
+              tone={isMatchingDatesOnly ? 'primary' : 'textSecondary'}
+            />
+          </Pressable>
           <Pressable
             accessibilityRole="button"
             accessibilityLabel="Open filters"
@@ -630,7 +685,7 @@ export default function ResultsScreen() {
         keyExtractor={keyExtractor}
         ListHeaderComponent={header}
         stickyHeaderIndices={[0]}
-        ListFooterComponent={visibleRows.length > 0 ? footer : null}
+        ListFooterComponent={records.length > 0 ? footer : null}
         ListEmptyComponent={empty}
         contentContainerStyle={[styles.contentContainer, contentPadding, { paddingTop: Spacing.two }]}
         onScroll={handleScroll}
@@ -827,6 +882,14 @@ const styles = StyleSheet.create({
     minHeight: 44,
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  searchToggle: {
+    width: 48,
+    minHeight: 48,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderWidth: 1,
+    borderRadius: BorderRadius.md,
   },
   filterButton: {
     minHeight: 48,
