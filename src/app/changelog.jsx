@@ -2,6 +2,16 @@ import { InfoLink, InfoScreen } from '@/components/info/info-screen';
 
 const SECTIONS = [
   {
+    title: 'Version 2.12.0 — December 18, 2026',
+    items: [
+      'Results Search highlights Exact and Rambol combinations and can show only dates with matches',
+      'Other draws on matching dates remain visible in their original slots',
+      'Results Search uses a numeric keyboard, with denser Results filters and Collection selection actions',
+      'Fixed Collection Search not clearing after adding combinations',
+      'Fixed Results refresh failing in Android APK builds',
+    ],
+  },
+  {
     title: 'Version 2.11.1 — December 17, 2026',
     items: [
       'Fixed Results refresh failing in Android APK builds',

@@ -3,6 +3,19 @@
 All notable changes to 3D Picker are documented in this file.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project adheres to [semantic versioning](https://semver.org/).
 
+## [2.12.0] - 2026-12-18
+
+### Added
+- Results Search highlights Exact and Rambol combinations and can focus on dates containing matches.
+
+### Improved
+- Results Search uses a numeric keyboard.
+- Results filter controls and Collection selection actions are more compact.
+
+### Fixed
+- Collection Search clears after combinations are added.
+- Results refresh works in Android APK builds.
+
 ## [2.11.1] - 2026-12-17
 
 ### Fixed
