@@ -431,6 +431,25 @@ export async function getCollectionEntryByDigits(digits) {
   return row ? rowToEntry(row) : null;
 }
 
+/** Find exact combinations in one query, including rows in Trash. */
+export async function getCollectionEntriesByDigits(combinations) {
+  if (!Array.isArray(combinations) || combinations.some((digits) =>
+    typeof digits !== 'string' || !/^\d{3}$/.test(digits)
+  )) {
+    throw new Error('Lookup contains an invalid combination.');
+  }
+  const unique = [...new Set(combinations)];
+  if (unique.length === 0) return [];
+
+  const db = await readyDatabase();
+  const rows = await db.getAllAsync(
+    `SELECT ${SELECT_COLUMNS} FROM ${COLLECTION_TABLE_NAME}
+      WHERE combination IN (${unique.map(() => '?').join(', ')})`,
+    unique
+  );
+  return rows.map(rowToEntry);
+}
+
 /** Save one entry. Duplicate combinations keep their original row and timestamp. */
 export async function saveCollectionEntry(entry) {
   const normalized = normalizeCollectionEntry({

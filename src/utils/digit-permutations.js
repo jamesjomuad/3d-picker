@@ -12,5 +12,5 @@ export function getDigitPermutations(digits) {
       permutations.add(digits[first] + digits[second] + digits[third]);
     }
   }
-  return [...permutations];
+  return [...permutations].sort();
 }

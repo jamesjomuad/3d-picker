@@ -4,8 +4,10 @@ describe('getDigitPermutations', () => {
   it.each([
     ['123', ['123', '132', '213', '231', '312', '321']],
     ['112', ['112', '121', '211']],
-    ['707', ['707', '770', '077']],
+    ['111', ['111']],
+    ['707', ['077', '707', '770']],
     ['007', ['007', '070', '700']],
+    ['012', ['012', '021', '102', '120', '201', '210']],
     ['000', ['000']],
   ])('generates unique permutations for %s', (digits, expected) => {
     expect(getDigitPermutations(digits)).toEqual(expected);

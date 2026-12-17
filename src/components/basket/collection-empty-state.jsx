@@ -5,8 +5,6 @@ import { Button } from '@/components/ui/button';
 import { Spacing, Typography } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 
-import { CollectionSearchSuggestion } from './collection-search-suggestion';
-
 /**
  * Loading, error, and resolved-empty states for the Collection list.
  */
@@ -16,15 +14,14 @@ export function CollectionEmptyState({
   loadError,
   width,
   hasQuery,
-  rawQuery,
   isTrash,
   hasFavoritesFilter,
   hasTagFilter = false,
+  searchSuggestion = null,
   onRetry,
   onClearQuery,
   onShowAll,
   onGoToPicker,
-  onAdded,
   onClearTagFilters,
 }) {
   const theme = useTheme();
@@ -74,7 +71,7 @@ export function CollectionEmptyState({
             No {isTrash ? 'trashed ' : ''}picks match that search. Try a shorter digit
             sequence or a cell reference like A1.
           </ThemedText>
-          <CollectionSearchSuggestion key={rawQuery} query={rawQuery} onAdded={onAdded} />
+          {searchSuggestion}
           <Button size="sm" onPress={onClearQuery} icon="xmark.circle">
             Clear search
           </Button>

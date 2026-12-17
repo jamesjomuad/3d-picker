@@ -12,6 +12,7 @@ import {
   deleteCollectionEntryPermanently,
   emptyCollectionTrash,
   getAllCollectionEntries,
+  getCollectionEntriesByDigits,
   getCollectionSnapshot,
   importCollectionCombinations,
   moveCollectionEntriesToToday,
@@ -300,6 +301,26 @@ describe('collection repository', () => {
     expect(snapshot).toMatchObject({ totalCount: 3, favoriteCount: 1, trashCount: 1 });
     expect(groupBasketEntries(imported)[0]).toMatchObject({ title: 'Today', count: 2 });
     expect(await importCollectionCombinations(['007', '000'])).toEqual([]);
+  });
+
+  it('checks exact active and trashed combinations in one SQLite query', async () => {
+    await saveCollectionEntry({ id: 'active', digits: '007', path });
+    await saveCollectionEntry({ id: 'trashed', digits: '070', path });
+    await removeCollectionEntry('trashed');
+    __database.getAllAsync.mockClear();
+
+    const matches = await getCollectionEntriesByDigits(['007', '070', '700', '007']);
+
+    expect(matches.map((entry) => [entry.digits, Boolean(entry.deletedAt)]).sort()).toEqual([
+      ['007', false],
+      ['070', true],
+    ].sort());
+    expect(__database.getAllAsync).toHaveBeenCalledTimes(1);
+    expect(__database.getAllAsync.mock.calls[0][0]).toMatch(/combination IN \(\?, \?, \?\)/);
+    expect(__database.getAllAsync.mock.calls[0][1]).toEqual(['007', '070', '700']);
+    await expect(getCollectionEntriesByDigits(['12A'])).rejects.toThrow(
+      'Lookup contains an invalid combination.'
+    );
   });
 
   it('rolls back the entire import when an insert fails', async () => {

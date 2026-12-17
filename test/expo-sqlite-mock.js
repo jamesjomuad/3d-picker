@@ -605,6 +605,14 @@ function applyImplementations() {
         .map((row) => ({ id: row.id }));
     }
 
+    if (/FROM collection_items WHERE combination IN/i.test(sql)) {
+      return [...state.collectionRows.values()]
+        .filter((row) => params.includes(row.combination))
+        .map((row) => Object.fromEntries(
+          COLLECTION_COLUMNS.map((column) => [column, row[column] === undefined ? null : row[column]])
+        ));
+    }
+
     if (/SELECT id FROM collection_items WHERE deleted_at IS NOT NULL/i.test(sql)) {
       return [...state.collectionRows.values()]
         .filter((row) => Boolean(row.deleted_at))

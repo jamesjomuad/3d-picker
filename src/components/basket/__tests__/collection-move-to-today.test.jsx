@@ -138,11 +138,11 @@ it('cancels without changes and hides the action in Trash', () => {
   expect(useContextualSheetStore.getState().actions.find((item) => item.id === 'find-replace')).toBeUndefined();
 });
 
-it('retains the original search input for suggestion validation without changing search filtering', () => {
+it('preserves the typed search input without treating comma-separated digits as a standalone combination', () => {
   act(() => tree.root.findByType(CollectionToolbar).props.onQueryChange('1,23'));
   expect(tree.root.findByType(CollectionToolbar).props.query).toBe('1,23');
   expect(useBasketStore.getState().query).toBe('123');
-  expect(tree.root.findByType(FlatList).props.ListEmptyComponent.props.rawQuery).toBe('1,23');
+  expect(tree.root.findByType(FlatList).props.ListHeaderComponent).toBeNull();
   expect(useBasketStore.getState().entries.map((entry) => entry.digits)).toEqual(['123']);
   act(() => useBasketStore.getState().reset());
   expect(tree.root.findByType(CollectionToolbar).props.query).toBe('');

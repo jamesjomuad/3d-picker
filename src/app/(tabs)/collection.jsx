@@ -8,6 +8,7 @@ import { CollectionEmptyState } from '@/components/basket/collection-empty-state
 import { CollectionFindReplaceDialog } from '@/components/basket/collection-find-replace-dialog';
 import { CollectionGroupCard } from '@/components/basket/collection-group-card';
 import { CollectionImportModal } from '@/components/basket/collection-import-modal';
+import { CollectionSearchSuggestion } from '@/components/basket/collection-search-suggestion';
 import { CollectionToolbar } from '@/components/basket/collection-toolbar';
 import { ThemedText } from '@/components/themed-text';
 import {
@@ -35,6 +36,7 @@ import { groupBasketEntries, splitBasketSections } from '@/utils/basket-grouping
 import { normalizeCollectionSearchQuery } from '@/utils/basket-search';
 import { areAllVisibleSelected } from '@/utils/basket-selection';
 import { searchCombinations } from '@/utils/combination-search';
+import { parseCombinationDigits } from '@/utils/manual-combination';
 import { assignResultColors, buildSearchHighlights } from '@/utils/search-highlight-utils';
 
 const COPY_FEEDBACK_MS = 1600;
@@ -1143,6 +1145,21 @@ export default function CollectionScreen() {
 
   const hasQuery = query.trim().length > 0;
   const hasFavoritesFilter = filter === 'favorites';
+  const searchedDigits = parseCombinationDigits(searchInput);
+  const searchSuggestion = isLoaded
+    && !selectionMode
+    && !(selectedTagIds.length > 0 && !isTrash)
+    && searchedDigits
+    ? (
+      <CollectionSearchSuggestion
+        key={searchInput}
+        query={searchInput}
+        width={contentWidth}
+        compact={sections.length === 0}
+        onAdded={showToast}
+      />
+    )
+    : null;
   const emptyState = (
     <CollectionEmptyState
       isLoaded={isLoaded}
@@ -1150,16 +1167,15 @@ export default function CollectionScreen() {
       loadError={loadError}
       width={contentWidth}
       hasQuery={hasQuery}
-      rawQuery={searchInput}
       isTrash={isTrash}
       hasFavoritesFilter={hasFavoritesFilter}
       hasTagFilter={selectedTagIds.length > 0 && !isTrash}
+      searchSuggestion={sections.length === 0 ? searchSuggestion : null}
       onRetry={reload}
       onClearQuery={handleClearQuery}
       onClearTagFilters={handleClearTagFilters}
       onShowAll={() => handleFilterChange('all')}
       onGoToPicker={() => router.navigate('/')}
-      onAdded={showToast}
     />
   );
 
@@ -1220,6 +1236,7 @@ export default function CollectionScreen() {
           initialNumToRender={4}
           keyExtractor={keyExtractor}
           renderItem={renderItem}
+          ListHeaderComponent={sections.length > 0 ? searchSuggestion : null}
           ListEmptyComponent={emptyState}
           ListFooterComponent={footer}
           keyboardShouldPersistTaps="handled"
