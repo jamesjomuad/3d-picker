@@ -590,7 +590,7 @@ describe('Results screen SQLite integration', () => {
     const input = root.root.findByType(TextInput);
 
     expect(input.props.placeholder).toBe('Search combinations...');
-    expect(input.props.keyboardType).toBe('default');
+    expect(input.props.keyboardType).toBe('numeric');
     act(() => input.props.onChangeText('123, 037, 654'));
 
     expect(mockState.setSearchQuery).not.toHaveBeenCalled();
