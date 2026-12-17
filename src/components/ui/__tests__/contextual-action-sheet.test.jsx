@@ -155,20 +155,19 @@ beforeEach(() => {
 });
 
 describe('ContextualActionSheet', () => {
-  it('renders the live title and ordered actions without fixed height', () => {
+  it('renders ordered actions without fixed height or a title', () => {
     let tree;
     act(() => {
       tree = TestRenderer.create(
         <ContextualActionSheet
           visible
-          title="2 picks selected"
           actions={actions}
           onCancel={jest.fn()}
         />
       );
     });
 
-    expect(textValues(tree)).toContain('2 picks selected');
+    expect(textValues(tree)).not.toContain('2 picks selected');
     expect(buttonLabels(tree)).toEqual([
       'Select All',
       'Share Selected',
@@ -176,6 +175,9 @@ describe('ContextualActionSheet', () => {
       'Disabled Action',
       'Cancel',
     ]);
+    expect(textValues(tree)).not.toEqual(
+      expect.arrayContaining(['Select All', 'Share Selected', 'Remove Selected', 'Disabled Action'])
+    );
 
     const root = tree.root.findByProps({ testID: 'contextual-action-sheet-root' });
     const rootStyle = StyleSheet.flatten(root.props.style);
@@ -188,7 +190,7 @@ describe('ContextualActionSheet', () => {
     const containerStyle = StyleSheet.flatten(container.props.style);
     expect(containerStyle.maxHeight).toBe(360);
     expect(containerStyle.height).toBeUndefined();
-    // Four actions wrap into two rows, so nothing scrolls.
+    // Four actions stay inline, so nothing scrolls.
     expect(tree.root.findAllByType(ScrollView)).toHaveLength(0);
 
     act(() => tree.unmount());
@@ -201,7 +203,6 @@ describe('ContextualActionSheet', () => {
       tree = TestRenderer.create(
         <ContextualActionSheet
           visible
-          title="1 pick selected"
           actions={actions}
           onCancel={onCancel}
         />
@@ -223,7 +224,6 @@ describe('ContextualActionSheet', () => {
       tree = TestRenderer.create(
         <ContextualActionSheet
           visible
-          title="1 pick selected"
           actions={actions}
           onCancel={onCancel}
           onDismiss={onDismiss}
@@ -255,7 +255,7 @@ describe('ContextualActionSheet', () => {
     let tree;
     act(() => {
       tree = TestRenderer.create(
-        <ContextualActionSheet visible title="1 pick selected" actions={actions} />
+        <ContextualActionSheet visible actions={actions} />
       );
     });
 
@@ -271,19 +271,16 @@ describe('ContextualActionSheet', () => {
     let tree;
     act(() => {
       tree = TestRenderer.create(
-        <ContextualActionSheet visible title="1 pick selected" actions={actions} />
+        <ContextualActionSheet visible actions={actions} />
       );
     });
 
     const destructive = actionByLabel(tree, 'Remove Selected');
     const actionStyle = StyleSheet.flatten(destructive.props.style({ pressed: false }));
-    const labelStyle = StyleSheet.flatten(
-      tree.root.findByProps({ children: 'Remove Selected' }).props.style
-    );
 
     expect(actionStyle.backgroundColor).toBe('#ff0000');
-    expect(labelStyle.color).toBe('#ffffff');
-    expect(tree.root.findByProps({ testID: 'app-icon', name: 'trash' })).toBeTruthy();
+    expect(tree.root.findByProps({ testID: 'app-icon', name: 'trash' }).props.tone)
+      .toBe('primaryText');
 
     act(() => tree.unmount());
   });
@@ -296,7 +293,6 @@ describe('ContextualActionSheet', () => {
       tree = TestRenderer.create(
         <ContextualActionSheet
           visible
-          title="1 pick selected"
           actions={actions}
           onCancel={onCancel}
           onDismiss={onDismiss}
@@ -314,8 +310,8 @@ describe('ContextualActionSheet', () => {
     act(() => tree.unmount());
   });
 
-  it('keeps a long action list scrollable without stretching rows', () => {
-    const manyActions = Array.from({ length: 8 }, (_, index) => ({
+  it('keeps a long action list inline and horizontally scrollable', () => {
+    const manyActions = Array.from({ length: 19 }, (_, index) => ({
       id: `action-${index}`,
       label: `Action ${index}`,
       onPress: jest.fn(),
@@ -323,20 +319,21 @@ describe('ContextualActionSheet', () => {
     let tree;
     act(() => {
       tree = TestRenderer.create(
-        <ContextualActionSheet visible title="8 picks selected" actions={manyActions} />
+        <ContextualActionSheet visible actions={manyActions} />
       );
     });
 
     const list = tree.root.findByType(ScrollView);
+    expect(list.props.horizontal).toBe(true);
     expect(StyleSheet.flatten(list.props.style).flexGrow).toBe(0);
     expect(StyleSheet.flatten(list.props.style).flexShrink).toBe(1);
     expect(StyleSheet.flatten(list.props.contentContainerStyle).flexGrow).toBe(0);
-    expect(buttonLabels(tree)).toHaveLength(9);
+    expect(buttonLabels(tree)).toHaveLength(20);
 
     act(() => tree.unmount());
   });
 
-  it('lays actions out two per row without scrolling up to six', () => {
+  it('keeps up to six actions inline without scrolling', () => {
     [1, 2, 3, 4, 6].forEach((count) => {
       const sampleActions = Array.from({ length: count }, (_, index) => ({
         id: `action-${index}`,
@@ -346,36 +343,43 @@ describe('ContextualActionSheet', () => {
       let tree;
       act(() => {
         tree = TestRenderer.create(
-          <ContextualActionSheet visible title={`${count} picks selected`} actions={sampleActions} />
+          <ContextualActionSheet visible actions={sampleActions} />
         );
       });
 
       expect(buttonLabels(tree)).toHaveLength(count + 1);
       expect(tree.root.findAllByType(ScrollView)).toHaveLength(0);
 
+      const actionRow = tree.root.findByProps({
+        testID: 'contextual-action-sheet-action-row',
+      });
+      expect(actionRow.children.filter(
+        (node) => node.props.accessibilityRole === 'button'
+      )).toHaveLength(count);
+
       act(() => tree.unmount());
     });
   });
 
-  it('wraps actions into a two-column grid with tight gaps', () => {
+  it('keeps actions inline with touch-sized icon buttons', () => {
     let tree;
     act(() => {
       tree = TestRenderer.create(
-        <ContextualActionSheet visible title="2 picks selected" actions={actions} />
+        <ContextualActionSheet visible actions={actions} />
       );
     });
 
-    const gridStyle = StyleSheet.flatten(
-      actionByLabel(tree, 'Select All').parent.props.style
+    const rowStyle = StyleSheet.flatten(
+      tree.root.findByProps({ testID: 'contextual-action-sheet-action-row' }).props.style
     );
-    expect(gridStyle.flexDirection).toBe('row');
-    expect(gridStyle.flexWrap).toBe('wrap');
-    expect(gridStyle.columnGap).toBe(8);
-    expect(gridStyle.rowGap).toBe(4);
+    expect(rowStyle.flexDirection).toBe('row');
+    expect(rowStyle.flexWrap).toBe('nowrap');
+    expect(rowStyle.columnGap).toBeGreaterThan(0);
 
     const cell = actionByLabel(tree, 'Select All');
     const cellStyle = StyleSheet.flatten(cell.props.style({ pressed: false }));
-    expect(cellStyle.flexBasis).toBe('46%');
+    expect(cellStyle.flex).toBe(1);
+    expect(cellStyle.minWidth).toBeGreaterThanOrEqual(44);
     expect(cellStyle.minHeight).toBe(40);
     // Visual height is compact; hitSlop keeps the real target at 48dp.
     expect(cell.props.hitSlop).toEqual({ top: 4, bottom: 4, left: 0, right: 0 });
@@ -386,7 +390,7 @@ describe('ContextualActionSheet', () => {
   it('does not render without actions', () => {
     let tree;
     act(() => {
-      tree = TestRenderer.create(<ContextualActionSheet visible title="1 pick selected" />);
+      tree = TestRenderer.create(<ContextualActionSheet visible />);
     });
 
     expect(tree.toJSON()).toBeNull();
@@ -401,7 +405,7 @@ describe('ContextualActionSheet', () => {
     let tree;
     act(() => {
       tree = TestRenderer.create(
-        <ContextualActionSheet ref={ref} visible title="1 pick selected" actions={actions} onCancel={onCancel} />
+        <ContextualActionSheet ref={ref} visible actions={actions} onCancel={onCancel} />
       );
     });
 

@@ -13,15 +13,14 @@ let dismissHandler = null;
  */
 const useContextualSheetStore = create((set, get) => ({
   visible: false,
-  title: '',
   actions: EMPTY_ACTIONS,
   onCancel: null,
 
-  showContextualSheet: ({ title = '', actions = EMPTY_ACTIONS, onCancel = null }) =>
-    set({ visible: true, title, actions, onCancel }),
+  showContextualSheet: ({ actions = EMPTY_ACTIONS, onCancel = null }) =>
+    set({ visible: true, actions, onCancel }),
 
   hideContextualSheet: () =>
-    set({ visible: false, title: '', actions: EMPTY_ACTIONS, onCancel: null }),
+    set({ visible: false, actions: EMPTY_ACTIONS, onCancel: null }),
 
   registerDismiss: (handler) => {
     dismissHandler = handler;

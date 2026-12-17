@@ -1070,10 +1070,6 @@ export default function CollectionScreen() {
       return;
     }
     showContextualSheet({
-      title:
-        copyStatus === 'error'
-          ? 'Copy failed'
-          : `${selectedCount} ${selectedCount === 1 ? 'pick' : 'picks'} selected`,
       actions: selectionActions,
       onCancel: handleCancelSelection,
     });

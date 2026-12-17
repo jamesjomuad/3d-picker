@@ -13,7 +13,6 @@ import { useContextualSheetStore } from '@/store/contextualSheetStore';
  */
 export function ContextualActionSheetHost() {
   const visible = useContextualSheetStore((state) => state.visible);
-  const title = useContextualSheetStore((state) => state.title);
   const actions = useContextualSheetStore((state) => state.actions);
   const onCancel = useContextualSheetStore((state) => state.onCancel);
   const registerDismiss = useContextualSheetStore((state) => state.registerDismiss);
@@ -30,7 +29,6 @@ export function ContextualActionSheetHost() {
     <ContextualActionSheet
       ref={sheetRef}
       visible={visible}
-      title={title}
       actions={actions}
       onCancel={onCancel}
       bottomInset={visible ? insets.bottom + Spacing.one : undefined}

@@ -26,6 +26,7 @@ import {
   BottomTabInset,
   Interaction,
   Spacing,
+  TouchTarget,
   Typography,
 } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
@@ -39,22 +40,26 @@ const DRAG_DISMISS_THRESHOLD = 64;
 const DRAG_LIMIT = 128;
 const HANDLE_AREA_HEIGHT = 24;
 const MAX_SHEET_HEIGHT_RATIO = 0.45;
-const MAX_VISIBLE_ACTION_ROWS = 3;
-const ACTION_COLUMNS = 2;
+const MAX_INLINE_ACTIONS = 6;
 // Visual height stays compact; hitSlop grows the real target back to 48dp.
 const ACTION_MIN_HEIGHT = 40;
-const ACTION_HIT_SLOP = { top: 4, bottom: 4, left: 0, right: 0 };
+const ACTION_MIN_WIDTH = 44;
+const ACTION_COLUMN_GAP = Spacing.one;
+const ACTION_HORIZONTAL_HIT_SLOP = Math.max(0, (TouchTarget - ACTION_MIN_WIDTH) / 2);
+const ACTION_HIT_SLOP = {
+  top: 4,
+  bottom: 4,
+  left: ACTION_HORIZONTAL_HIT_SLOP,
+  right: ACTION_HORIZONTAL_HIT_SLOP,
+};
 const FULL_SCREEN = { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0 };
 
 /**
  * Compact sheet for actions on a current context, such as a selection.
  *
- * Presentation is independent of the snap-point `BottomSheet`. Height comes
- * from the header, action grid, and Cancel row. Actions wrap two per row so a
- * full selection menu stays two or three rows tall; `maxHeight` is only a
- * safeguard, and longer lists scroll inside the action area while header and
- * Cancel stay fixed. Callers own the state those actions change; no data or
- * domain logic belongs here.
+ * Presentation is independent of the snap-point `BottomSheet`. Actions stay
+ * inline; longer lists scroll horizontally. `maxHeight` keeps the sheet bounded,
+ * while callers own the state those actions change.
  *
  * @typedef {Object} ContextualAction
  * @property {string} id - Stable key for the action
@@ -68,7 +73,6 @@ const FULL_SCREEN = { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0
 /**
  * @param {Object} props
  * @param {boolean} props.visible - Whether the sheet is shown
- * @param {string} [props.title] - Heading, ideally the live context count
  * @param {ContextualAction[]} [props.actions=[]] - Ordered actions
  * @param {() => void} [props.onCancel] - Backdrop, Back, swipe or Cancel intent
  * @param {() => void} [props.onDismiss] - Called after any dismiss animation
@@ -77,7 +81,6 @@ const FULL_SCREEN = { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0
 export const ContextualActionSheet = forwardRef(function ContextualActionSheet(
   {
     visible,
-    title,
     actions = [],
     onCancel,
     onDismiss,
@@ -87,7 +90,7 @@ export const ContextualActionSheet = forwardRef(function ContextualActionSheet(
 ) {
   const theme = useTheme();
   const insets = useSafeAreaInsets();
-  const { height: windowHeight } = useWindowDimensions();
+  const { width: windowWidth, height: windowHeight } = useWindowDimensions();
   const dismissedRef = useRef(false);
   const dismissCallbackRef = useRef(null);
   const translateY = useSharedValue(0);
@@ -188,11 +191,10 @@ export const ContextualActionSheet = forwardRef(function ContextualActionSheet(
 
   if (!visible || !hasActions) return null;
 
-  const actionRows = actions.map((action) => {
+  const actionButtons = actions.map((action) => {
     const destructive = action.destructive === true;
     const disabled = action.disabled === true;
     const backgroundColor = destructive ? theme.destructive : theme.backgroundElement;
-    const foregroundColor = destructive ? theme.primaryText : theme.text;
 
     return (
       <Pressable
@@ -216,23 +218,30 @@ export const ContextualActionSheet = forwardRef(function ContextualActionSheet(
             tone={destructive ? 'primaryText' : 'text'}
           />
         ) : null}
-        <Text style={[styles.actionText, { color: foregroundColor }]}>{action.label}</Text>
       </Pressable>
     );
   });
 
-  const actionRowCount = Math.ceil(actions.length / ACTION_COLUMNS);
+  const actionRowWidth =
+    actionButtons.length * ACTION_MIN_WIDTH
+    + Math.max(0, actionButtons.length - 1) * ACTION_COLUMN_GAP;
+  const availableActionWidth = windowWidth - insets.left - insets.right - Spacing.three * 2;
   const actionArea =
-    actionRowCount > MAX_VISIBLE_ACTION_ROWS ? (
+    actionButtons.length > MAX_INLINE_ACTIONS || actionRowWidth > availableActionWidth ? (
       <ScrollView
-        style={styles.actionList}
-        contentContainerStyle={[styles.actionListContent, styles.actionGrid]}
-        showsVerticalScrollIndicator={false}
+        horizontal
+        style={[styles.actionList, styles.scrollableActionList]}
+        contentContainerStyle={[styles.actionListContent, styles.actionRows]}
+        showsHorizontalScrollIndicator={false}
         bounces={false}>
-        {actionRows}
+        {actionButtons}
       </ScrollView>
     ) : (
-      <View style={[styles.actionList, styles.actionGrid]}>{actionRows}</View>
+      <View
+        testID="contextual-action-sheet-action-row"
+        style={[styles.actionList, styles.actionRows, styles.fixedActionList]}>
+        {actionButtons}
+      </View>
     );
 
   return (
@@ -267,12 +276,6 @@ export const ContextualActionSheet = forwardRef(function ContextualActionSheet(
         </GestureDetector>
 
         <View style={styles.content}>
-          {title ? (
-            <View style={styles.titleBlock}>
-              <Text style={[styles.title, { color: theme.text }]}>{title}</Text>
-            </View>
-          ) : null}
-
           {actionArea}
 
           <Pressable
@@ -332,48 +335,34 @@ const styles = StyleSheet.create({
     minHeight: 0,
     gap: Spacing.two,
   },
-  titleBlock: {
-    paddingHorizontal: Spacing.one,
-  },
-  title: {
-    fontSize: Typography.size.subtitle,
-    lineHeight: Typography.lineHeight.subtitle,
-    fontWeight: Typography.weight.semibold,
-    textAlign: 'center',
-  },
   actionList: {
     flexGrow: 0,
-    flexShrink: 1,
     minHeight: 0,
+  },
+  scrollableActionList: {
+    flexShrink: 1,
+  },
+  fixedActionList: {
+    flexShrink: 0,
   },
   actionListContent: {
     flexGrow: 0,
   },
-  actionGrid: {
+  actionRows: {
     flexDirection: 'row',
-    flexWrap: 'wrap',
-    columnGap: Spacing.two,
-    rowGap: Spacing.one,
+    flexWrap: 'nowrap',
+    columnGap: ACTION_COLUMN_GAP,
   },
   action: {
     minHeight: ACTION_MIN_HEIGHT,
-    flexBasis: '46%',
-    flexGrow: 1,
-    flexShrink: 1,
+    minWidth: ACTION_MIN_WIDTH,
+    flex: 1,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    gap: Spacing.one,
-    paddingHorizontal: Spacing.two,
+    paddingHorizontal: Spacing.half,
     paddingVertical: Spacing.one,
     borderRadius: BorderRadius.md,
-  },
-  actionText: {
-    flexShrink: 1,
-    fontSize: Typography.size.bodyLarge,
-    lineHeight: Typography.lineHeight.bodyLarge,
-    fontWeight: Typography.weight.semibold,
-    textAlign: 'center',
   },
   cancel: {
     minHeight: ACTION_MIN_HEIGHT,
