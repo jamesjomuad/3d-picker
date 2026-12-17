@@ -129,7 +129,7 @@ export const ResultsHistoryRow = memo(function ResultsHistoryRow({
           DRAW_STATE_LABELS[state] ??
           DRAW_STATE_LABELS[DRAW_DISPLAY_STATES.UNKNOWN];
         const detail = isAvailable
-          ? `winning combination ${combinationLabel(record.result)}${isMuted ? ', no match' : ''}${record.isManuallyCorrected ? ', manually corrected' : ''}`
+          ? `winning combination ${combinationLabel(record.result)}${isMuted ? ', no match' : ''}${record.isManuallyCorrected ? ', manually corrected' : ''}${record.isManuallyEntered ? ', manually entered' : ''}`
           : stateLabel;
         const cellLabel = `${fullDate}, ${session.label} draw, ${detail}`;
         const statusColor =

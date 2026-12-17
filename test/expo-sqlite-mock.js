@@ -75,6 +75,7 @@ const state = {
   rows: new Map(),
   resultsV2: new Map(),
   corrections: new Map(),
+  manualResults: new Set(),
   metadata: new Map(),
   collectionRows: new Map(),
   collectionMetadata: new Map(),
@@ -91,6 +92,7 @@ function snapshotState() {
     rows: new Map([...state.rows].map(([key, value]) => [key, { ...value }])),
     resultsV2: new Map([...state.resultsV2].map(([key, value]) => [key, { ...value }])),
     corrections: new Map([...state.corrections].map(([key, value]) => [key, { ...value }])),
+    manualResults: new Set(state.manualResults),
     metadata: new Map(state.metadata),
     collectionRows: new Map(
       [...state.collectionRows].map(([key, value]) => [key, { ...value }])
@@ -107,6 +109,7 @@ function restoreState(snapshot) {
   state.rows = snapshot.rows;
   state.resultsV2 = snapshot.resultsV2;
   state.corrections = snapshot.corrections;
+  state.manualResults = snapshot.manualResults;
   state.metadata = snapshot.metadata;
   state.collectionRows = snapshot.collectionRows;
   state.collectionMetadata = snapshot.collectionMetadata;
@@ -130,6 +133,7 @@ function activeResultRows() {
       correctionOriginalResult: correction?.originalResult ?? null,
       correctedResult: correction?.correctedResult ?? null,
       correctedAt: correction?.correctedAt ?? null,
+      manualEntryId: state.manualResults.has(row.id) ? row.id : null,
     };
   });
 }
@@ -270,6 +274,12 @@ function applyImplementations() {
         correctedResult: state.corrections.get(params[0])?.correctedResult ?? null,
       };
     }
+    if (/SELECT r\.id, r\.drawDate, r\.slot, m\.drawId AS manualEntryId/i.test(sql)) {
+      const rows = activeResultRows().filter((row) => rowMatchesFilters(row, sql, params));
+      return rows.map(({ id, drawDate, slot, manualEntryId }) => ({
+        id, drawDate, slot, manualEntryId,
+      }));
+    }
     if (/FROM results_v2 AS r/i.test(sql) && /WHERE r\.id = \?/i.test(sql)) {
       return activeResultRows().find((row) => row.id === params[0]) ?? null;
     }
@@ -380,6 +390,23 @@ function applyImplementations() {
         .map((row) => Object.fromEntries(
           CORRECTION_COLUMNS.map((column) => [column, row[column] ?? null])
         ));
+    }
+
+    if (/SELECT drawId FROM result_manual_entries/i.test(sql)) {
+      return [...state.manualResults]
+        .sort()
+        .map((drawId) => ({ drawId }));
+    }
+
+    if (/SELECT r\.id, r\.drawDate, r\.slot, m\.drawId AS manualEntryId/i.test(sql)) {
+      return activeResultRows()
+        .filter((row) => params.includes(row.drawDate))
+        .map((row) => ({
+          id: row.id,
+          drawDate: row.drawDate,
+          slot: row.slot,
+          manualEntryId: row.manualEntryId,
+        }));
     }
 
     if (/FROM results_v2/i.test(sql)) {
@@ -707,6 +734,14 @@ function applyImplementations() {
       return { changes: 1 };
     }
 
+    if (/UPDATE results_v2\s+SET drawDate = \?, slot = \?, result = \?, updatedAt = \?\s+WHERE id = \?/i.test(sql)) {
+      const [drawDate, slot, result, updatedAt, id] = params;
+      const existing = state.resultsV2.get(id);
+      if (!existing) return { changes: 0 };
+      state.resultsV2.set(id, { ...existing, drawDate, slot, result, updatedAt });
+      return { changes: 1 };
+    }
+
     if (/UPDATE results_v2 SET updatedAt = \? WHERE id = \?/i.test(sql)) {
       const [updatedAt, id] = params;
       const existing = state.resultsV2.get(id);
@@ -745,8 +780,29 @@ function applyImplementations() {
       return { changes: 1 };
     }
 
+    if (/INSERT INTO result_manual_entries/i.test(sql)) {
+      state.manualResults.add(params[0]);
+      return { changes: 1 };
+    }
+
+    if (/DELETE FROM result_manual_entries\s*$/i.test(sql)) {
+      const count = state.manualResults.size;
+      state.manualResults.clear();
+      return { changes: count };
+    }
+
     if (/DELETE FROM result_corrections WHERE drawId = \?/i.test(sql)) {
       const changed = state.corrections.delete(params[0]);
+      return { changes: changed ? 1 : 0 };
+    }
+
+    if (/DELETE FROM results_v2 WHERE id = \?/i.test(sql)) {
+      const id = params[0];
+      const changed = state.resultsV2.delete(id);
+      if (changed) {
+        state.manualResults.delete(id);
+        state.corrections.delete(id);
+      }
       return { changes: changed ? 1 : 0 };
     }
 
@@ -754,6 +810,7 @@ function applyImplementations() {
       const count = state.resultsV2.size;
       state.resultsV2.clear();
       state.corrections.clear();
+      state.manualResults.clear();
       return { changes: count };
     }
 

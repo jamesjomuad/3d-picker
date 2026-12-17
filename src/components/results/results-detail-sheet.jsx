@@ -93,6 +93,7 @@ export function ResultsDetailSheet({
   record,
   onClose,
   onEdit,
+  onDeleteManual,
   onCopied,
 }) {
   const theme = useTheme();
@@ -363,7 +364,7 @@ export function ResultsDetailSheet({
               <Pressable
                 onPress={() => onEdit(record)}
                 accessibilityRole="button"
-                accessibilityLabel="Edit winning combination"
+                accessibilityLabel={record.isManuallyEntered ? 'Edit manual result' : 'Edit winning combination'}
                 style={({ pressed }) => [
                   styles.editButton,
                   { borderColor: theme.buttonBorder ?? theme.border },
@@ -371,7 +372,23 @@ export function ResultsDetailSheet({
                 ]}>
                 <AppIcon name="square.and.pencil" size="small" tone="text" />
                 <Text style={[styles.editButtonText, { color: theme.text }]}>
-                  Edit Combination
+                  {record.isManuallyEntered ? 'Edit Manual Result' : 'Edit Combination'}
+                </Text>
+              </Pressable>
+            ) : null}
+            {record.isManuallyEntered && onDeleteManual ? (
+              <Pressable
+                onPress={() => onDeleteManual(record)}
+                accessibilityRole="button"
+                accessibilityLabel="Delete manual result"
+                style={({ pressed }) => [
+                  styles.editButton,
+                  { borderColor: theme.destructive },
+                  pressed && styles.pressed,
+                ]}>
+                <AppIcon name="trash" size="small" tone="destructive" />
+                <Text style={[styles.editButtonText, { color: theme.destructive }]}>
+                  Delete Manual Result
                 </Text>
               </Pressable>
             ) : null}

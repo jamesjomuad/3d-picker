@@ -13,6 +13,7 @@ import {
   combinationMatchesSearchQuery,
   parseCombinationSearchTerms,
 } from '@/utils/results-search';
+import { validateManualResultInput } from '@/utils/manual-result';
 
 import { getResultsDatabase } from './results-database';
 import {
@@ -51,11 +52,12 @@ ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.upd
 const JOINED_RESULTS_SQL = `
 FROM results_v2 AS r
 LEFT JOIN result_corrections AS c ON c.drawId = r.id
+LEFT JOIN result_manual_entries AS m ON m.drawId = r.id
 `;
 
 const SELECT_RESULTS_SQL = `
 SELECT r.*, c.originalResult AS correctionOriginalResult,
-  c.correctedResult, c.correctedAt
+  c.correctedResult, c.correctedAt, m.drawId AS manualEntryId
 ${JOINED_RESULTS_SQL}
 `;
 
@@ -162,6 +164,7 @@ function parseStoredRecord(row) {
     provisional: winnersStatus === 'pending' || winnersStatus === 'unknown',
     fetchedAt: row.fetchedAt ?? null,
     updatedAt: row.updatedAt ?? null,
+    ...(row.manualEntryId ? { isManuallyEntered: true } : {}),
   };
 }
 
@@ -170,7 +173,7 @@ async function upsertRecordsInTransaction(db, records, stats, options = {}) {
   const insertedCollector = options.insertedRecords;
   const updatedCollector = options.updatedRecords;
   const inputRecords = Array.isArray(records) ? records : [];
-  const drawIdentities = await getExistingDrawIdentities(db, inputRecords);
+  const existingIdentities = await getExistingDrawIdentities(db, inputRecords);
 
   for (const record of inputRecords) {
     if (allowedDrawDate && record.drawDate !== allowedDrawDate) {
@@ -183,8 +186,16 @@ async function upsertRecordsInTransaction(db, records, stats, options = {}) {
     const drawDate = record?.drawDate;
     const slot = textValue(record?.slot ?? record?.drawNumber ?? record?.gameCode);
     const session = getDrawSession(record);
+    const identityKey = drawIdentityKey(drawDate, session);
+    const manualIdentity = identityKey
+      ? existingIdentities.manual.get(identityKey)
+      : null;
+    if (manualIdentity) {
+      stats.unchanged += 1;
+      continue;
+    }
     const aliasIdentity = !textValue(record?.sourceId)
-      ? drawIdentities.get(drawIdentityKey(drawDate, session))
+      ? existingIdentities.all.get(identityKey)
       : null;
     const identity = aliasIdentity ?? recordIdentity;
     if (!identity || !validDrawDate(drawDate) || !slot || !digits) {
@@ -248,8 +259,9 @@ async function upsertRecordsInTransaction(db, records, stats, options = {}) {
       stats.inserted += 1;
       insertedCollector?.push(writeOutcome);
     }
-    const identityKey = drawIdentityKey(drawDate, session);
-    if (identityKey) drawIdentities.set(identityKey, identity);
+    if (identityKey && !existingIdentities.all.has(identityKey)) {
+      existingIdentities.all.set(identityKey, identity);
+    }
   }
 
   return stats;
@@ -286,14 +298,16 @@ async function getExistingDrawIdentities(db, records) {
       .map((record) => record?.drawDate)
       .filter((drawDate) => validDrawDate(drawDate))
   )];
-  const identities = new Map();
+  const identities = { all: new Map(), manual: new Map() };
 
   for (let index = 0; index < dates.length; index += DRAW_IDENTITY_QUERY_BATCH_SIZE) {
     const batch = dates.slice(index, index + DRAW_IDENTITY_QUERY_BATCH_SIZE);
     const rows = await db.getAllAsync(
-      `SELECT id, drawDate, slot FROM results_v2
+      `SELECT r.id, r.drawDate, r.slot, m.drawId AS manualEntryId
+       FROM results_v2 AS r
+       LEFT JOIN result_manual_entries AS m ON m.drawId = r.id
        WHERE drawDate IN (${batch.map(() => '?').join(', ')})
-       ORDER BY drawDate DESC, id DESC`,
+       ORDER BY r.drawDate DESC, r.id DESC`,
       batch
     );
     for (const row of rows ?? []) {
@@ -303,7 +317,11 @@ async function getExistingDrawIdentities(db, records) {
         drawTime: row.slot,
       });
       const key = drawIdentityKey(row.drawDate, session);
-      if (key && !identities.has(key)) identities.set(key, row.id);
+      if (!key) continue;
+      if (!identities.all.has(key)) identities.all.set(key, row.id);
+      if (row.manualEntryId && !identities.manual.has(key)) {
+        identities.manual.set(key, row.id);
+      }
     }
   }
 
@@ -315,16 +333,23 @@ async function getExistingDrawIdentities(db, records) {
  * transaction committed, so a failed write never queues a notification.
  * Failures here are logged and never break synchronization.
  */
-async function runCollectionMatchEvaluation({ insertedRecords = [], updatedRecords = [] } = {}) {
+async function runCollectionMatchEvaluation({
+  insertedRecords = [],
+  updatedRecords = [],
+  updatedFirst = false,
+} = {}) {
   if (insertedRecords.length === 0 && updatedRecords.length === 0) return;
   try {
+    if (updatedFirst && updatedRecords.length > 0) {
+      await reconcileMatchesForUpdatedResults(updatedRecords);
+    }
     if (insertedRecords.length > 0) {
       const outcome = await evaluateInsertedResults(insertedRecords);
       if (outcome.matchedCount > 0) {
         queueMatchNotification(outcome.matchedCount);
       }
     }
-    if (updatedRecords.length > 0) {
+    if (!updatedFirst && updatedRecords.length > 0) {
       await reconcileMatchesForUpdatedResults(updatedRecords);
     }
   } catch (error) {
@@ -355,6 +380,172 @@ export async function getResultById(id) {
     [id]
   );
   return row ? parseStoredRecord(row) : null;
+}
+
+export class ManualResultConflictError extends Error {
+  constructor(record) {
+    super('A result already exists for this date and schedule.');
+    this.name = 'ManualResultConflictError';
+    this.code = 'DRAW_EXISTS';
+    this.record = record;
+  }
+}
+
+function manualResultIdentity(record) {
+  return {
+    id: record.id,
+    numbers: formatCombination(record.result),
+    drawDate: record.drawDate,
+    gameCode: record.gameCode,
+  };
+}
+
+async function findDrawForDateAndSlot(db, drawDate, slot, excludeId = null) {
+  const session = getDrawSession({ slot, gameCode: slot, drawTime: slot });
+  const rows = await db.getAllAsync(
+    `${SELECT_RESULTS_SQL} WHERE r.drawDate = ? ORDER BY r.id DESC`,
+    [drawDate]
+  );
+  const row = (rows ?? []).find((candidate) =>
+    candidate.id !== excludeId
+    && getDrawSession({
+      slot: candidate.slot,
+      gameCode: candidate.slot,
+      drawTime: candidate.slot,
+    }) === session
+  );
+  return row ? parseStoredRecord(row) : null;
+}
+
+function createManualResultId() {
+  return `v2-manual-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+}
+
+/** Inserts a manual draw without changing the existing Results correction flow. */
+export async function addManualResult(input = {}) {
+  const validation = validateManualResultInput(input);
+  if (!validation.valid) {
+    const error = new Error(validation.error);
+    error.code = 'INVALID_MANUAL_RESULT';
+    throw error;
+  }
+
+  const db = await getResultsDatabase();
+  const now = new Date().toISOString();
+  const id = createManualResultId();
+  const result = validation.digits;
+  let record;
+  await db.withExclusiveTransactionAsync(async (txn) => {
+    const duplicate = await findDrawForDateAndSlot(txn, input.drawDate, input.slot);
+    if (duplicate) throw new ManualResultConflictError(duplicate);
+
+    const valuesByColumn = {
+      id,
+      drawDate: input.drawDate,
+      slot: input.slot,
+      result,
+      jackpot: null,
+      totalWinners: null,
+      winnersStatus: 'final',
+      fetchedAt: null,
+      updatedAt: now,
+    };
+    await txn.runAsync(
+      INSERT_RESULT_SQL,
+      RESULTS_V2_TABLE_COLUMNS.map((column) => valuesByColumn[column] ?? null)
+    );
+    await txn.runAsync(
+      'INSERT INTO result_manual_entries (drawId) VALUES (?)',
+      [id]
+    );
+    const row = await txn.getFirstAsync(`${SELECT_RESULTS_SQL} WHERE r.id = ?`, [id]);
+    record = parseStoredRecord(row);
+  });
+
+  await runCollectionMatchEvaluation({
+    insertedRecords: [manualResultIdentity(record)],
+  });
+  return record;
+}
+
+/** Edits only records created through manual entry; API corrections stay separate. */
+export async function updateManualResult({ id, ...input } = {}) {
+  const validation = validateManualResultInput(input);
+  if (!validation.valid) {
+    const error = new Error(validation.error);
+    error.code = 'INVALID_MANUAL_RESULT';
+    throw error;
+  }
+
+  const db = await getResultsDatabase();
+  let record;
+  let changed = false;
+  await db.withExclusiveTransactionAsync(async (txn) => {
+    const row = await txn.getFirstAsync(`${SELECT_RESULTS_SQL} WHERE r.id = ?`, [id]);
+    const existing = row ? parseStoredRecord(row) : null;
+    if (!existing?.isManuallyEntered) {
+      throw new Error('Only manually entered results can be edited here.');
+    }
+
+    const duplicate = await findDrawForDateAndSlot(
+      txn,
+      input.drawDate,
+      input.slot,
+      id
+    );
+    if (duplicate) throw new ManualResultConflictError(duplicate);
+
+    if (
+      existing.drawDate === input.drawDate
+      && existing.slot === input.slot
+      && formatCombination(existing.result) === validation.digits
+    ) {
+      record = existing;
+      return;
+    }
+
+    const updatedAt = new Date().toISOString();
+    await txn.runAsync(
+      `UPDATE results_v2 SET drawDate = ?, slot = ?, result = ?, updatedAt = ?
+       WHERE id = ?`,
+      [input.drawDate, input.slot, validation.digits, updatedAt, id]
+    );
+    const updatedRow = await txn.getFirstAsync(`${SELECT_RESULTS_SQL} WHERE r.id = ?`, [id]);
+    record = parseStoredRecord(updatedRow);
+    changed = true;
+  });
+
+  if (changed) {
+    const outcome = manualResultIdentity(record);
+    await runCollectionMatchEvaluation({
+      insertedRecords: [outcome],
+      updatedRecords: [outcome],
+      updatedFirst: true,
+    });
+  }
+  return record;
+}
+
+/** Deletes only manual result rows, leaving unrelated Results untouched. */
+export async function deleteManualResult(id) {
+  const db = await getResultsDatabase();
+  let record;
+  await db.withExclusiveTransactionAsync(async (txn) => {
+    const row = await txn.getFirstAsync(`${SELECT_RESULTS_SQL} WHERE r.id = ?`, [id]);
+    record = row ? parseStoredRecord(row) : null;
+    if (!record?.isManuallyEntered) {
+      throw new Error('Only manually entered results can be deleted here.');
+    }
+    await txn.runAsync('DELETE FROM results_v2 WHERE id = ?', [id]);
+  });
+
+  await runCollectionMatchEvaluation({
+    updatedRecords: [{
+      ...manualResultIdentity(record),
+      numbers: '',
+    }],
+  });
+  return record;
 }
 
 function correctionMatchOutcome(record, numbers) {
@@ -388,6 +579,9 @@ export async function applyResultCorrection({ id, correctedDigits } = {}) {
 
     const record = parseStoredRecord(row);
     if (!record) throw new Error('Draw result not found');
+    if (record.isManuallyEntered) {
+      throw new Error('Manually entered results must be edited as manual results.');
+    }
 
     const correctedResult = digitsText;
     const now = new Date().toISOString();
@@ -431,6 +625,9 @@ export async function restoreOriginalResult(id) {
 
     const record = parseStoredRecord(row);
     if (!record) throw new Error('Draw result not found');
+    if (record.isManuallyEntered) {
+      throw new Error('Manually entered results do not have an API result to restore.');
+    }
     const rawResult = formatCombination(record.originalResult);
     const now = new Date().toISOString();
     const deleted = await txn.runAsync(

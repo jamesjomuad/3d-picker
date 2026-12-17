@@ -3,6 +3,7 @@ export function formatCombination(result) {
 }
 
 export function getRecordStatus(record) {
+  if (record?.isManuallyEntered) return 'Manual entry';
   if (record?.conflict) return 'Conflicting';
   if (record?.provisional) return 'Provisional';
   if (record?.lastVerifiedAt) return 'Verified';

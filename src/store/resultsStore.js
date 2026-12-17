@@ -1,7 +1,9 @@
 import { create } from 'zustand';
 
 import {
+  addManualResult,
   applyResultCorrection,
+  deleteManualResult,
   getMatchingResultIds,
   getResultsPage,
   getResultsSnapshot,
@@ -11,6 +13,7 @@ import {
   restoreOriginalResult,
   setDisplayLimit,
   SEARCH_RESULTS_PAGE_SIZE,
+  updateManualResult,
 } from '@/features/results/database/results-repository';
 import { formatCombination } from '@/services/lottery-normalize';
 import { combinationMatchesSearchQuery } from '@/utils/results-search';
@@ -791,6 +794,71 @@ export const useResultsStore = create((set, get) => ({
         error: 'Combination saved, but filtered results could not be reloaded.',
       });
     }
+  },
+
+  _reloadAfterManualChange: async () => {
+    try {
+      await get()._reload({ error: null, olderError: null });
+    } catch (error) {
+      console.warn('Manual result saved, but the Results list could not be refreshed:', error);
+      set({ error: 'Result saved, but the Results list could not be refreshed.' });
+    }
+  },
+
+  addManualResult: async (input) => {
+    let record;
+    try {
+      record = await addManualResult(input);
+    } catch (error) {
+      if (error?.code === 'DRAW_EXISTS') {
+        return {
+          success: false,
+          reason: 'duplicate',
+          record: error.record,
+          error: error.message,
+        };
+      }
+      if (error?.code !== 'INVALID_MANUAL_RESULT') {
+        console.warn('Failed to add a manual draw result:', error);
+      }
+      return { success: false, error: error?.message ?? 'Could not add the result.' };
+    }
+    await get()._reloadAfterManualChange();
+    return { success: true, record };
+  },
+
+  updateManualResult: async (input) => {
+    let record;
+    try {
+      record = await updateManualResult(input);
+    } catch (error) {
+      if (error?.code === 'DRAW_EXISTS') {
+        return {
+          success: false,
+          reason: 'duplicate',
+          record: error.record,
+          error: error.message,
+        };
+      }
+      if (error?.code !== 'INVALID_MANUAL_RESULT') {
+        console.warn('Failed to update a manual draw result:', error);
+      }
+      return { success: false, error: error?.message ?? 'Could not update the result.' };
+    }
+    await get()._reloadAfterManualChange();
+    return { success: true, record };
+  },
+
+  deleteManualResult: async (id) => {
+    let record;
+    try {
+      record = await deleteManualResult(id);
+    } catch (error) {
+      console.warn('Failed to delete a manual draw result:', error);
+      return { success: false, error: 'Could not delete the manual result.' };
+    }
+    await get()._reloadAfterManualChange();
+    return { success: true, record };
   },
 
   /**

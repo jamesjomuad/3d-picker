@@ -11,6 +11,7 @@ describe('getRecordStatus', () => {
   it('returns the status based on the record metadata', () => {
     expect(getRecordStatus({ conflict: true })).toBe('Conflicting');
     expect(getRecordStatus({ provisional: true })).toBe('Provisional');
+    expect(getRecordStatus({ isManuallyEntered: true })).toBe('Manual entry');
     expect(getRecordStatus({ lastVerifiedAt: '2026-11-27T00:00:00.000Z' })).toBe('Verified');
     expect(getRecordStatus({ provisional: false })).toBe('Pending verification');
   });

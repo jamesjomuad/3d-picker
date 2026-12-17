@@ -18,6 +18,7 @@ import {
 } from '@/features/collection/database/collection-schema';
 import {
   RESULT_CORRECTIONS_TABLE_COLUMNS,
+  RESULT_MANUAL_ENTRIES_TABLE_COLUMNS,
   RESULTS_METADATA_TABLE_COLUMNS,
   RESULTS_SCHEMA_VERSION,
   RESULTS_V2_TABLE_COLUMNS,
@@ -29,7 +30,7 @@ import {
   TAGS_TABLE_NAME,
 } from '@/features/tags/database/tags-schema';
 
-export const BACKUP_DATABASE_VERSION = 2;
+export const BACKUP_DATABASE_VERSION = 3;
 
 export const BACKUP_TABLES = Object.freeze({
   results_v2: {
@@ -38,6 +39,13 @@ export const BACKUP_TABLES = Object.freeze({
     idColumn: 'id',
     naturalKey: null,
     orderBy: 'id',
+  },
+  result_manual_entries: {
+    table: 'result_manual_entries',
+    columns: RESULT_MANUAL_ENTRIES_TABLE_COLUMNS,
+    idColumn: 'drawId',
+    naturalKey: null,
+    orderBy: 'drawId',
   },
   result_corrections: {
     table: 'result_corrections',

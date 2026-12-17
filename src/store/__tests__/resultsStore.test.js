@@ -1,5 +1,7 @@
 import {
+  addManualResult as addManualResultRepository,
   applyResultCorrection,
+  deleteManualResult as deleteManualResultRepository,
   getMatchingResultIds,
   getResultsPage,
   getResultsSnapshot,
@@ -8,6 +10,7 @@ import {
   getSumFilteredPage,
   restoreOriginalResult,
   setDisplayLimit,
+  updateManualResult as updateManualResultRepository,
 } from '@/features/results/database/results-repository';
 import {
   syncLoadOlder,
@@ -20,7 +23,9 @@ import {
 } from '@/store/resultsStore';
 
 jest.mock('@/features/results/database/results-repository', () => ({
+  addManualResult: jest.fn(),
   applyResultCorrection: jest.fn(),
+  deleteManualResult: jest.fn(),
   getMatchingResultIds: jest.fn(),
   getResultsPage: jest.fn(),
   getResultsSnapshot: jest.fn(),
@@ -30,6 +35,7 @@ jest.mock('@/features/results/database/results-repository', () => ({
   getSumFilteredPage: jest.fn(),
   restoreOriginalResult: jest.fn(),
   setDisplayLimit: jest.fn(),
+  updateManualResult: jest.fn(),
 }));
 
 jest.mock('@/features/results/database/results-sync', () => ({
@@ -138,6 +144,65 @@ describe('useResultsStore sum filters', () => {
     expect(useResultsStore.getState().searchQuery).toBe('007');
     expect(syncRefresh).not.toHaveBeenCalled();
     expect(syncLoadOlder).not.toHaveBeenCalled();
+  });
+
+  describe('useResultsStore manual results', () => {
+    const manualRecord = {
+      ...record('manual-1', '2026-11-27'),
+      isManuallyEntered: true,
+      result: ['0', '0', '7'],
+    };
+    const input = { drawDate: '2026-11-27', slot: '2PM', result: '007' };
+
+    it('adds a manual result and reloads the active filtered page', async () => {
+      useResultsStore.setState({ monthFilter: '2026-11', searchQuery: '007' });
+      addManualResultRepository.mockResolvedValue(manualRecord);
+
+      await expect(useResultsStore.getState().addManualResult(input)).resolves.toEqual({
+        success: true,
+        record: manualRecord,
+      });
+
+      expect(addManualResultRepository).toHaveBeenCalledWith(input);
+      expect(getResultsSnapshot).toHaveBeenCalledWith(expect.objectContaining({
+        month: '2026-11',
+        searchQuery: '007',
+      }));
+      expect(useResultsStore.getState().records).toEqual(snapshot.records);
+    });
+
+    it('returns a duplicate without refreshing the Results page', async () => {
+      const duplicateError = new Error('Already exists');
+      duplicateError.code = 'DRAW_EXISTS';
+      duplicateError.record = manualRecord;
+      addManualResultRepository.mockRejectedValue(duplicateError);
+
+      await expect(useResultsStore.getState().addManualResult(input)).resolves.toMatchObject({
+        success: false,
+        reason: 'duplicate',
+        record: manualRecord,
+      });
+      expect(getResultsSnapshot).not.toHaveBeenCalled();
+    });
+
+    it('updates and deletes only through their manual repository operations', async () => {
+      updateManualResultRepository.mockResolvedValue(manualRecord);
+      deleteManualResultRepository.mockResolvedValue(manualRecord);
+
+      await expect(useResultsStore.getState().updateManualResult({
+        id: manualRecord.id,
+        ...input,
+      })).resolves.toMatchObject({ success: true, record: manualRecord });
+      await expect(useResultsStore.getState().deleteManualResult(manualRecord.id))
+        .resolves.toMatchObject({ success: true, record: manualRecord });
+
+      expect(updateManualResultRepository).toHaveBeenCalledWith({
+        id: manualRecord.id,
+        ...input,
+      });
+      expect(deleteManualResultRepository).toHaveBeenCalledWith(manualRecord.id);
+      expect(getResultsSnapshot).toHaveBeenCalledTimes(2);
+    });
   });
 
   it('combines filters, resets local pagination and never invokes sync', async () => {

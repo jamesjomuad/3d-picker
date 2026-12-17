@@ -12,6 +12,7 @@ import {
 } from '@/features/collection/database/collection-schema';
 import {
   RESULT_CORRECTIONS_TABLE_COLUMNS,
+  RESULT_MANUAL_ENTRIES_TABLE_COLUMNS,
   LEGACY_RESULTS_TABLE_COLUMNS,
   RESULTS_METADATA_TABLE_COLUMNS,
   RESULTS_SCHEMA_VERSION,
@@ -105,6 +106,7 @@ function legacyDatabasePayload({
     rows: rowsFrom(LEGACY_RESULTS_TABLE_COLUMNS, results),
   };
   delete database.tables.results_v2;
+  delete database.tables.result_manual_entries;
   delete database.tables.result_corrections;
   return database;
 }
@@ -172,6 +174,7 @@ function databasePayload({
   collectionMetadata = [],
   tags = [],
   taggables = [],
+  manualResultEntries = [],
 } = {}) {
   const compactResults = results.map((row) => ({
     id: row.id,
@@ -201,6 +204,11 @@ function databasePayload({
         table: BACKUP_TABLES.results_v2.table,
         columns: RESULTS_V2_TABLE_COLUMNS,
         rows: rowsFrom(RESULTS_V2_TABLE_COLUMNS, compactResults),
+      },
+      result_manual_entries: {
+        table: BACKUP_TABLES.result_manual_entries.table,
+        columns: RESULT_MANUAL_ENTRIES_TABLE_COLUMNS,
+        rows: rowsFrom(RESULT_MANUAL_ENTRIES_TABLE_COLUMNS, manualResultEntries),
       },
       result_corrections: {
         table: BACKUP_TABLES.result_corrections.table,
@@ -262,6 +270,7 @@ describe('backup service', () => {
     __dbState.rows.clear();
     __dbState.resultsV2.clear();
     __dbState.corrections.clear();
+    __dbState.manualResults.clear();
     __dbState.metadata.clear();
     __dbState.collectionRows.clear();
     __dbState.collectionMetadata.clear();
@@ -283,6 +292,7 @@ describe('backup service', () => {
       source_id: 'source-009',
       numbers: '009',
     }));
+    __dbState.manualResults.add('result-1');
     __dbState.metadata.set('display_limit', '200');
     const collectionRow = seedCollection(ENTRY);
     __dbState.collectionMetadata.set('collection_legacy_imported', 'true');
@@ -313,6 +323,9 @@ describe('backup service', () => {
       '2026-01-04T08:10:00.000Z',
     ]);
     expect(backup.data.database.tables.results_v2.rows[1][3]).toBe('009');
+    expect(backup.data.database.tables.result_manual_entries.rows).toEqual([
+      ['result-1'],
+    ]);
     expect(backup.data.database.tables.results_sync_metadata.rows).toEqual([
       ['display_limit', '200', null],
     ]);
@@ -414,6 +427,7 @@ describe('backup service', () => {
     legacy.version = 2;
     legacy.schemaVersion = 8;
     legacy.data.database.schemaVersion = 8;
+    delete legacy.data.database.tables.result_manual_entries;
     delete legacy.data.database.tables.tags;
     delete legacy.data.database.tables.taggables;
 
@@ -422,6 +436,7 @@ describe('backup service', () => {
     expect(parsed.valid).toBe(true);
     expect(parsed.backup.data.database.tables.tags.rows).toEqual([]);
     expect(parsed.backup.data.database.tables.taggables.rows).toEqual([]);
+    expect(parsed.backup.data.database.tables.result_manual_entries.rows).toEqual([]);
     expect(parsed.backup.data.database.tables.results_v2.rows[0][3]).toBe('007');
     expect(parsed.backup.data.database.tables.result_corrections.rows).toEqual([
       ['result-1', '007', '009', '2026-01-04T08:10:00.000Z'],
@@ -471,6 +486,7 @@ describe('backup service', () => {
     const incoming = parseDocument(backupDocument({
       database: databasePayload({
         results: [resultRow({ numbers: '007' })],
+        manualResultEntries: [{ drawId: 'result-1' }],
         resultMetadata: [{ key: 'display_limit', value: '200' }],
         collection: [buildCollectionRow(ENTRY)],
         collectionMetadata: [{ key: 'collection_legacy_imported', value: 'true' }],
@@ -483,6 +499,7 @@ describe('backup service', () => {
     expect(await boardStorage.loadLibrary()).toEqual(LIBRARY);
     expect(__dbState.resultsV2.has('old-result')).toBe(false);
     expect([...__dbState.resultsV2.values()][0].result).toBe('007');
+    expect(__dbState.manualResults.has('result-1')).toBe(true);
     expect(__dbState.metadata.get('display_limit')).toBe('200');
     expect([...__dbState.collectionRows.values()][0].combination).toBe('007');
     expect(__dbState.collectionMetadata.get('collection_legacy_imported')).toBe('true');

@@ -15,6 +15,7 @@ import { useFocusEffect } from 'expo-router';
 import { ResultsDetailSheet } from '@/components/results/results-detail-sheet';
 import { ResultsEditDialog } from '@/components/results/results-edit-dialog';
 import { ResultsFilterSheet } from '@/components/results/results-filter-sheet';
+import { ResultsManualEntrySheet } from '@/components/results/results-manual-entry-sheet';
 import {
   ResultsHistoryHeader,
   ResultsHistoryRow,
@@ -86,6 +87,9 @@ export default function ResultsScreen() {
   const showMoreLocal = useResultsStore((state) => state.showMoreLocal);
   const applyCorrection = useResultsStore((state) => state.applyCorrection);
   const restoreOriginal = useResultsStore((state) => state.restoreOriginal);
+  const addManualResult = useResultsStore((state) => state.addManualResult);
+  const updateManualResult = useResultsStore((state) => state.updateManualResult);
+  const deleteManualResult = useResultsStore((state) => state.deleteManualResult);
 
   const dates = drawDates;
   const [selectedRecord, setSelectedRecord] = useState(null);
@@ -98,11 +102,19 @@ export default function ResultsScreen() {
   const [correctionError, setCorrectionError] = useState(null);
   const [correctionToast, setCorrectionToast] = useState(null);
   const [isSavingCorrection, setIsSavingCorrection] = useState(false);
+  const [manualEntryVisible, setManualEntryVisible] = useState(false);
+  const [manualEditingRecord, setManualEditingRecord] = useState(null);
+  const [isSavingManual, setIsSavingManual] = useState(false);
+  const [manualToast, setManualToast] = useState(null);
+  const [manualDeleteTarget, setManualDeleteTarget] = useState(null);
+  const [isDeletingManual, setIsDeletingManual] = useState(false);
   const debouncedSearchQuery = useDebouncedValue(searchDraft, 250);
   const listRef = useRef(null);
   const hasAutoRefreshed = useRef(false);
   const lastAppliedSearchRef = useRef(searchQuery);
   const savingCorrectionRef = useRef(false);
+  const savingManualRef = useRef(false);
+  const deletingManualRef = useRef(false);
   const suppressAutomaticPaging = useRef(false);
 
   const hasActiveFilter = Boolean(
@@ -281,6 +293,95 @@ export default function ResultsScreen() {
     setCorrectionToast(null);
     setEditingRecord(record);
   }, []);
+
+  const handleOpenManualEntry = useCallback(() => {
+    setManualEditingRecord(null);
+    setManualToast(null);
+    setManualEntryVisible(true);
+  }, []);
+
+  const handleOpenManualEdit = useCallback((record) => {
+    setManualEditingRecord(record);
+    setManualToast(null);
+    setManualEntryVisible(true);
+  }, []);
+
+  const handleOpenRecordEdit = useCallback((record) => {
+    if (record?.isManuallyEntered) {
+      handleOpenManualEdit(record);
+      return;
+    }
+    handleOpenEdit(record);
+  }, [handleOpenEdit, handleOpenManualEdit]);
+
+  const handleCloseManualEntry = useCallback(() => {
+    if (savingManualRef.current) return;
+    setManualEntryVisible(false);
+    setManualEditingRecord(null);
+  }, []);
+
+  const handleSaveManual = useCallback(async (input) => {
+    if (savingManualRef.current) return { success: false };
+    savingManualRef.current = true;
+    setIsSavingManual(true);
+    try {
+      const outcome = manualEditingRecord
+        ? await updateManualResult({ id: manualEditingRecord.id, ...input })
+        : await addManualResult(input);
+      if (!outcome.success) return outcome;
+
+      setManualEntryVisible(false);
+      setManualEditingRecord(null);
+      if (manualEditingRecord) setSelectedRecord(outcome.record);
+      setManualToast({
+        id: Date.now() + Math.random(),
+        message: manualEditingRecord
+          ? 'Manual result updated.'
+          : 'Result added successfully.',
+      });
+      return outcome;
+    } finally {
+      savingManualRef.current = false;
+      setIsSavingManual(false);
+    }
+  }, [addManualResult, manualEditingRecord, updateManualResult]);
+
+  const handleOpenExistingResult = useCallback((record) => {
+    if (record?.isManuallyEntered) {
+      handleOpenManualEdit(record);
+      return;
+    }
+    setManualEntryVisible(false);
+    setManualEditingRecord(null);
+    handleOpenEdit(record);
+  }, [handleOpenEdit, handleOpenManualEdit]);
+
+  const handleRequestDeleteManual = useCallback((record) => {
+    setManualDeleteTarget(record);
+  }, []);
+
+  const handleConfirmDeleteManual = useCallback(async () => {
+    if (!manualDeleteTarget || deletingManualRef.current) return;
+    deletingManualRef.current = true;
+    setIsDeletingManual(true);
+    try {
+      const outcome = await deleteManualResult(manualDeleteTarget.id);
+      if (!outcome.success) {
+        setManualToast({ id: Date.now() + Math.random(), message: outcome.error });
+        setManualDeleteTarget(null);
+        return;
+      }
+      setManualDeleteTarget(null);
+      setSelectedRecord(null);
+      setManualToast({
+        id: Date.now() + Math.random(),
+        message: 'Manual result deleted.',
+      });
+    } finally {
+      deletingManualRef.current = false;
+      setIsDeletingManual(false);
+    }
+  }, [deleteManualResult, manualDeleteTarget]);
 
   const handleSelectRecord = useCallback((record) => {
     setCorrectionToast(null);
@@ -534,6 +635,20 @@ export default function ResultsScreen() {
             <Text style={[styles.filterButtonText, { color: theme.text }]}>Filter</Text>
             {activeFilterCount > 0 && <Text style={[styles.badge, { color: theme.text, borderColor: theme.primary }]}>{activeFilterCount}</Text>}
           </Pressable>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Add Result"
+            onPress={handleOpenManualEntry}
+            style={({ pressed }) => [
+              styles.addResultButton,
+              {
+                backgroundColor: theme.backgroundElement,
+                borderColor: theme.buttonBorder ?? theme.border,
+              },
+              pressed && styles.pressed,
+            ]}>
+            <AppIcon name="plus" size="small" tone="primary" />
+          </Pressable>
           {activeFilterCount > 0 && (
             <Pressable
               accessibilityRole="button"
@@ -591,8 +706,18 @@ export default function ResultsScreen() {
         visible={!!selectedRecord}
         record={selectedRecord}
         onClose={handleCloseDetail}
-        onEdit={handleOpenEdit}
+        onEdit={handleOpenRecordEdit}
+        onDeleteManual={handleRequestDeleteManual}
         onCopied={showCorrectionToast}
+      />
+
+      <ResultsManualEntrySheet
+        visible={manualEntryVisible}
+        record={manualEditingRecord}
+        submitting={isSavingManual}
+        onClose={handleCloseManualEntry}
+        onSave={handleSaveManual}
+        onOpenExisting={handleOpenExistingResult}
       />
 
       <ResultsEditDialog
@@ -633,7 +758,30 @@ export default function ResultsScreen() {
         onCancel={() => setRestoreTarget(null)}
       />
 
-      {correctionToast ? (
+      <ConfirmDialog
+        visible={!!manualDeleteTarget}
+        title="Delete manual result?"
+        message={
+          manualDeleteTarget
+            ? `Remove the ${manualDeleteTarget.slot} result for ${manualDeleteTarget.drawDate}?`
+            : ''
+        }
+        confirmLabel={isDeletingManual ? 'Deleting…' : 'Delete'}
+        confirmVariant="destructive"
+        confirmDisabled={isDeletingManual}
+        onConfirm={handleConfirmDeleteManual}
+        onCancel={() => {
+          if (!deletingManualRef.current) setManualDeleteTarget(null);
+        }}
+      />
+
+      {manualToast ? (
+        <Toast
+          key={manualToast.id}
+          message={manualToast.message}
+          onHide={() => setManualToast(null)}
+        />
+      ) : correctionToast ? (
         <Toast
           key={correctionToast.id}
           message={correctionToast.message}
@@ -727,6 +875,14 @@ const styles = StyleSheet.create({
   filterButtonText: {
     fontSize: Typography.size.body,
     fontWeight: Typography.weight.semibold,
+  },
+  addResultButton: {
+    width: 48,
+    minHeight: 48,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderWidth: 1,
+    borderRadius: BorderRadius.md,
   },
   badge: {
     minWidth: 20,

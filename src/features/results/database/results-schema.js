@@ -15,7 +15,7 @@ import {
 import { TAGS_MIGRATION_STATEMENTS } from '../../tags/database/tags-schema';
 
 export const RESULTS_DATABASE_NAME = 'results.db';
-export const RESULTS_SCHEMA_VERSION = 10;
+export const RESULTS_SCHEMA_VERSION = 11;
 export const RESULTS_PAGE_SIZE = 200;
 
 /** Legacy column order for migrations and older backup formats. */
@@ -59,6 +59,10 @@ export const RESULT_CORRECTIONS_TABLE_COLUMNS = Object.freeze([
   'originalResult',
   'correctedResult',
   'correctedAt',
+]);
+
+export const RESULT_MANUAL_ENTRIES_TABLE_COLUMNS = Object.freeze([
+  'drawId',
 ]);
 
 export const RESULTS_METADATA_TABLE_COLUMNS = Object.freeze([
@@ -150,6 +154,12 @@ CREATE TABLE IF NOT EXISTS result_corrections (
 );
 `;
 
+export const CREATE_RESULT_MANUAL_ENTRIES_TABLE_SQL = `
+CREATE TABLE IF NOT EXISTS result_manual_entries (
+  drawId TEXT PRIMARY KEY NOT NULL REFERENCES results_v2(id) ON DELETE CASCADE
+);
+`;
+
 export const CREATE_RESULTS_V2_INDEXES_SQL = Object.freeze([
   'CREATE INDEX IF NOT EXISTS idx_results_v2_date ON results_v2(drawDate DESC, id DESC);',
   'CREATE INDEX IF NOT EXISTS idx_results_v2_slot ON results_v2(slot, drawDate DESC, id DESC);',
@@ -188,6 +198,7 @@ const MIGRATIONS = Object.freeze({
     ...CREATE_RESULTS_V2_INDEXES_SQL,
   ],
   10: ['DROP TABLE IF EXISTS lotto_results;'],
+  11: [CREATE_RESULT_MANUAL_ENTRIES_TABLE_SQL],
 });
 
 /** Every migration for one schema version. Unknown versions are no-ops. */

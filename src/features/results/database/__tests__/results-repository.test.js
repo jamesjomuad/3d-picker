@@ -7,7 +7,9 @@ import {
   saveCollectionEntries,
 } from '@/features/collection/database/collection-repository';
 import {
+  addManualResult,
   applyResultCorrection,
+  deleteManualResult,
   getDrawDates,
   getDrawMonths,
   getMatchingResultIds,
@@ -15,6 +17,7 @@ import {
   getResultById,
   getResultsPage,
   getResultsSnapshot,
+  getSumFilteredPage,
   getStorageIdentity,
   getSyncMetadata,
   importLegacyCacheIfEmpty,
@@ -22,6 +25,7 @@ import {
   restoreOriginalResult,
   searchResults,
   setDisplayLimit,
+  updateManualResult,
   upsertRecords,
 } from '../results-repository';
 import {
@@ -123,9 +127,10 @@ describe('results database initialization', () => {
     expect(sql).toContain('idx_results_game_code');
     expect(sql).toContain('idx_results_slot');
     expect(sql).toContain('CREATE UNIQUE INDEX IF NOT EXISTS idx_results_source_id');
-    expect(__dbState.userVersion).toBe(10);
+    expect(__dbState.userVersion).toBe(11);
     expect(sql).toContain('CREATE TABLE IF NOT EXISTS results_v2');
     expect(sql).toContain('CREATE TABLE IF NOT EXISTS result_corrections');
+    expect(sql).toContain('CREATE TABLE IF NOT EXISTS result_manual_entries');
     expect(sql).toContain('idx_results_v2_date');
     expect(sql).toContain('ALTER TABLE lotto_results ADD COLUMN original_combination TEXT');
     expect(sql).toContain('ALTER TABLE lotto_results ADD COLUMN corrected_combination TEXT');
@@ -171,7 +176,7 @@ describe('results database initialization', () => {
     });
     expect(__dbState.rows.has(source.id)).toBe(false);
     expect(__dbState.schemaObjects.has('lotto_results')).toBe(false);
-    expect(__dbState.userVersion).toBe(10);
+    expect(__dbState.userVersion).toBe(11);
   });
 
   it('keeps the legacy table when any record is not present in the v2 table', async () => {
@@ -235,7 +240,7 @@ describe('results database initialization', () => {
     const sql = __database.execAsync.mock.calls.map(([statement]) => statement).join('\n');
     expect(sql).toContain('CREATE TABLE IF NOT EXISTS tags');
     expect(sql).toContain('CREATE TABLE IF NOT EXISTS taggables');
-    expect(__dbState.userVersion).toBe(10);
+    expect(__dbState.userVersion).toBe(11);
   });
 
   it('copies valid legacy rows and recoverable corrections without changing legacy data', async () => {
@@ -310,7 +315,183 @@ describe('results database initialization', () => {
     expect(__dbState.resultsV2.size).toBe(1);
     expect(__dbState.schemaObjects.has('lotto_results')).toBe(false);
     expect(__dbState.rows.size).toBe(0);
-    expect(__dbState.userVersion).toBe(10);
+    expect(__dbState.userVersion).toBe(11);
+  });
+});
+
+describe('manual Results repository operations', () => {
+  it.each(['2PM', '5PM', '9PM'])('adds a final manual %s result with leading zeros', async (slot) => {
+    const record = await addManualResult({
+      drawDate: '2026-11-27',
+      slot,
+      result: '007',
+    });
+
+    expect(record).toMatchObject({
+      drawDate: '2026-11-27',
+      slot,
+      result: ['0', '0', '7'],
+      jackpot: null,
+      totalWinners: null,
+      winnersStatus: 'final',
+      fetchedAt: null,
+      isManuallyEntered: true,
+      isManuallyCorrected: false,
+    });
+    expect(record.id).toMatch(/^v2-manual-/);
+    expect(record.updatedAt).toEqual(expect.any(String));
+    expect(__dbState.manualResults.has(record.id)).toBe(true);
+    await expect(getResultById(record.id)).resolves.toMatchObject({
+      result: ['0', '0', '7'],
+      isManuallyEntered: true,
+    });
+  });
+
+  it('rejects invalid input and a duplicate draw in the SQLite transaction', async () => {
+    await expect(addManualResult({
+      drawDate: '2026-02-30',
+      slot: '2PM',
+      result: '123',
+    })).rejects.toMatchObject({ code: 'INVALID_MANUAL_RESULT' });
+
+    const existing = await addManualResult({
+      drawDate: '2026-11-27',
+      slot: '2PM',
+      result: '007',
+    });
+    await expect(addManualResult({
+      drawDate: '2026-11-27',
+      slot: '2PM',
+      result: '321',
+    })).rejects.toMatchObject({
+      code: 'DRAW_EXISTS',
+      record: expect.objectContaining({ id: existing.id }),
+    });
+    expect(await getRecordCount()).toBe(1);
+  });
+
+  it('keeps a manual draw unchanged when a matching API draw arrives', async () => {
+    const manual = await addManualResult({
+      drawDate: '2026-11-27',
+      slot: '2PM',
+      result: '007',
+    });
+
+    const stats = await persistSyncResult({
+      records: [makeRecord({
+        sourceId: 'api-arrived-later',
+        id: 'v2-source-api-arrived-later',
+        result: ['9', '8', '7'],
+      })],
+      metadata: {},
+    });
+
+    expect(stats).toMatchObject({ inserted: 0, updated: 0, unchanged: 1 });
+    expect(await getRecordCount()).toBe(1);
+    await expect(getResultById(manual.id)).resolves.toMatchObject({
+      result: ['0', '0', '7'],
+      fetchedAt: null,
+      isManuallyEntered: true,
+    });
+  });
+
+  it('edits manual records, rejects schedule collisions, and leaves API records alone', async () => {
+    const first = await addManualResult({
+      drawDate: '2026-11-27',
+      slot: '2PM',
+      result: '007',
+    });
+    await addManualResult({
+      drawDate: '2026-11-27',
+      slot: '5PM',
+      result: '123',
+    });
+    await upsertRecords([makeRecord({
+      sourceId: 'unrelated-api-draw',
+      id: 'v2-source-unrelated-api-draw',
+      drawDate: '2026-11-26',
+      slot: '9PM',
+      gameCode: '3d_lotto_9pm',
+      result: ['4', '5', '6'],
+    })]);
+
+    await expect(updateManualResult({
+      id: first.id,
+      drawDate: '2026-11-27',
+      slot: '5PM',
+      result: '456',
+    })).rejects.toMatchObject({ code: 'DRAW_EXISTS' });
+
+    const updated = await updateManualResult({
+      id: first.id,
+      drawDate: '2026-11-28',
+      slot: '9PM',
+      result: '042',
+    });
+    expect(updated).toMatchObject({
+      id: first.id,
+      drawDate: '2026-11-28',
+      slot: '9PM',
+      result: ['0', '4', '2'],
+      fetchedAt: null,
+      isManuallyEntered: true,
+    });
+    expect(updated.updatedAt).not.toBe(first.updatedAt);
+    expect(__dbState.corrections.has(first.id)).toBe(false);
+    expect(await getResultById('v2-source-unrelated-api-draw')).toMatchObject({
+      result: ['4', '5', '6'],
+    });
+  });
+
+  it('includes manual results in search and individual-sum filtering', async () => {
+    const manual = await addManualResult({
+      drawDate: '2026-11-27',
+      slot: '2PM',
+      result: '007',
+    });
+
+    expect(await searchResults('007')).toEqual([
+      expect.objectContaining({ id: manual.id, result: ['0', '0', '7'] }),
+    ]);
+    const sumPage = await getSumFilteredPage({
+      sumFilter: { target: 'draw', values: [7] },
+    });
+    expect(sumPage.matchingIds).toContain(manual.id);
+  });
+
+  it('reconciles Collection matches when manual results are added and deleted', async () => {
+    await saveCollectionEntries([{ digits: '007', path: [{ row: 1, column: 2 }] }]);
+    const manual = await addManualResult({
+      drawDate: '2026-11-27',
+      slot: '2PM',
+      result: '007',
+    });
+
+    let [entry] = await getAllCollectionEntries();
+    expect(entry.match).toMatchObject({
+      resultId: manual.id,
+      drawDate: '2026-11-27',
+    });
+
+    await deleteManualResult(manual.id);
+
+    [entry] = await getAllCollectionEntries();
+    expect(entry.match).toBeUndefined();
+    expect(__dbState.manualResults.has(manual.id)).toBe(false);
+  });
+
+  it('preserves the manual marker after reopening the shared database connection', async () => {
+    const manual = await addManualResult({
+      drawDate: '2026-11-27',
+      slot: '2PM',
+      result: '007',
+    });
+    resetResultsDatabaseForTests();
+
+    await expect(getResultById(manual.id)).resolves.toMatchObject({
+      result: ['0', '0', '7'],
+      isManuallyEntered: true,
+    });
   });
 });
 

@@ -360,7 +360,7 @@ function normalizeTable(table) {
 function parseDatabase(database) {
   if (
     !isPlainObject(database)
-    || ![1, BACKUP_DATABASE_VERSION].includes(database.version)
+    || ![1, 2, BACKUP_DATABASE_VERSION].includes(database.version)
   ) {
     return { error: 'The backup database format is invalid.' };
   }
@@ -398,6 +398,14 @@ function parseDatabase(database) {
       continue;
     }
     const sourceTable = database.tables[name];
+    if (name === 'result_manual_entries' && database.version < 3 && !sourceTable) {
+      tables[name] = normalizeTable({
+        table: spec.table,
+        columns: spec.columns,
+        rows: [],
+      });
+      continue;
+    }
     if (isNewTagTable && !sourceTable) {
       tables[name] = normalizeTable({
         table: spec.table,
@@ -414,6 +422,12 @@ function parseDatabase(database) {
   const resultIds = new Set(
     tables.results_v2.rows.map((row) => row[RESULTS_V2_TABLE_COLUMNS.indexOf('id')])
   );
+  const manualEntryDrawIds = tables.result_manual_entries.rows.map(
+    (row) => row[BACKUP_TABLES.result_manual_entries.columns.indexOf('drawId')]
+  );
+  if (manualEntryDrawIds.some((drawId) => !resultIds.has(drawId))) {
+    return { error: 'Backup contains a manual entry for a missing draw.' };
+  }
   const drawIdIndex = RESULT_CORRECTIONS_TABLE_COLUMNS.indexOf('drawId');
   if (tables.result_corrections.rows.some((row) => !resultIds.has(row[drawIdIndex]))) {
     return { error: 'Backup contains a correction for a missing draw.' };
@@ -459,7 +473,7 @@ function invalid(error) {
 
 /**
  * Parses, validates and normalizes backup text from a file.
- * v1 and v2 documents are migrated in memory to the v3 internal shape.
+ * Older documents are migrated in memory to the current internal shape.
  * @param {string} text
  * @returns {{ valid: true, backup: Object } | { valid: false, error: string }}
  */
