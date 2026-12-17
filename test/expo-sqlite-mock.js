@@ -242,6 +242,14 @@ function applyImplementations() {
   database.execAsync.mockImplementation(async (sql) => {
     const versionMatch = /PRAGMA user_version\s*=\s*(\d+)/i.exec(sql);
     if (versionMatch) state.userVersion = Number(versionMatch[1]);
+    if (/DROP TABLE IF EXISTS lotto_results/i.test(sql)) {
+      state.schemaObjects.delete('lotto_results');
+      state.schemaObjects.delete('idx_results_draw_date');
+      state.schemaObjects.delete('idx_results_game_code');
+      state.schemaObjects.delete('idx_results_slot');
+      state.schemaObjects.delete('idx_results_source_id');
+      state.rows.clear();
+    }
     for (const match of sql.matchAll(
       /CREATE\s+(?:UNIQUE\s+)?(?:TABLE|INDEX)\s+IF\s+NOT\s+EXISTS\s+([^\s(]+)/gi
     )) {
@@ -360,6 +368,10 @@ function applyImplementations() {
         .map((row) => Object.fromEntries(
           RESULT_COLUMNS.map((column) => [column, row[column] === undefined ? null : row[column]])
         ));
+    }
+
+    if (/SELECT id FROM lotto_results ORDER BY id/i.test(sql)) {
+      return [...state.rows.values()].map(({ id }) => ({ id }));
     }
 
     if (/FROM result_corrections/i.test(sql) && /ORDER BY drawId/i.test(sql)) {

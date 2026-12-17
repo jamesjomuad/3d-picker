@@ -1,8 +1,9 @@
 /**
  * SQLite schema for 3D Lotto results.
  *
- * The database stays local to this device. Schema changes are additive and
- * driven by `PRAGMA user_version`; no old table is dropped during init.
+ * The database stays local to this device. Schema changes are driven by
+ * `PRAGMA user_version`; the legacy Results table is dropped only after its
+ * records have been verified in the compact table.
  */
 
 import {
@@ -14,10 +15,10 @@ import {
 import { TAGS_MIGRATION_STATEMENTS } from '../../tags/database/tags-schema';
 
 export const RESULTS_DATABASE_NAME = 'results.db';
-export const RESULTS_SCHEMA_VERSION = 9;
+export const RESULTS_SCHEMA_VERSION = 10;
 export const RESULTS_PAGE_SIZE = 200;
 
-/** Column order for the retained legacy table. */
+/** Legacy column order for migrations and older backup formats. */
 export const LEGACY_RESULTS_TABLE_COLUMNS = Object.freeze([
   'id',
   'source_id',
@@ -186,6 +187,7 @@ const MIGRATIONS = Object.freeze({
     CREATE_RESULT_CORRECTIONS_TABLE_SQL,
     ...CREATE_RESULTS_V2_INDEXES_SQL,
   ],
+  10: ['DROP TABLE IF EXISTS lotto_results;'],
 });
 
 /** Every migration for one schema version. Unknown versions are no-ops. */

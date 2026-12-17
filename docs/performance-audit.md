@@ -49,9 +49,9 @@ That query plan and its timings describe the legacy schema at the time of this
 audit.
 
 On 2026-12-17, Results moved to the additive `results_v2` table. Its date and
-slot indexes now support the same bounded date-group queries; `lotto_results`
-is retained only as a migration/recovery source and is no longer queried by
-the active repository.
+slot indexes now support the same bounded date-group queries. Migration 10
+drops `lotto_results` only after verifying every legacy record ID exists in
+`results_v2`; older backup files remain supported.
 
 ## Search pagination investigation
 

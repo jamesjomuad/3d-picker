@@ -6,6 +6,7 @@ import {
   statementsForSchemaVersion,
 } from './results-schema';
 import {
+  canDropLegacyResultsTable,
   migrateLegacyCorrectionsToV2,
   migrateLegacyResultsToV2,
 } from './results-migration';
@@ -44,13 +45,20 @@ async function applyMigrations(db) {
   }
 
   for (let version = currentVersion + 1; version <= RESULTS_SCHEMA_VERSION; version += 1) {
+    if (version === 10) await repairResultsV2Schema(db);
+
+    let migrationSafe = true;
     await db.withTransactionAsync(async () => {
+      if (version === 10) migrationSafe = await canDropLegacyResultsTable(db);
+      if (!migrationSafe) return;
+
       for (const statement of statementsForSchemaVersion(version)) {
         await db.execAsync(statement);
       }
       if (version === 9) await migrateLegacyResultsToV2(db);
       await db.execAsync(`PRAGMA user_version = ${version};`);
     });
+    if (!migrationSafe) break;
   }
 }
 
@@ -71,7 +79,7 @@ async function repairResultsV2Schema(db) {
   if (!needsRepair) return;
 
   await db.withTransactionAsync(async () => {
-    for (const statement of statementsForSchemaVersion(RESULTS_SCHEMA_VERSION)) {
+    for (const statement of statementsForSchemaVersion(9)) {
       await db.execAsync(statement);
     }
 

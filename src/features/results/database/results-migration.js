@@ -209,3 +209,23 @@ export async function migrateLegacyCorrectionsToV2(db) {
     throw new Error('Results correction recovery failed foreign-key verification.');
   }
 }
+
+/** Allows legacy-table removal only when every legacy identity exists in v2. */
+export async function canDropLegacyResultsTable(db) {
+  const legacyTables = await db.getAllAsync(
+    "SELECT name FROM sqlite_master WHERE type = 'table' AND name = ?",
+    ['lotto_results']
+  );
+  if (legacyTables.length === 0) return true;
+
+  const legacyRows = await db.getAllAsync('SELECT id FROM lotto_results ORDER BY id');
+  const activeRows = await db.getAllAsync('SELECT id FROM results_v2');
+  const activeIds = new Set((activeRows ?? []).map((row) => row.id));
+  const missingCount = (legacyRows ?? []).filter((row) => !activeIds.has(row.id)).length;
+  if (missingCount === 0) return true;
+
+  console.warn(
+    `Keeping lotto_results: ${missingCount} legacy record(s) are missing from results_v2.`
+  );
+  return false;
+}

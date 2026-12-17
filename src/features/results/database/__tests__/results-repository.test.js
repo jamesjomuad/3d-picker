@@ -123,7 +123,7 @@ describe('results database initialization', () => {
     expect(sql).toContain('idx_results_game_code');
     expect(sql).toContain('idx_results_slot');
     expect(sql).toContain('CREATE UNIQUE INDEX IF NOT EXISTS idx_results_source_id');
-    expect(__dbState.userVersion).toBe(9);
+    expect(__dbState.userVersion).toBe(10);
     expect(sql).toContain('CREATE TABLE IF NOT EXISTS results_v2');
     expect(sql).toContain('CREATE TABLE IF NOT EXISTS result_corrections');
     expect(sql).toContain('idx_results_v2_date');
@@ -135,6 +135,9 @@ describe('results database initialization', () => {
     expect(sql).toContain('idx_collection_favorite_added_at');
     expect(sql).toContain('ALTER TABLE collection_items ADD COLUMN source_json TEXT');
     expect(sql).toContain('ALTER TABLE collection_items ADD COLUMN matched_result_id TEXT');
+    expect(sql).toContain('DROP TABLE IF EXISTS lotto_results');
+    expect(__dbState.schemaObjects.has('lotto_results')).toBe(false);
+    expect(__dbState.rows.size).toBe(0);
 
     await getResultsDatabase();
     expect(__dbState.openedNames).toHaveLength(1);
@@ -150,7 +153,7 @@ describe('results database initialization', () => {
     expect(__dbState.userVersion).toBe(99);
   });
 
-  it('repairs a version 9 database missing the v2 table from the retained legacy table', async () => {
+  it('repairs a version 9 database from legacy rows before dropping the old table', async () => {
     __dbState.userVersion = 9;
     __dbState.schemaObjects.add('lotto_results');
     const source = legacyRecordRow();
@@ -166,7 +169,61 @@ describe('results database initialization', () => {
       drawId: source.id,
       correctedResult: '007',
     });
+    expect(__dbState.rows.has(source.id)).toBe(false);
+    expect(__dbState.schemaObjects.has('lotto_results')).toBe(false);
+    expect(__dbState.userVersion).toBe(10);
+  });
+
+  it('keeps the legacy table when any record is not present in the v2 table', async () => {
+    __dbState.userVersion = 9;
+    __dbState.schemaObjects.add('lotto_results');
+    const source = legacyRecordRow({ draw_date: 'invalid-date' });
+    __dbState.rows.set(source.id, source);
+    const warning = jest.spyOn(console, 'warn').mockImplementation(() => {});
+
+    await getResultsDatabase();
+
     expect(__dbState.rows.get(source.id)).toEqual(source);
+    expect(__dbState.schemaObjects.has('lotto_results')).toBe(true);
+    expect(__dbState.userVersion).toBe(9);
+    expect(warning).toHaveBeenCalledWith(
+      expect.stringContaining('legacy record(s) are missing from results_v2')
+    );
+    warning.mockRestore();
+  });
+
+  it('rolls back legacy-table removal if the schema migration fails', async () => {
+    __dbState.userVersion = 9;
+    __dbState.schemaObjects.add('lotto_results');
+    __dbState.schemaObjects.add('results_v2');
+    __dbState.schemaObjects.add('result_corrections');
+    __dbState.schemaObjects.add('idx_results_v2_date');
+    __dbState.schemaObjects.add('idx_results_v2_slot');
+    const source = legacyRecordRow();
+    __dbState.rows.set(source.id, source);
+    __dbState.resultsV2.set(source.id, {
+      id: source.id,
+      drawDate: '2026-11-27',
+      slot: '2PM',
+      result: '037',
+      jackpot: 150000,
+      totalWinners: 4,
+      winnersStatus: 'final',
+      fetchedAt: source.fetched_at,
+      updatedAt: source.updated_at,
+    });
+
+    const originalExecAsync = __database.execAsync.getMockImplementation();
+    __database.execAsync.mockImplementation(async (sql) => {
+      if (/DROP TABLE IF EXISTS lotto_results/i.test(sql)) {
+        throw new Error('schema migration failed');
+      }
+      return originalExecAsync(sql);
+    });
+
+    await expect(getResultsDatabase()).rejects.toThrow('schema migration failed');
+    expect(__dbState.rows.get(source.id)).toEqual(source);
+    expect(__dbState.schemaObjects.has('lotto_results')).toBe(true);
     expect(__dbState.userVersion).toBe(9);
   });
 
@@ -178,11 +235,12 @@ describe('results database initialization', () => {
     const sql = __database.execAsync.mock.calls.map(([statement]) => statement).join('\n');
     expect(sql).toContain('CREATE TABLE IF NOT EXISTS tags');
     expect(sql).toContain('CREATE TABLE IF NOT EXISTS taggables');
-    expect(__dbState.userVersion).toBe(9);
+    expect(__dbState.userVersion).toBe(10);
   });
 
   it('copies valid legacy rows and recoverable corrections without changing legacy data', async () => {
     __dbState.userVersion = 8;
+    __dbState.schemaObjects.add('lotto_results');
     const source = legacyRecordRow({
       slot: null,
       record_json: JSON.stringify({ result: ['0', '3', '7'] }),
@@ -232,6 +290,7 @@ describe('results database initialization', () => {
 
   it('rolls back copied rows and leaves the version unchanged when migration is interrupted', async () => {
     __dbState.userVersion = 8;
+    __dbState.schemaObjects.add('lotto_results');
     const source = legacyRecordRow();
     __dbState.rows.set(source.id, source);
     const runImplementation = __database.runAsync.getMockImplementation();
@@ -249,7 +308,9 @@ describe('results database initialization', () => {
 
     await getResultsDatabase();
     expect(__dbState.resultsV2.size).toBe(1);
-    expect(__dbState.userVersion).toBe(9);
+    expect(__dbState.schemaObjects.has('lotto_results')).toBe(false);
+    expect(__dbState.rows.size).toBe(0);
+    expect(__dbState.userVersion).toBe(10);
   });
 });
 

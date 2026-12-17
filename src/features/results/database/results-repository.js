@@ -30,8 +30,8 @@ import { queueMatchNotification } from '@/store/collectionMatchStore';
 /**
  * Results repository.
  *
- * SQLite is the local source of truth. The legacy `lotto_results` table is
- * retained only for recovery; all active reads and writes use `results_v2`.
+ * SQLite is the local source of truth. All active reads and writes use
+ * `results_v2`; `lotto_results` is removed after its data is verified there.
  */
 
 const SEARCH_DATE_BATCH_SIZE = 400;
