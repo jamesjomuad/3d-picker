@@ -1,4 +1,4 @@
-import { RESULTS_WEBHOOK_URL } from '@/constants/lottery';
+import { RESULTS_WEBHOOK_URL, RESULTS_WEBHOOK_URLS } from '@/constants/lottery';
 import {
   fetchWebhookResults,
   isAbortError,
@@ -67,10 +67,10 @@ describe('fetchWebhookResults', () => {
 
     const result = await fetchWebhookResults({ signal: controller.signal });
 
-    expect(global.fetch).toHaveBeenCalledWith(RESULTS_WEBHOOK_URL, {
+    expect(global.fetch).toHaveBeenCalledWith(RESULTS_WEBHOOK_URL, expect.objectContaining({
       headers: { Accept: 'application/json' },
-      signal: controller.signal,
-    });
+      signal: expect.any(AbortSignal),
+    }));
     expect(result.records).toHaveLength(3);
   });
 
@@ -80,6 +80,22 @@ describe('fetchWebhookResults', () => {
 
     global.fetch.mockResolvedValueOnce(jsonResponse({ results: [webhookRow] }));
     await expect(fetchWebhookResults()).rejects.toThrow('invalid payload');
+  });
+
+  it('falls back to the webhook hostname after a network failure', async () => {
+    global.fetch
+      .mockRejectedValueOnce(new Error('offline'))
+      .mockResolvedValueOnce(jsonResponse([webhookRow]));
+
+    const result = await fetchWebhookResults();
+
+    expect(global.fetch).toHaveBeenNthCalledWith(1, RESULTS_WEBHOOK_URLS[0], expect.objectContaining({
+      headers: { Accept: 'application/json' },
+    }));
+    expect(global.fetch).toHaveBeenNthCalledWith(2, RESULTS_WEBHOOK_URLS[1], expect.objectContaining({
+      headers: { Accept: 'application/json' },
+    }));
+    expect(result.records).toHaveLength(3);
   });
 
   it('preserves abort errors', async () => {

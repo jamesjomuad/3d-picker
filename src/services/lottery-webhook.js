@@ -1,4 +1,4 @@
-import { RESULTS_WEBHOOK_URL } from '@/constants/lottery';
+import { RESULTS_WEBHOOK_URLS } from '@/constants/lottery';
 
 const DRAW_SESSIONS = [
   { field: 'draw_2pm', session: '2pm', slot: '2PM', time: '14:00:00' },
@@ -107,27 +107,58 @@ export function normalizeWebhookResults(payload, collectedAt = Date.now()) {
 
 /** Fetches the webhook snapshot and validates it before exposing records. */
 export async function fetchWebhookResults({ signal } = {}) {
-  let response;
-  try {
-    response = await fetch(RESULTS_WEBHOOK_URL, {
-      headers: { Accept: 'application/json' },
-      ...(signal ? { signal } : {}),
-    });
-  } catch (error) {
-    if (isAbortError(error)) throw error;
+  let lastNetworkError = null;
+
+  for (const url of RESULTS_WEBHOOK_URLS) {
+    if (signal?.aborted) throw Object.assign(new Error('aborted'), { name: 'AbortError' });
+
+    const requestController = new AbortController();
+    const abortFromCaller = () => requestController.abort();
+    signal?.addEventListener('abort', abortFromCaller, { once: true });
+    let timedOut = false;
+    const timeout = setTimeout(() => {
+      timedOut = true;
+      requestController.abort();
+    }, 20_000);
+    let response;
+
+    try {
+      response = await fetch(url, {
+        headers: { Accept: 'application/json' },
+        signal: requestController.signal,
+      });
+    } catch (error) {
+      clearTimeout(timeout);
+      signal?.removeEventListener('abort', abortFromCaller);
+      if (signal?.aborted) throw error;
+      if (isAbortError(error) && !timedOut) throw error;
+      if (isAbortError(error)) {
+        lastNetworkError = error;
+        continue;
+      }
+      lastNetworkError = error;
+      continue;
+    }
+
+    clearTimeout(timeout);
+    signal?.removeEventListener('abort', abortFromCaller);
+
+    if (!response.ok) {
+      throw new ResultsWebhookError(`Results webhook request failed (${response.status})`, response.status);
+    }
+
+    let payload;
+    try {
+      payload = await response.json();
+    } catch {
+      throw new ResultsWebhookError('The Results webhook returned invalid JSON');
+    }
+
+    return normalizeWebhookResults(payload);
+  }
+
+  if (lastNetworkError) {
     throw new ResultsWebhookError('Results webhook request failed', 0);
   }
-
-  if (!response.ok) {
-    throw new ResultsWebhookError(`Results webhook request failed (${response.status})`, response.status);
-  }
-
-  let payload;
-  try {
-    payload = await response.json();
-  } catch {
-    throw new ResultsWebhookError('The Results webhook returned invalid JSON');
-  }
-
-  return normalizeWebhookResults(payload);
+  throw new ResultsWebhookError('Results webhook request failed', 0);
 }
