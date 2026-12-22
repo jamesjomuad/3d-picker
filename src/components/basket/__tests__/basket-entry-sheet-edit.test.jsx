@@ -118,7 +118,7 @@ describe('BasketEntrySheet edit action', () => {
             'Remove from Collection',
           ].includes(label)
         )
-    ).toEqual(['Plot on Active Board', 'Edit', 'Remove from Collection', 'Move to Today', 'Close']);
+    ).toEqual(['Plot on Active Board', 'Edit', 'Move to Today', 'Remove from Collection', 'Close']);
 
     const scrollView = tree.root.findByType('ScrollView');
     expect(scrollView.findByProps({ accessibilityLabel: 'Assign Tags' })).toBeTruthy();

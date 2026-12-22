@@ -215,6 +215,8 @@ export function BasketEntrySheet({
                     onPress={() => onRequestPermanentDelete?.(entry.id ?? entry.digits)}
                     theme={theme}
                   />
+                </View>
+                <View style={styles.actionRow}>
                   <SheetAction label="Close" icon="xmark" onPress={onClose} theme={theme} />
                 </View>
               </>
@@ -237,14 +239,20 @@ export function BasketEntrySheet({
                     theme={theme}
                   />
                   <SheetAction
+                    label="Move to Today"
+                    icon="calendar.clock"
+                    onPress={() => onMoveToToday?.(entry.id)}
+                    theme={theme}
+                  />
+                </View>
+                <View style={styles.actionRow}>
+                  <SheetAction
                     label="Remove from Collection"
                     icon="trash"
                     destructive
                     onPress={() => onRemove(entry.id ?? entry.digits)}
                     theme={theme}
                   />
-                </View>
-                <View style={styles.actionRow}>
                   <SheetAction
                     label="View Activity"
                     icon="calendar.clock"
@@ -253,12 +261,6 @@ export function BasketEntrySheet({
                   />
                 </View>
                 <View style={styles.actionRow}>
-                  <SheetAction
-                    label="Move to Today"
-                    icon="calendar.clock"
-                    onPress={() => onMoveToToday?.(entry.id)}
-                    theme={theme}
-                  />
                   <SheetAction label="Close" icon="xmark" onPress={onClose} theme={theme} />
                 </View>
               </>
