@@ -47,3 +47,4 @@ example
 
 # local AI skill installation
 .github/prompts/
+gradle-build.log
