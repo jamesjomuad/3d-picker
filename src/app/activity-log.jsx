@@ -16,7 +16,7 @@ export default function ActivityLogRoute() {
       <Stack.Screen
         options={{
           headerShown: true,
-          title: digits ? `Activity · ${digits}` : 'Activity Log',
+          title: digits ? `Activity · ${digits}` : 'Activities',
         }}
       />
       <ActivityLogScreen subjectId={subjectId} />

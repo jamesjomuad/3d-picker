@@ -31,6 +31,7 @@ function props(overrides = {}) {
     onClearAll: jest.fn(), onFilterChange: jest.fn(), onQueryChange: jest.fn(),
     onClearQuery: jest.fn(),
     onManageTags: jest.fn(), onToggleTag: jest.fn(), onClearTagFilters: jest.fn(),
+    onOpenActivityLog: jest.fn(),
     ...overrides,
   };
 }
@@ -47,9 +48,12 @@ describe('CollectionToolbar action hierarchy', () => {
     expect(handlers.onClearQuery).toHaveBeenCalledTimes(1);
     expect(tree.root.findAllByProps({ accessibilityLabel: 'Show all saved picks, 2' }).length).toBeGreaterThan(0);
     expect(tree.root.findAllByProps({ accessibilityLabel: 'Show favorite picks only, 1' }).length).toBeGreaterThan(0);
+    expect(tree.root.findAllByProps({ accessibilityLabel: 'Open Collection Activities' }).length).toBeGreaterThan(0);
     expect(tree.root.findAllByProps({ accessibilityLabel: 'Show deleted picks in Trash, 1' }).length).toBeGreaterThan(0);
     act(() => tree.root.findAllByProps({ accessibilityLabel: 'Show favorite picks only, 1' })[0].props.onPress());
     expect(handlers.onFilterChange).toHaveBeenCalledWith('favorites');
+    act(() => tree.root.findAllByProps({ accessibilityLabel: 'Open Collection Activities' })[0].props.onPress());
+    expect(handlers.onOpenActivityLog).toHaveBeenCalledTimes(1);
     act(() => tree.root.findAllByProps({ accessibilityLabel: 'Show deleted picks in Trash, 1' })[0].props.onPress());
     expect(handlers.onFilterChange).toHaveBeenCalledWith('trash');
 

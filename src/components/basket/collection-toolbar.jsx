@@ -15,6 +15,7 @@ import { CollectionSearchField } from './collection-search-field';
 const FILTERS = [
   { value: 'all', title: 'All', labelText: 'Show all saved picks' },
   { value: 'favorites', title: 'Favorites', labelText: 'Show favorite picks only' },
+  { value: 'activities', title: 'Activities', labelText: 'Open Collection Activities' },
   { value: 'trash', title: 'Trash', labelText: 'Show deleted picks in Trash' },
 ];
 
@@ -105,14 +106,15 @@ export function CollectionToolbar({
         )}
         <View style={styles.filterRow} accessibilityRole="tablist">
           {FILTERS.map(({ value, title, labelText }) => {
-            const count = value === 'all' ? totalCount : value === 'favorites' ? favoriteCount : trashCount;
+            const isActivities = value === 'activities';
+            const count = value === 'all' ? totalCount : value === 'favorites' ? favoriteCount : value === 'trash' ? trashCount : null;
             const isActive = filter === value;
             return (
               <Pressable
                 key={value}
-                onPress={() => onFilterChange(value)}
+                onPress={() => isActivities ? onOpenActivityLog?.() : onFilterChange(value)}
                 accessibilityRole="tab"
-                accessibilityLabel={`${labelText}, ${count}`}
+                accessibilityLabel={isActivities ? labelText : `${labelText}, ${count}`}
                 accessibilityState={{ selected: isActive }}
                 style={({ pressed }) => [
                   styles.filterTab,
@@ -123,7 +125,7 @@ export function CollectionToolbar({
                   styles.filterText,
                   { color: isActive ? theme.text : theme.textSecondary },
                 ]}>
-                  {`${title} (${count})`}
+                  {isActivities ? title : `${title} (${count})`}
                 </ThemedText>
               </Pressable>
             );
@@ -147,7 +149,6 @@ export function CollectionToolbar({
             <ScrollView keyboardShouldPersistTaps="handled">
               <MenuAction label="Import combinations" icon="doc.text" onPress={() => chooseAction(onOpenImport)} />
               <MenuAction label="Manage Tags" icon="tag" onPress={() => chooseAction(onManageTags)} />
-              <MenuAction label="Activity Log" icon="calendar.clock" onPress={() => chooseAction(onOpenActivityLog)} />
               {totalCount > 0 && <MenuAction label="Share Collection" icon="square.and.arrow.up" onPress={() => chooseAction(onShare)} />}
               {!isTrash && totalCount > 0 && <MenuAction label="Clear All" icon="trash" onPress={() => chooseAction(onClearAll)} destructive />}
             </ScrollView>
