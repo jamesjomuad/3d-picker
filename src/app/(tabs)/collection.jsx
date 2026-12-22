@@ -916,6 +916,15 @@ export default function CollectionScreen() {
     router.push('/activity-log');
   }, []);
 
+  const handleViewEntryActivity = useCallback((entry) => {
+    if (!entry) return;
+    setSelectedId(null);
+    router.push({
+      pathname: '/activity-log',
+      params: { subjectId: entry.id ?? entry.digits, digits: entry.digits },
+    });
+  }, []);
+
   const handleFindReplaceComplete = useCallback(({ count, conflictCount, unavailableCount }) => {
     useCollectionSelectionStore.getState().cancelSelection();
     setShowFindReplace(false);
@@ -1325,6 +1334,7 @@ export default function CollectionScreen() {
         tags={selectedEntryTags}
         onOpenTagSelector={handleOpenEntryTagSelector}
         onRemoveTag={handleRemoveEntryTag}
+        onViewActivity={handleViewEntryActivity}
       />
 
       <ConfirmDialog

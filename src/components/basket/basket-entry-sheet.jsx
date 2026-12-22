@@ -50,6 +50,7 @@ import { TagChip } from '@/features/tags/components/tag-chip';
  * @param {Array<Object>} [props.tags=[]] - Tags assigned to this active entry
  * @param {() => void} [props.onOpenTagSelector] - Open the entry tag selector
  * @param {(tagId: string) => void} [props.onRemoveTag] - Detach one tag
+ * @param {(entry: Object) => void} [props.onViewActivity] - Open this entry's Activity Log history
  */
 export function BasketEntrySheet({
   visible,
@@ -67,6 +68,7 @@ export function BasketEntrySheet({
   tags = [],
   onOpenTagSelector,
   onRemoveTag,
+  onViewActivity,
 }) {
   const theme = useTheme();
   const insets = useSafeAreaInsets();
@@ -198,7 +200,12 @@ export function BasketEntrySheet({
                     onPress={() => onRestore?.(entry.id ?? entry.digits)}
                     theme={theme}
                   />
-                  <SheetAction label="Close" icon="xmark" onPress={onClose} theme={theme} />
+                  <SheetAction
+                    label="View Activity"
+                    icon="calendar.clock"
+                    onPress={() => onViewActivity?.(entry)}
+                    theme={theme}
+                  />
                 </View>
                 <View style={styles.actionRow}>
                   <SheetAction
@@ -208,6 +215,7 @@ export function BasketEntrySheet({
                     onPress={() => onRequestPermanentDelete?.(entry.id ?? entry.digits)}
                     theme={theme}
                   />
+                  <SheetAction label="Close" icon="xmark" onPress={onClose} theme={theme} />
                 </View>
               </>
             ) : (
@@ -233,6 +241,14 @@ export function BasketEntrySheet({
                     icon="trash"
                     destructive
                     onPress={() => onRemove(entry.id ?? entry.digits)}
+                    theme={theme}
+                  />
+                </View>
+                <View style={styles.actionRow}>
+                  <SheetAction
+                    label="View Activity"
+                    icon="calendar.clock"
+                    onPress={() => onViewActivity?.(entry)}
                     theme={theme}
                   />
                 </View>

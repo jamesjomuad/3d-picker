@@ -16,6 +16,7 @@ import { Button } from '@/components/ui/button';
 import { BorderRadius, Spacing, TouchTarget, Typography } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 import { activityLog } from '@/services/activity-log/activity-log-service';
+import { COLLECTION_SUBJECT_TYPE } from '@/services/activity-log/collection-activity-log';
 
 import { buildTimelineItems, eventLabel, fullTimestampLabel, sourceLabel } from '../activity-format';
 import { ActivityTimelineRow } from '../components/activity-timeline-row';
@@ -63,7 +64,11 @@ function detailRows(activity) {
   return rows;
 }
 
-export function ActivityLogScreen() {
+/**
+ * Activity timeline for the whole Collection log, or — when `subjectId` is
+ * given — for one saved pick only (opened from its detail sheet).
+ */
+export function ActivityLogScreen({ subjectId = null }) {
   const theme = useTheme();
   const insets = useSafeAreaInsets();
   const [activities, setActivities] = useState([]);
@@ -82,6 +87,7 @@ export function ActivityLogScreen() {
       const offset = reset ? 0 : pageRef.current * PAGE_SIZE;
       const result = await activityLog.getPaginated({
         logName: LOG_NAME,
+        ...(subjectId ? { subjectType: COLLECTION_SUBJECT_TYPE, subjectId } : {}),
         limit: PAGE_SIZE,
         offset,
       });
@@ -96,7 +102,7 @@ export function ActivityLogScreen() {
       busyRef.current = false;
       setLoadingMore(false);
     }
-  }, []);
+  }, [subjectId]);
 
   useEffect(() => {
     load(true);
@@ -152,7 +158,9 @@ export function ActivityLogScreen() {
       <View style={styles.empty}>
         <AppIcon name="calendar.clock" size="prominent" tone="textSecondary" />
         <ThemedText themeColor="textSecondary" style={styles.emptyText}>
-          No activity yet. Picks you add, edit, tag, or delete will show up here.
+          {subjectId
+            ? 'No activity recorded for this pick yet.'
+            : 'No activity yet. Picks you add, edit, tag, or delete will show up here.'}
         </ThemedText>
       </View>
     );

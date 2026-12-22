@@ -115,6 +115,25 @@ describe('activity log service', () => {
     expect(__dbState.activityRows.size).toBe(0);
   });
 
+  it('paginates one subject history when log and subject filters combine', async () => {
+    const base = { logName: 'collection', subjectType: COLLECTION_SUBJECT_TYPE };
+    await activityLog.log({ ...base, subjectId: 'a', event: 'created', description: 'A1' });
+    await activityLog.log({ ...base, subjectId: 'a', event: 'favorited', description: 'A2' });
+    await activityLog.log({ ...base, subjectId: 'b', event: 'created', description: 'B1' });
+
+    const page = await activityLog.getPaginated({
+      logName: 'collection',
+      subjectType: COLLECTION_SUBJECT_TYPE,
+      subjectId: 'a',
+      limit: 50,
+      offset: 0,
+    });
+
+    expect(page.total).toBe(2);
+    expect(page.hasMore).toBe(false);
+    expect(page.items.map((item) => item.description)).toEqual(['A2', 'A1']);
+  });
+
   it('deletes only the requested subjects and subject types', async () => {
     await activityLog.log({
       logName: 'collection',
