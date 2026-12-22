@@ -183,7 +183,7 @@ export default function ResultsScreen() {
 
   const handleRefresh = useCallback(() => {
     if (isRefreshing) return;
-    refresh();
+    refresh({ force: true });
   }, [isRefreshing, refresh]);
 
   const handleLoadOlderPress = useCallback(() => {

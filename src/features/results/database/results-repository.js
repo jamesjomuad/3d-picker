@@ -203,16 +203,34 @@ async function upsertRecordsInTransaction(db, records, stats, options = {}) {
       continue;
     }
 
+    if (options.onlyInsertMissing && identityKey && existingIdentities.all.has(identityKey)) {
+      stats.unchanged += 1;
+      continue;
+    }
+
     const previousRow = await db.getFirstAsync(
-      `SELECT r.result, c.correctedResult
+      `SELECT r.result, r.jackpot, r.totalWinners, r.winnersStatus, c.correctedResult
        ${JOINED_RESULTS_SQL}
        WHERE r.id = ?`,
       [identity]
     );
+    const jackpot = normalizedNumber(record.jackpot) ?? previousRow?.jackpot ?? null;
+    const totalWinners = normalizedNumber(record.totalWinners, true)
+      ?? previousRow?.totalWinners
+      ?? null;
+    const winnersStatus = ['pending', 'final', 'unknown'].includes(record.winnersStatus)
+      ? record.winnersStatus
+      : previousRow?.winnersStatus ?? null;
     const fetchedAt = timestampValue(record.fetchedAt);
     const updatedAt = timestampValue(record.updatedAt) ?? new Date().toISOString();
 
-    if (previousRow && previousRow.result === digits) {
+    if (
+      previousRow
+      && previousRow.result === digits
+      && previousRow.jackpot === jackpot
+      && previousRow.totalWinners === totalWinners
+      && previousRow.winnersStatus === winnersStatus
+    ) {
       if (fetchedAt) {
         await db.runAsync(
           'UPDATE results_v2 SET fetchedAt = ? WHERE id = ?',
@@ -228,11 +246,9 @@ async function upsertRecordsInTransaction(db, records, stats, options = {}) {
       drawDate,
       slot,
       result: digits,
-      jackpot: normalizedNumber(record.jackpot),
-      totalWinners: normalizedNumber(record.totalWinners, true),
-      winnersStatus: ['pending', 'final', 'unknown'].includes(record.winnersStatus)
-        ? record.winnersStatus
-        : null,
+      jackpot,
+      totalWinners,
+      winnersStatus,
       fetchedAt,
       updatedAt,
     };
@@ -653,7 +669,11 @@ export async function restoreOriginalResult(id) {
 }
 
 /** Persists normalized records and their sync metadata in one transaction. */
-export async function persistSyncResult({ records, metadata } = {}) {
+export async function persistSyncResult({
+  records,
+  metadata,
+  onlyInsertMissing = false,
+} = {}) {
   const db = await getResultsDatabase();
   const matchInput = { insertedRecords: [], updatedRecords: [] };
   let stats;
@@ -663,7 +683,7 @@ export async function persistSyncResult({ records, metadata } = {}) {
         txn,
         records,
         emptyUpsertStats(),
-        matchInput
+        { ...matchInput, onlyInsertMissing }
       );
       await writeMetadataInTransaction(txn, metadata);
     });

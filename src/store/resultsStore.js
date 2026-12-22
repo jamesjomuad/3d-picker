@@ -623,12 +623,12 @@ export const useResultsStore = create((set, get) => ({
   },
 
   /**
-   * Refreshes latest results plus the newest history page, persists them,
-   * then reloads from SQLite. Overlapping refreshes are ignored.
+   * Refreshes latest results, persists them, then reloads from SQLite.
+   * Manual refreshes may bypass the schedule before its next window.
    * @returns {Promise<{ success: boolean }>}
    */
-  refresh: async () => {
-    const { isRefreshing, isLoadingMore } = get();
+  refresh: async ({ force = false } = {}) => {
+    const { isRefreshing, isLoadingMore, error: previousError } = get();
     if (isRefreshing || isLoadingMore) return { success: false };
 
     const generation = refreshGeneration + 1;
@@ -646,6 +646,7 @@ export const useResultsStore = create((set, get) => ({
         historyCursors: get().historyCursors,
         hasMore: get().hasMore,
         displayLimit: get().displayLimit,
+        ...(force ? { force: true } : {}),
         signal: controller.signal,
       });
     } catch (error) {
@@ -661,6 +662,11 @@ export const useResultsStore = create((set, get) => ({
       return { success: false };
     }
 
+    if (result?.success && result.cached) {
+      set({ isRefreshing: false, error: previousError });
+      return { success: true, cached: true };
+    }
+
     if (!result.success) {
       const hasCachedResults = get().records.length > 0 || get().drawDates.length > 0;
       set({
@@ -673,7 +679,12 @@ export const useResultsStore = create((set, get) => ({
     rememberCursors(result.historyCursors);
 
     try {
-      await get()._reload({ isRefreshing: false, error: null });
+      await get()._reload({
+        isRefreshing: false,
+        error: result.historyRecovery?.success === false
+          ? 'Latest results updated, but older history could not be recovered.'
+          : null,
+      });
     } catch (error) {
       if (!isCurrent()) return { success: false };
       console.warn('Failed to reload draw results from SQLite:', error);

@@ -365,6 +365,17 @@ describe('useResultsStore.refresh', () => {
     });
   });
 
+  it('marks pull-to-refresh as a manual schedule override', async () => {
+    useResultsStore.setState({ isLoaded: true });
+
+    await useResultsStore.getState().refresh({ force: true });
+
+    expect(syncRefresh).toHaveBeenCalledWith(expect.objectContaining({
+      force: true,
+      signal: expect.any(AbortSignal),
+    }));
+  });
+
   it('keeps cached records and cursors after a network failure', async () => {
     useResultsStore.setState({
       isLoaded: true,
@@ -393,6 +404,47 @@ describe('useResultsStore.refresh', () => {
 
     expect(useResultsStore.getState().error)
       .toBe('Could not save new results locally. Showing saved results.');
+  });
+
+  it('keeps the loaded SQLite snapshot without reloading when the refresh window is cached', async () => {
+    useResultsStore.setState({
+      isLoaded: true,
+      records: snapshot.records,
+      error: 'Earlier refresh failed.',
+    });
+    syncRefresh.mockResolvedValueOnce({
+      success: true,
+      cached: true,
+      reason: 'window-already-refreshed',
+    });
+
+    const result = await useResultsStore.getState().refresh();
+
+    expect(result).toEqual({ success: true, cached: true });
+    expect(getResultsSnapshot).not.toHaveBeenCalled();
+    expect(useResultsStore.getState()).toMatchObject({
+      isRefreshing: false,
+      records: snapshot.records,
+      error: 'Earlier refresh failed.',
+    });
+  });
+
+  it('shows a non-blocking history recovery warning after latest results were saved', async () => {
+    useResultsStore.setState({ isLoaded: true });
+    syncRefresh.mockResolvedValueOnce({
+      success: true,
+      reason: null,
+      historyRecovery: { success: false, reason: 'history' },
+    });
+
+    await useResultsStore.getState().refresh();
+
+    expect(getResultsSnapshot).toHaveBeenCalledTimes(1);
+    expect(useResultsStore.getState()).toMatchObject({
+      isRefreshing: false,
+      records: snapshot.records,
+      error: 'Latest results updated, but older history could not be recovered.',
+    });
   });
 
   it('ignores overlapping refreshes', async () => {

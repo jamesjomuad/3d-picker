@@ -820,8 +820,79 @@ describe('results repository', () => {
     const page = await getResultsPage();
     expect(page).toHaveLength(2);
     const refreshed = page.find((record) => record.sourceId === '1001');
-    expect(refreshed.jackpot).toBe('150000');
+    expect(refreshed.jackpot).toBe('200000');
     expect(page.some((record) => record.sourceId === 'older')).toBe(true);
+  });
+
+  it('updates updatedAt only when persisted draw data changes', async () => {
+    await upsertRecords([
+      makeRecord({
+        updatedAt: '2026-11-27T06:00:00.000Z',
+        fetchedAt: '2026-11-27T06:00:00.000Z',
+      }),
+    ]);
+
+    await upsertRecords([
+      makeRecord({
+        updatedAt: '2026-11-27T07:00:00.000Z',
+        fetchedAt: '2026-11-27T07:00:00.000Z',
+      }),
+    ]);
+    expect(await getResultById('v2-source-1001')).toMatchObject({
+      updatedAt: '2026-11-27T06:00:00.000Z',
+      fetchedAt: '2026-11-27T07:00:00.000Z',
+    });
+
+    await upsertRecords([
+      makeRecord({
+        jackpot: '200000',
+        updatedAt: '2026-11-27T08:00:00.000Z',
+        fetchedAt: '2026-11-27T08:00:00.000Z',
+      }),
+    ]);
+    expect(await getResultById('v2-source-1001')).toMatchObject({
+      jackpot: '200000',
+      updatedAt: '2026-11-27T08:00:00.000Z',
+    });
+  });
+
+  it('inserts only missing historical draws without overwriting existing originals or corrections', async () => {
+    await upsertRecords([makeRecord()]);
+    await applyResultCorrection({
+      id: 'v2-source-1001',
+      correctedDigits: '999',
+    });
+
+    const stats = await persistSyncResult({
+      onlyInsertMissing: true,
+      records: [
+        makeRecord({
+          result: ['1', '2', '3'],
+          jackpot: '200000',
+          fetchedAt: '2026-12-01T00:00:00.000Z',
+        }),
+        makeRecord({
+          sourceId: 'historical',
+          id: 'v2-source-historical',
+          drawDate: '2026-11-26',
+          result: ['0', '0', '5'],
+        }),
+      ],
+      metadata: {
+        [RESULTS_METADATA_KEYS.HISTORY_SOURCE]: 'lottobalita',
+      },
+    });
+
+    expect(stats).toMatchObject({ inserted: 1, unchanged: 1 });
+    expect(await getRecordCount()).toBe(2);
+    expect(await getResultById('v2-source-1001')).toMatchObject({
+      result: ['9', '9', '9'],
+      originalResult: ['0', '3', '7'],
+      jackpot: '150000',
+    });
+    expect(await getSyncMetadata()).toMatchObject({
+      [RESULTS_METADATA_KEYS.HISTORY_SOURCE]: 'lottobalita',
+    });
   });
 
   it('derives a stable composite identity without winning digits', async () => {
