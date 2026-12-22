@@ -203,7 +203,11 @@ export function ResultsDetailSheet({
     setIsSaving(true);
     setSaveError(null);
     try {
-      const result = await importCombinations(selected, { source: candidate.source });
+      const result = await importCombinations(selected, {
+        source: candidate.source,
+        activitySource: 'results',
+        activityEvent: 'created',
+      });
       if (result.status === 'success') {
         const skipped = selected.length - result.count;
         setFeedback({

@@ -174,7 +174,7 @@ export function FunPickScreen() {
           digits: combination.digits,
           path: combination.path,
           addedAt: new Date().toISOString(),
-        });
+        }, { activitySource: 'angle_board' });
       }
     },
     [addToBasket, basketEntriesByDigits]
@@ -187,7 +187,8 @@ export function FunPickScreen() {
         digits: combination.digits,
         path: combination.path,
         addedAt: new Date().toISOString(),
-      }))
+      })),
+      { activitySource: 'angle_board' }
     );
   }, [addManyToBasket, missingCombinations]);
 

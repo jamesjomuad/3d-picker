@@ -53,7 +53,9 @@ export function CollectionImportModal({ onClose, onImported }) {
     setSubmitting(true);
     setError(null);
     try {
-      const result = await importCombinations(preview.newCombinations);
+      const result = await importCombinations(preview.newCombinations, {
+        activitySource: 'import',
+      });
       if (result.status === 'error') {
         setError(`Import failed: ${result.error?.message ?? String(result.error)}`);
       } else if (result.status === 'success' && result.count > 0) {

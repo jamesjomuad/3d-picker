@@ -81,6 +81,7 @@ const state = {
   collectionMetadata: new Map(),
   tags: new Map(),
   taggables: new Map(),
+  activityRows: new Map(),
   schemaObjects: new Set(),
   userVersion: 0,
   openedNames: [],
@@ -107,6 +108,9 @@ function snapshotState() {
     collectionMetadata: new Map(state.collectionMetadata),
     tags: new Map([...state.tags].map(([key, value]) => [key, { ...value }])),
     taggables: new Map([...state.taggables].map(([key, value]) => [key, { ...value }])),
+    activityRows: new Map(
+      [...state.activityRows].map(([key, value]) => [key, { ...value }])
+    ),
     schemaObjects: new Set(state.schemaObjects),
     userVersion: state.userVersion,
   };
@@ -122,6 +126,7 @@ function restoreState(snapshot) {
   state.collectionMetadata = snapshot.collectionMetadata;
   state.tags = snapshot.tags;
   state.taggables = snapshot.taggables;
+  state.activityRows = snapshot.activityRows;
   state.schemaObjects = snapshot.schemaObjects;
   state.userVersion = snapshot.userVersion;
 }
@@ -345,6 +350,10 @@ function applyImplementations() {
       }
       return { total: state.collectionRows.size, favorites };
     }
+    if (/FROM collection_items WHERE id = \? AND deleted_at IS NOT NULL/i.test(sql)) {
+      const row = state.collectionRows.get(params[0]);
+      return row && row.deleted_at ? { id: row.id } : null;
+    }
     if (/FROM collection_items WHERE id = \?/i.test(sql)) {
       const row = state.collectionRows.get(params[0]);
       return row
@@ -358,6 +367,25 @@ function applyImplementations() {
       return row
         ? { ...row, matched_result_numbers: getMatchedResultNumbers(row) }
         : null;
+    }
+    if (/SELECT COUNT\(\*\) AS count FROM activity_logs/i.test(sql)) {
+      let index = 0;
+      let rows = [...state.activityRows.values()];
+      if (/log_name = \?/i.test(sql)) {
+        const value = params[index];
+        index += 1;
+        rows = rows.filter((row) => row.log_name === value);
+      }
+      if (/subject_type = \?/i.test(sql)) {
+        const value = params[index];
+        index += 1;
+        rows = rows.filter((row) => row.subject_type === value);
+      }
+      if (/subject_id = \?/i.test(sql)) {
+        const value = params[index];
+        rows = rows.filter((row) => row.subject_id === value);
+      }
+      return { count: rows.length };
     }
     if (/FROM tags WHERE id = \?/i.test(sql)) {
       const row = state.tags.get(params[0]);
@@ -630,6 +658,35 @@ function applyImplementations() {
         .sort((a, b) => String(a.name).localeCompare(String(b.name)));
     }
 
+    if (/SELECT \* FROM activity_logs/i.test(sql)) {
+      let index = 0;
+      let rows = [...state.activityRows.values()];
+      if (/log_name = \?/i.test(sql)) {
+        const value = params[index];
+        index += 1;
+        rows = rows.filter((row) => row.log_name === value);
+      }
+      if (/subject_type = \?/i.test(sql)) {
+        const value = params[index];
+        index += 1;
+        rows = rows.filter((row) => row.subject_type === value);
+      }
+      if (/subject_id = \?/i.test(sql)) {
+        const value = params[index];
+        rows = rows.filter((row) => row.subject_id === value);
+      }
+      rows.sort(
+        (a, b) =>
+          String(b.created_at ?? '').localeCompare(String(a.created_at ?? '')) ||
+          String(b.id).localeCompare(String(a.id))
+      );
+      const limit = Number(params[params.length - 2]);
+      const offset = Number(params[params.length - 1]);
+      if (Number.isFinite(offset) && offset > 0) rows = rows.slice(offset);
+      if (Number.isFinite(limit) && limit >= 0) rows = rows.slice(0, limit);
+      return rows.map((row) => ({ ...row }));
+    }
+
     if (/SELECT id AS id FROM collection_items WHERE id IN/i.test(sql)) {
       const ids = new Set(params);
       return [...state.collectionRows.values()]
@@ -729,6 +786,51 @@ function applyImplementations() {
   }));
 
   database.runAsync.mockImplementation(async (sql, params = []) => {
+    if (/INSERT INTO activity_logs/i.test(sql)) {
+      const columnsMatch = sql.match(/INSERT INTO activity_logs \(([^)]+)\)/i);
+      const columns = columnsMatch
+        ? columnsMatch[1].split(',').map((column) => column.trim())
+        : ['id', 'log_name', 'event', 'description', 'subject_type', 'subject_id', 'properties', 'created_at'];
+      for (let start = 0; start < params.length; start += columns.length) {
+        const row = {};
+        columns.forEach((column, position) => {
+          row[column] = params[start + position];
+        });
+        state.activityRows.set(row.id, row);
+      }
+      return { changes: Math.floor(params.length / columns.length), lastInsertRowId: 0 };
+    }
+    if (/DELETE FROM activity_logs\s+WHERE subject_type = \? AND subject_id = \?/i.test(sql)) {
+      let changes = 0;
+      for (const [id, row] of [...state.activityRows]) {
+        if (row.subject_type === params[0] && row.subject_id === params[1]) {
+          state.activityRows.delete(id);
+          changes += 1;
+        }
+      }
+      return { changes };
+    }
+    if (/DELETE FROM activity_logs\s+WHERE subject_type = \? AND subject_id IN \(/i.test(sql)) {
+      const ids = new Set(params.slice(1));
+      let changes = 0;
+      for (const [id, row] of [...state.activityRows]) {
+        if (row.subject_type === params[0] && ids.has(row.subject_id)) {
+          state.activityRows.delete(id);
+          changes += 1;
+        }
+      }
+      return { changes };
+    }
+    if (/DELETE FROM activity_logs\s+WHERE subject_type = \?\s*$/i.test(sql)) {
+      let changes = 0;
+      for (const [id, row] of [...state.activityRows]) {
+        if (row.subject_type === params[0]) {
+          state.activityRows.delete(id);
+          changes += 1;
+        }
+      }
+      return { changes };
+    }
     if (/INSERT INTO results_v2/i.test(sql)) {
       const columns = sql.match(/INTO results_v2\s*\(([^)]*)\)/i)?.[1]
         ?.split(',')
@@ -1233,6 +1335,7 @@ function reset() {
   state.collectionMetadata.clear();
   state.tags.clear();
   state.taggables.clear();
+  state.activityRows.clear();
   state.schemaObjects.clear();
   state.userVersion = 0;
   state.openedNames.length = 0;

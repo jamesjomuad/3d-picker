@@ -381,7 +381,8 @@ describe('basketStore', () => {
     await useBasketStore.getState().add(combination('074'));
 
     expect(saveCollectionEntry).toHaveBeenCalledWith(
-      expect.objectContaining({ digits: '074', addedAt: new Date(2026, 10, 23, 20, 35).toISOString() })
+      expect.objectContaining({ digits: '074', addedAt: new Date(2026, 10, 23, 20, 35).toISOString() }),
+      undefined
     );
   });
 
@@ -439,7 +440,7 @@ describe('basketStore', () => {
       digits: '042',
       path: [],
       addedAt: '2026-11-29T01:15:00.000Z',
-    });
+    }, undefined);
     expect(result).toEqual({ status: 'added', entry: saved });
     expect(useBasketStore.getState().activeEntries).toEqual([saved]);
   });

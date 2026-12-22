@@ -171,7 +171,10 @@ describe('Collection search permutation selection', () => {
 
     await act(async () => findButton(tree, 'Add Selected to Collection').props.onPress());
     expect(getCollectionEntriesByDigits).toHaveBeenNthCalledWith(2, ['121']);
-    expect(mockImport).toHaveBeenCalledWith(['121']);
+    expect(mockImport).toHaveBeenCalledWith(['121'], {
+      activitySource: 'manual',
+      activityEvent: 'created',
+    });
     expect(onAdded).toHaveBeenCalledWith('Added 1 combination.', 1);
     expect(dismissKeyboard).toHaveBeenCalledTimes(2);
     expect(tree.root.findByType(Modal).props.visible).toBe(false);

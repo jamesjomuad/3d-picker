@@ -20,6 +20,20 @@ import {
   COLLECTION_TABLE_NAME,
 } from './collection-schema';
 import { deleteTaggableAssignmentsForEntity } from '@/features/tags';
+import {
+  logCollectionCreated,
+  logCollectionCreatedMany,
+  logCollectionDeleted,
+  logCollectionDeletedMany,
+  logCollectionFavorite,
+  logCollectionRestored,
+  logCollectionRestoredMany,
+  logCollectionUpdated,
+  logCollectionUpdatedMany,
+  COLLECTION_SUBJECT_TYPE,
+} from '../../../services/activity-log/collection-activity-log';
+import { activityLog } from '../../../services/activity-log/activity-log-service';
+import { coordinatesFor } from '../../../services/activity-log/activity-log-utils';
 
 const SELECT_COLUMNS = `id, combination, coordinates, added_at, is_favorite, source_json,
   matched_result_id, matched_draw_date, matched_game_code, matched_at,
@@ -266,7 +280,12 @@ async function setMetadata(db, key, value) {
   );
 }
 
-async function insertEntry(db, entry, now = new Date().toISOString(), onlyNew = false) {
+/**
+ * Insert one row and report whether it was actually new.
+ * `onlyNew` returns null on a combination conflict (existing behavior of
+ * `insertEntry`); `inserted` lets callers log activities only for real writes.
+ */
+async function insertEntryTracked(db, entry, now = new Date().toISOString(), onlyNew = false) {
   const result = await db.runAsync(
     `INSERT INTO ${COLLECTION_TABLE_NAME}
       (id, combination, coordinates, search_text, added_at, is_favorite, created_at, updated_at, source_json)
@@ -285,12 +304,18 @@ async function insertEntry(db, entry, now = new Date().toISOString(), onlyNew = 
     ]
   );
 
-  if (onlyNew && result.changes === 0) return null;
+  const inserted = Number(result?.changes ?? 0) > 0;
+  if (onlyNew && !inserted) return null;
   const row = await db.getFirstAsync(
     `SELECT ${SELECT_COLUMNS} FROM ${COLLECTION_TABLE_NAME} WHERE combination = ?`,
     [entry.digits]
   );
-  return rowToEntry(row);
+  return { entry: rowToEntry(row), inserted };
+}
+
+async function insertEntry(db, entry, now = new Date().toISOString(), onlyNew = false) {
+  const tracked = await insertEntryTracked(db, entry, now, onlyNew);
+  return tracked ? tracked.entry : null;
 }
 
 async function markLegacyImported(db) {
@@ -460,8 +485,13 @@ export async function getCollectionEntriesByDigits(combinations) {
   return rows.map(rowToEntry);
 }
 
-/** Save one entry. Duplicate combinations keep their original row and timestamp. */
-export async function saveCollectionEntry(entry) {
+/**
+ * Save one entry. Duplicate combinations keep their original row and timestamp.
+ * A real insert commits its `created` activity in the same transaction.
+ * @param {Object} entry
+ * @param {{activitySource?: string, activityEvent?: string}} [options]
+ */
+export async function saveCollectionEntry(entry, options = {}) {
   const normalized = normalizeCollectionEntry({
     ...entry,
     addedAt: hasValidTimestamp(entry?.addedAt)
@@ -471,11 +501,35 @@ export async function saveCollectionEntry(entry) {
   if (!normalized) return null;
 
   const db = await readyDatabase();
-  return insertEntry(db, normalized);
+  const now = new Date().toISOString();
+  let insertedEntry = null;
+  await db.withExclusiveTransactionAsync(async (txn) => {
+    const tracked = await insertEntryTracked(txn, normalized, now, true);
+    if (!tracked) return;
+    insertedEntry = tracked.entry;
+    if (tracked.inserted) {
+      await logCollectionCreated(insertedEntry, {
+        source: options.activitySource,
+        event: options.activityEvent ?? 'created',
+        database: txn,
+      });
+    }
+  });
+
+  if (insertedEntry) return insertedEntry;
+  const row = await db.getFirstAsync(
+    `SELECT ${SELECT_COLUMNS} FROM ${COLLECTION_TABLE_NAME} WHERE combination = ?`,
+    [normalized.digits]
+  );
+  return row ? rowToEntry(row) : null;
 }
 
-/** Save many entries atomically. */
-export async function saveCollectionEntries(entries) {
+/**
+ * Save many entries atomically.
+ * @param {Array<Object>} entries
+ * @param {{activitySource?: string, activityEvent?: string}} [options]
+ */
+export async function saveCollectionEntries(entries, options = {}) {
   const normalized = [];
   const seen = new Set();
   for (const raw of entries ?? []) {
@@ -494,15 +548,41 @@ export async function saveCollectionEntries(entries) {
   const db = await readyDatabase();
   let saved = [];
   await db.withExclusiveTransactionAsync(async (txn) => {
+    const created = [];
     for (const entry of normalized) {
-      saved.push(await insertEntry(txn, entry));
+      const tracked = await insertEntryTracked(txn, entry);
+      if (tracked) {
+        saved.push(tracked.entry);
+        if (tracked.inserted) created.push(tracked.entry);
+      } else {
+        const row = await txn.getFirstAsync(
+          `SELECT ${SELECT_COLUMNS} FROM ${COLLECTION_TABLE_NAME} WHERE combination = ?`,
+          [entry.digits]
+        );
+        if (row) saved.push(rowToEntry(row));
+      }
     }
+    await logCollectionCreatedMany(created, {
+      source: options.activitySource,
+      event: options.activityEvent ?? 'created',
+      database: txn,
+    });
   });
   return saved;
 }
 
-/** Import three-digit strings without returning or changing existing rows. */
-export async function importCollectionCombinations(combinations, { source } = {}) {
+/**
+ * Import three-digit strings without returning or changing existing rows.
+ * Only newly inserted rows are logged, inside the same transaction.
+ * @param {Array<string>} combinations
+ * @param {{source?: Object, activitySource?: string, activityEvent?: string}} [options]
+ *   `source` is the item's stored result metadata; `activitySource`/`activityEvent`
+ *   describe the activity record (`import`/`imported` by default).
+ */
+export async function importCollectionCombinations(
+  combinations,
+  { source, activitySource, activityEvent } = {}
+) {
   if (!Array.isArray(combinations) || combinations.some((digits) =>
     typeof digits !== 'string' || !/^\d{3}$/.test(digits)
   )) {
@@ -515,11 +595,20 @@ export async function importCollectionCombinations(combinations, { source } = {}
   const addedAt = new Date().toISOString();
   const saved = [];
   await db.withExclusiveTransactionAsync(async (txn) => {
+    const inserted = [];
     for (const digits of unique) {
       const entry = normalizeCollectionEntry({ digits, path: [], addedAt, source });
-      const inserted = await insertEntry(txn, entry, addedAt, true);
-      if (inserted) saved.push(inserted);
+      const tracked = await insertEntryTracked(txn, entry, addedAt, true);
+      if (tracked) {
+        saved.push(tracked.entry);
+        if (tracked.inserted) inserted.push(tracked.entry);
+      }
     }
+    await logCollectionCreatedMany(inserted, {
+      source: activitySource ?? 'import',
+      event: activityEvent ?? 'imported',
+      database: txn,
+    });
   });
   return saved;
 }
@@ -548,8 +637,22 @@ export async function updateCollectionEntry(id, candidate) {
   const clearMatchColumns = clearMatch
     ? ', matched_result_id = NULL, matched_draw_date = NULL, matched_game_code = NULL, matched_at = NULL'
     : '';
-  const result = await db.runAsync(
-    `UPDATE ${COLLECTION_TABLE_NAME}
+  // Spatie-style diff: only fields that really changed are logged.
+  const oldValues = {};
+  const newValues = {};
+  if (existingEntry && existingEntry.digits !== candidate.digits) {
+    oldValues.combination = existingEntry.digits;
+    newValues.combination = candidate.digits;
+  }
+  if (existingEntry && JSON.stringify(existingEntry.path) !== JSON.stringify(path)) {
+    oldValues.coordinates = coordinatesFor(existingEntry.path);
+    newValues.coordinates = coordinatesFor(path);
+  }
+
+  let changes = 0;
+  await db.withExclusiveTransactionAsync(async (txn) => {
+    const result = await txn.runAsync(
+      `UPDATE ${COLLECTION_TABLE_NAME}
        SET combination = ?, coordinates = ?, search_text = ?, updated_at = ?${clearMatchColumns}
        WHERE id = ?
          AND deleted_at IS NULL
@@ -557,18 +660,28 @@ export async function updateCollectionEntry(id, candidate) {
            SELECT 1 FROM ${COLLECTION_TABLE_NAME}
            WHERE combination = ? AND id <> ?
          )`,
-    [
-      candidate.digits,
-      JSON.stringify(path),
-      buildSearchText(candidate.digits, path),
-      new Date().toISOString(),
-      id,
-      candidate.digits,
-      id,
-    ]
-  );
+      [
+        candidate.digits,
+        JSON.stringify(path),
+        buildSearchText(candidate.digits, path),
+        new Date().toISOString(),
+        id,
+        candidate.digits,
+        id,
+      ]
+    );
+    changes = Number(result?.changes ?? 0);
+    if (changes > 0 && Object.keys(newValues).length > 0) {
+      await logCollectionUpdated({
+        entryId: id,
+        old: oldValues,
+        attributes: newValues,
+        database: txn,
+      });
+    }
+  });
 
-  if (Number(result?.changes ?? 0) > 0) {
+  if (changes > 0) {
     return { status: 'updated', entry: await getCollectionEntryById(db, id) };
   }
 
@@ -582,33 +695,56 @@ export async function updateCollectionEntry(id, candidate) {
   return { status: 'updated', entry: current };
 }
 
-/** Update only the favorite flag for one stable entry ID. */
+/** Update only the favorite flag for one stable entry ID. Logs only real changes. */
 export async function setCollectionFavorite(id, isFavorite) {
   if (typeof id !== 'string' || id.length === 0) return 0;
   const db = await readyDatabase();
-  const result = await db.runAsync(
-    `UPDATE ${COLLECTION_TABLE_NAME}
+  const current = await getCollectionEntryById(db, id);
+  if (!current || current.deletedAt) return 0;
+
+  let changes = 0;
+  await db.withExclusiveTransactionAsync(async (txn) => {
+    const result = await txn.runAsync(
+      `UPDATE ${COLLECTION_TABLE_NAME}
        SET is_favorite = ?, updated_at = ?
        WHERE id = ? AND deleted_at IS NULL`,
-    [isFavorite ? 1 : 0, new Date().toISOString(), id]
-  );
-  return Number(result?.changes ?? 0);
+      [isFavorite ? 1 : 0, new Date().toISOString(), id]
+    );
+    changes = Number(result?.changes ?? 0);
+    if (changes > 0 && current.isFavorite !== Boolean(isFavorite)) {
+      await logCollectionFavorite({ ...current, isFavorite }, Boolean(isFavorite), {
+        database: txn,
+      });
+    }
+  });
+  return changes;
 }
 
-/** Move one active entry to Trash. Trashed rows keep every other field. */
+/**
+ * Move one active entry to Trash. Trashed rows keep every other field.
+ * History is preserved; a `deleted` activity is added in the same transaction.
+ */
 export async function removeCollectionEntry(id, deletedAt = new Date().toISOString()) {
   if (typeof id !== 'string' || id.length === 0) return 0;
   const db = await readyDatabase();
-  const result = await db.runAsync(
-    `UPDATE ${COLLECTION_TABLE_NAME}
+  let removed = 0;
+  await db.withExclusiveTransactionAsync(async (txn) => {
+    const result = await txn.runAsync(
+      `UPDATE ${COLLECTION_TABLE_NAME}
        SET deleted_at = ?, updated_at = ?
        WHERE id = ? AND deleted_at IS NULL`,
-    [deletedAt, deletedAt, id]
-  );
-  return Number(result?.changes ?? 0);
+      [deletedAt, deletedAt, id]
+    );
+    removed = Number(result?.changes ?? 0);
+    if (removed > 0) {
+      const entry = await getCollectionEntryById(txn, id);
+      if (entry) await logCollectionDeleted(entry, { database: txn });
+    }
+  });
+  return removed;
 }
 
-/** Move several active entries to Trash in one transaction. */
+/** Move several active entries to Trash in one transaction, logging each change. */
 export async function removeCollectionEntries(ids, deletedAt = new Date().toISOString()) {
   const cleanIds = Array.isArray(ids) ? ids.filter((id) => typeof id === 'string' && id) : [];
   if (cleanIds.length === 0) return 0;
@@ -616,15 +752,22 @@ export async function removeCollectionEntries(ids, deletedAt = new Date().toISOS
   const db = await readyDatabase();
   let removed = 0;
   await db.withExclusiveTransactionAsync(async (txn) => {
+    const trashedEntries = [];
     for (const id of cleanIds) {
       const result = await txn.runAsync(
         `UPDATE ${COLLECTION_TABLE_NAME}
-           SET deleted_at = ?, updated_at = ?
-           WHERE id = ? AND deleted_at IS NULL`,
+         SET deleted_at = ?, updated_at = ?
+         WHERE id = ? AND deleted_at IS NULL`,
         [deletedAt, deletedAt, id]
       );
-      removed += Number(result?.changes ?? 0);
+      const changes = Number(result?.changes ?? 0);
+      removed += changes;
+      if (changes > 0) {
+        const entry = await getCollectionEntryById(txn, id);
+        if (entry) trashedEntries.push(entry);
+      }
     }
+    await logCollectionDeletedMany(trashedEntries, { database: txn });
   });
   return removed;
 }
@@ -641,15 +784,31 @@ export async function moveCollectionEntriesToToday(ids, timestamp = new Date().t
   await withSQLiteBusyRetry(async () => {
     updatedIds.length = 0;
     await db.withExclusiveTransactionAsync(async (txn) => {
+      const dateChanges = [];
       for (const id of cleanIds) {
+        const before = await txn.getFirstAsync(
+          `SELECT added_at FROM ${COLLECTION_TABLE_NAME} WHERE id = ? AND deleted_at IS NULL`,
+          [id]
+        );
         const result = await txn.runAsync(
           `UPDATE ${COLLECTION_TABLE_NAME}
-             SET added_at = ?, updated_at = ?
-             WHERE id = ? AND deleted_at IS NULL`,
+           SET added_at = ?, updated_at = ?
+           WHERE id = ? AND deleted_at IS NULL`,
           [timestamp, timestamp, id]
         );
-        if (Number(result?.changes ?? 0) > 0) updatedIds.push(id);
+        if (Number(result?.changes ?? 0) > 0) {
+          updatedIds.push(id);
+          const previous = typeof before?.added_at === 'string' ? before.added_at : null;
+          if (previous !== timestamp) {
+            dateChanges.push({
+              entryId: id,
+              old: { addedAt: previous },
+              attributes: { addedAt: timestamp },
+            });
+          }
+        }
       }
+      await logCollectionUpdatedMany(dateChanges, { database: txn });
     });
   });
   return updatedIds;
@@ -678,19 +837,26 @@ export async function replaceCollectionDigits(selected, findDigit, replaceDigit)
       );
       const preview = previewCollectionReplacement(current, allEntries, findDigit, replaceDigit);
       const entries = [];
+      const digitChanges = [];
       const now = new Date().toISOString();
       for (const { entry, replacement } of preview.changes) {
         const update = await txn.runAsync(
           `UPDATE ${COLLECTION_TABLE_NAME}
-             SET combination = ?, search_text = ?, updated_at = ?
-             WHERE id = ? AND deleted_at IS NULL`,
+           SET combination = ?, search_text = ?, updated_at = ?
+           WHERE id = ? AND deleted_at IS NULL`,
           [replacement, buildSearchText(replacement, entry.path), now, entry.id]
         );
         if (Number(update?.changes ?? 0) !== 1) {
           throw new Error('A selected combination could not be updated.');
         }
         entries.push({ ...entry, digits: replacement });
+        digitChanges.push({
+          entryId: entry.id,
+          old: { combination: entry.digits },
+          attributes: { combination: replacement },
+        });
       }
+      await logCollectionUpdatedMany(digitChanges, { database: txn });
       result = {
         entries,
         conflictCount: preview.conflictCount,
@@ -705,16 +871,24 @@ export async function replaceCollectionDigits(selected, findDigit, replaceDigit)
 export async function restoreCollectionEntry(id) {
   if (typeof id !== 'string' || id.length === 0) return 0;
   const db = await readyDatabase();
-  const result = await db.runAsync(
-    `UPDATE ${COLLECTION_TABLE_NAME}
+  let restored = 0;
+  await db.withExclusiveTransactionAsync(async (txn) => {
+    const result = await txn.runAsync(
+      `UPDATE ${COLLECTION_TABLE_NAME}
        SET deleted_at = NULL, updated_at = ?
        WHERE id = ? AND deleted_at IS NOT NULL`,
-    [new Date().toISOString(), id]
-  );
-  return Number(result?.changes ?? 0);
+      [new Date().toISOString(), id]
+    );
+    restored = Number(result?.changes ?? 0);
+    if (restored > 0) {
+      const entry = await getCollectionEntryById(txn, id);
+      if (entry) await logCollectionRestored(entry, { database: txn });
+    }
+  });
+  return restored;
 }
 
-/** Restore several trashed entries in one transaction. */
+/** Restore several trashed entries in one transaction, logging each change. */
 export async function restoreCollectionEntries(ids) {
   const cleanIds = Array.isArray(ids) ? ids.filter((id) => typeof id === 'string' && id) : [];
   if (cleanIds.length === 0) return 0;
@@ -723,38 +897,64 @@ export async function restoreCollectionEntries(ids) {
   let restored = 0;
   await db.withExclusiveTransactionAsync(async (txn) => {
     const now = new Date().toISOString();
+    const restoredEntries = [];
     for (const id of cleanIds) {
       const result = await txn.runAsync(
         `UPDATE ${COLLECTION_TABLE_NAME}
-           SET deleted_at = NULL, updated_at = ?
-           WHERE id = ? AND deleted_at IS NOT NULL`,
+         SET deleted_at = NULL, updated_at = ?
+         WHERE id = ? AND deleted_at IS NOT NULL`,
         [now, id]
       );
-      restored += Number(result?.changes ?? 0);
+      const changes = Number(result?.changes ?? 0);
+      restored += changes;
+      if (changes > 0) {
+        const entry = await getCollectionEntryById(txn, id);
+        if (entry) restoredEntries.push(entry);
+      }
     }
+    await logCollectionRestoredMany(restoredEntries, { database: txn });
   });
   return restored;
 }
 
-/** Permanently delete one entry, but only while it is in Trash. */
+/**
+ * Permanently delete one entry, but only while it is in Trash.
+ * Activities, tag assignments and the row are removed in one transaction:
+ * any failure rolls the whole force delete back.
+ */
 export async function deleteCollectionEntryPermanently(id) {
   if (typeof id !== 'string' || id.length === 0) return 0;
   const db = await readyDatabase();
   let deleted = 0;
   await db.withExclusiveTransactionAsync(async (txn) => {
+    const trashed = await txn.getFirstAsync(
+      `SELECT id FROM ${COLLECTION_TABLE_NAME} WHERE id = ? AND deleted_at IS NOT NULL`,
+      [id]
+    );
+    if (!trashed) return;
+
+    await activityLog.deleteForSubject(
+      { subjectType: COLLECTION_SUBJECT_TYPE, subjectId: id },
+      { database: txn }
+    );
+    await deleteTaggableAssignmentsForEntity(txn, 'collection_item', id);
     const result = await txn.runAsync(
       `DELETE FROM ${COLLECTION_TABLE_NAME} WHERE id = ? AND deleted_at IS NOT NULL`,
       [id]
     );
     deleted = Number(result?.changes ?? 0);
-    if (deleted > 0) {
-      await deleteTaggableAssignmentsForEntity(txn, 'collection_item', id);
+    if (deleted === 0) {
+      throw new Error('The pick could not be permanently deleted.');
     }
   });
   return deleted;
 }
 
-/** Permanently delete several trashed entries in one transaction. */
+/**
+ * Permanently delete several trashed entries in one transaction.
+ * Activity history is removed only for rows that are actually in Trash;
+ * everything rolls back together on failure.
+ */
 export async function deleteCollectionEntriesPermanently(ids) {
   const cleanIds = [...new Set(
     Array.isArray(ids) ? ids.filter((id) => typeof id === 'string' && id) : []
@@ -764,16 +964,30 @@ export async function deleteCollectionEntriesPermanently(ids) {
   const db = await readyDatabase();
   let deleted = 0;
   await db.withExclusiveTransactionAsync(async (txn) => {
+    const trashedIds = [];
     for (const id of cleanIds) {
+      const row = await txn.getFirstAsync(
+        `SELECT id FROM ${COLLECTION_TABLE_NAME} WHERE id = ? AND deleted_at IS NOT NULL`,
+        [id]
+      );
+      if (row) trashedIds.push(id);
+    }
+    if (trashedIds.length === 0) return;
+
+    await activityLog.deleteForSubjects(
+      { subjectType: COLLECTION_SUBJECT_TYPE, subjectIds: trashedIds },
+      { database: txn }
+    );
+    for (const id of trashedIds) {
+      await deleteTaggableAssignmentsForEntity(txn, 'collection_item', id);
       const result = await txn.runAsync(
         `DELETE FROM ${COLLECTION_TABLE_NAME} WHERE id = ? AND deleted_at IS NOT NULL`,
         [id]
       );
-      const changes = Number(result?.changes ?? 0);
-      deleted += changes;
-      if (changes > 0) {
-        await deleteTaggableAssignmentsForEntity(txn, 'collection_item', id);
-      }
+      deleted += Number(result?.changes ?? 0);
+    }
+    if (deleted !== trashedIds.length) {
+      throw new Error('Some picks could not be permanently deleted.');
     }
   });
   return deleted;
@@ -787,13 +1001,23 @@ export async function emptyCollectionTrash() {
     const rows = await txn.getAllAsync(
       `SELECT id FROM ${COLLECTION_TABLE_NAME} WHERE deleted_at IS NOT NULL`
     );
-    for (const row of rows) {
-      await deleteTaggableAssignmentsForEntity(txn, 'collection_item', row.id);
+    const trashedIds = rows.map((row) => row.id);
+    if (trashedIds.length === 0) return;
+
+    await activityLog.deleteForSubjects(
+      { subjectType: COLLECTION_SUBJECT_TYPE, subjectIds: trashedIds },
+      { database: txn }
+    );
+    for (const id of trashedIds) {
+      await deleteTaggableAssignmentsForEntity(txn, 'collection_item', id);
     }
     const result = await txn.runAsync(
       `DELETE FROM ${COLLECTION_TABLE_NAME} WHERE deleted_at IS NOT NULL`
     );
     deleted = Number(result?.changes ?? 0);
+    if (deleted !== trashedIds.length) {
+      throw new Error('Trash could not be emptied.');
+    }
   });
   return deleted;
 }
@@ -806,6 +1030,9 @@ export async function clearCollection(deletedAt = new Date().toISOString()) {
   const db = await readyDatabase();
   let removed = 0;
   await db.withExclusiveTransactionAsync(async (txn) => {
+    const activeRows = await txn.getAllAsync(
+      `SELECT id FROM ${COLLECTION_TABLE_NAME} WHERE deleted_at IS NULL`
+    );
     const result = await txn.runAsync(
       `UPDATE ${COLLECTION_TABLE_NAME}
          SET deleted_at = ?, updated_at = ?
@@ -813,6 +1040,14 @@ export async function clearCollection(deletedAt = new Date().toISOString()) {
       [deletedAt, deletedAt]
     );
     removed = Number(result?.changes ?? 0);
+    if (activeRows.length > 0) {
+      const entries = [];
+      for (const row of activeRows) {
+        const entry = await getCollectionEntryById(txn, row.id);
+        if (entry) entries.push(entry);
+      }
+      await logCollectionDeletedMany(entries, { database: txn });
+    }
     await markLegacyImported(txn);
   });
   return removed;
@@ -831,6 +1066,8 @@ export async function replaceCollectionEntries(entries) {
 
   const db = await readyDatabase();
   await db.withExclusiveTransactionAsync(async (txn) => {
+    // Every Collection row is replaced, so its history would be orphaned.
+    await activityLog.deleteForSubjectType(COLLECTION_SUBJECT_TYPE, { database: txn });
     await txn.runAsync(
       'DELETE FROM taggables WHERE taggable_type = ?',
       ['collection_item']

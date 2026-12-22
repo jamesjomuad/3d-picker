@@ -324,8 +324,12 @@ export const useBasketStore = create((set, get) => {
       });
     },
 
-    /** Add one generated or manual combination. Existing digits keep their original row. */
-    add: async (combination) => {
+    /**
+     * Add one generated or manual combination. Existing digits keep their
+     * original row. `options` carries Activity Log context
+     * (`activitySource`, `activityEvent`) to the repository.
+     */
+    add: async (combination, options) => {
       if (!combination || typeof combination.digits !== 'string') {
         return { status: 'invalid' };
       }
@@ -337,7 +341,7 @@ export const useBasketStore = create((set, get) => {
         }
 
         const addedAt = combination.addedAt ?? new Date().toISOString();
-        const saved = await saveCollectionEntry({ ...combination, addedAt });
+        const saved = await saveCollectionEntry({ ...combination, addedAt }, options);
         if (saved) applyEntryUpdates([saved]);
         if (saved && typeof saved.addedAt === 'string' && saved.addedAt !== addedAt) {
           return { status: 'duplicate', entry: saved };
@@ -350,10 +354,10 @@ export const useBasketStore = create((set, get) => {
     },
 
     /** Add a batch of generated combinations in one SQLite transaction. */
-    addMany: async (combinations) => {
+    addMany: async (combinations, options) => {
       if (!Array.isArray(combinations) || combinations.length === 0) return;
       try {
-        const saved = await saveCollectionEntries(combinations);
+        const saved = await saveCollectionEntries(combinations, options);
         if (Array.isArray(saved)) applyEntryUpdates(saved);
       } catch (error) {
         console.error('Failed to add selection basket entries:', error);

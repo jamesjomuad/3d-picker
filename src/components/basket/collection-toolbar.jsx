@@ -24,6 +24,7 @@ export function CollectionToolbar({
   allVisibleSelected, onCancelSelection, onSelectAll, onOpenManual, onOpenImport,
   onStartSelection, onShare, onClearAll, onFilterChange, onQueryChange, onClearQuery,
   tags = [], selectedTagIds = [], onToggleTag, onClearTagFilters, onManageTags,
+  onOpenActivityLog,
 }) {
   const theme = useTheme();
   const insets = useSafeAreaInsets();
@@ -146,6 +147,7 @@ export function CollectionToolbar({
             <ScrollView keyboardShouldPersistTaps="handled">
               <MenuAction label="Import combinations" icon="doc.text" onPress={() => chooseAction(onOpenImport)} />
               <MenuAction label="Manage Tags" icon="tag" onPress={() => chooseAction(onManageTags)} />
+              <MenuAction label="Activity Log" icon="calendar.clock" onPress={() => chooseAction(onOpenActivityLog)} />
               {totalCount > 0 && <MenuAction label="Share Collection" icon="square.and.arrow.up" onPress={() => chooseAction(onShare)} />}
               {!isTrash && totalCount > 0 && <MenuAction label="Clear All" icon="trash" onPress={() => chooseAction(onClearAll)} destructive />}
             </ScrollView>

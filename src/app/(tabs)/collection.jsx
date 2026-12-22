@@ -26,6 +26,7 @@ import { EMPTY_TAGS, useTagStore } from '@/features/tags/store/tagStore';
 import { useColorScheme } from '@/hooks/use-color-scheme';
 import { useScreenInsets } from '@/hooks/use-screen-insets';
 import { useTheme } from '@/hooks/use-theme';
+import { logCollectionTagChanges } from '@/services/activity-log/collection-activity-log';
 import { useBasketStore } from '@/store/basketStore';
 import { useCollectionSelectionStore } from '@/store/collectionSelectionStore';
 import { useContextualSheetStore } from '@/store/contextualSheetStore';
@@ -377,7 +378,7 @@ export default function CollectionScreen() {
       setIsSavingManual(true);
       setManualError(null);
       try {
-        const result = await add(candidate);
+        const result = await add(candidate, { activitySource: 'manual' });
         if (result?.status === 'duplicate') {
           const message = `${candidate.digits} is already saved. The existing pick was left unchanged.`;
           setManualError(message);
@@ -765,12 +766,25 @@ export default function CollectionScreen() {
   const handleSaveTagSelection = useCallback(async (tagIds) => {
     if (tagSelectionMode === 'bulk') {
       try {
+        const beforeTags = await Taggable.getTagsForEntities(
+          'collection_item',
+          bulkTagEntityIds
+        );
         await Taggable.attachToMany('collection_item', bulkTagEntityIds, tagIds);
         const refreshed = await Taggable.getTagsForEntities(
           'collection_item',
           bulkTagEntityIds
         );
         setEntitiesTags(refreshed);
+        try {
+          await logCollectionTagChanges(bulkTagEntityIds.map((entityId) => ({
+            entityId,
+            before: beforeTags?.[entityId] ?? [],
+            after: refreshed?.[entityId] ?? [],
+          })));
+        } catch (logError) {
+          console.error('Failed to record tag activity:', logError);
+        }
         const tagsRefreshed = await reloadTags();
         if (!tagsRefreshed) {
           Alert.alert('Tags assigned', 'Assignments were saved, but tag counts could not be refreshed.');
@@ -790,8 +804,18 @@ export default function CollectionScreen() {
     const entityId = bulkTagEntityIds[0];
     if (!entityId) return;
     try {
+      const beforeTags = await Taggable.getTags('collection_item', entityId);
       const updatedTags = await Taggable.sync('collection_item', entityId, tagIds);
       setEntityTags(entityId, updatedTags);
+      try {
+        await logCollectionTagChanges([{
+          entityId,
+          before: beforeTags ?? [],
+          after: updatedTags ?? [],
+        }]);
+      } catch (logError) {
+        console.error('Failed to record tag activity:', logError);
+      }
       const tagsRefreshed = await reloadTags();
       if (!tagsRefreshed) {
         Alert.alert('Tags saved', 'Assignments were saved, but tag counts could not be refreshed.');
@@ -814,12 +838,25 @@ export default function CollectionScreen() {
   const handleRemoveBulkTags = useCallback(async (tagIds) => {
     if (bulkTagEntityIds.length === 0 || tagSelectionMode !== 'bulk') return;
     try {
+      const beforeTags = await Taggable.getTagsForEntities(
+        'collection_item',
+        bulkTagEntityIds
+      );
       await Taggable.detachFromMany('collection_item', bulkTagEntityIds, tagIds);
       const refreshed = await Taggable.getTagsForEntities(
         'collection_item',
         bulkTagEntityIds
       );
       setEntitiesTags(refreshed);
+      try {
+        await logCollectionTagChanges(bulkTagEntityIds.map((entityId) => ({
+          entityId,
+          before: beforeTags?.[entityId] ?? [],
+          after: refreshed?.[entityId] ?? [],
+        })));
+      } catch (logError) {
+        console.error('Failed to record tag activity:', logError);
+      }
       const tagsRefreshed = await reloadTags();
       if (!tagsRefreshed) {
         Alert.alert('Tags removed', 'Assignments were updated, but tag counts could not be refreshed.');
@@ -845,12 +882,22 @@ export default function CollectionScreen() {
   const handleRemoveEntryTag = useCallback(async (tagId) => {
     if (!selectedEntry || isTrash) return;
     try {
+      const beforeTags = await Taggable.getTags('collection_item', selectedEntry.id);
       const updatedTags = await Taggable.detach(
         'collection_item',
         selectedEntry.id,
         [tagId]
       );
       setEntityTags(selectedEntry.id, updatedTags);
+      try {
+        await logCollectionTagChanges([{
+          entityId: selectedEntry.id,
+          before: beforeTags ?? [],
+          after: updatedTags ?? [],
+        }]);
+      } catch (logError) {
+        console.error('Failed to record tag activity:', logError);
+      }
       const tagsRefreshed = await reloadTags();
       if (!tagsRefreshed) {
         Alert.alert('Tag removed', 'The assignment was removed, but tag counts could not be refreshed.');
@@ -863,6 +910,10 @@ export default function CollectionScreen() {
 
   const handleManageTags = useCallback(() => {
     router.push('/tags');
+  }, []);
+
+  const handleOpenActivityLog = useCallback(() => {
+    router.push('/activity-log');
   }, []);
 
   const handleFindReplaceComplete = useCallback(({ count, conflictCount, unavailableCount }) => {
@@ -1227,6 +1278,7 @@ export default function CollectionScreen() {
         onToggleTag={handleToggleFilterTag}
         onClearTagFilters={handleClearTagFilters}
         onManageTags={handleManageTags}
+        onOpenActivityLog={handleOpenActivityLog}
       />
       <View style={styles.list}>
         <FlatList

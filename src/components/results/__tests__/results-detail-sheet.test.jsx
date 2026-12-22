@@ -165,6 +165,8 @@ describe('ResultsDetailSheet add to Collection', () => {
         gameCode: '3d_lotto_9pm',
         gameName: '3D Lotto',
       },
+      activitySource: 'results',
+      activityEvent: 'created',
     });
     expect(textContent(tree)).toContain('1 added to Collection. 1 already in Collection.');
     expect(findAction(tree)).toBeDefined();

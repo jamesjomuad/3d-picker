@@ -127,7 +127,7 @@ describe('results database initialization', () => {
     expect(sql).toContain('idx_results_game_code');
     expect(sql).toContain('idx_results_slot');
     expect(sql).toContain('CREATE UNIQUE INDEX IF NOT EXISTS idx_results_source_id');
-    expect(__dbState.userVersion).toBe(11);
+    expect(__dbState.userVersion).toBe(12);
     expect(sql).toContain('CREATE TABLE IF NOT EXISTS results_v2');
     expect(sql).toContain('CREATE TABLE IF NOT EXISTS result_corrections');
     expect(sql).toContain('CREATE TABLE IF NOT EXISTS result_manual_entries');
@@ -176,7 +176,7 @@ describe('results database initialization', () => {
     });
     expect(__dbState.rows.has(source.id)).toBe(false);
     expect(__dbState.schemaObjects.has('lotto_results')).toBe(false);
-    expect(__dbState.userVersion).toBe(11);
+    expect(__dbState.userVersion).toBe(12);
   });
 
   it('keeps the legacy table when any record is not present in the v2 table', async () => {
@@ -240,7 +240,7 @@ describe('results database initialization', () => {
     const sql = __database.execAsync.mock.calls.map(([statement]) => statement).join('\n');
     expect(sql).toContain('CREATE TABLE IF NOT EXISTS tags');
     expect(sql).toContain('CREATE TABLE IF NOT EXISTS taggables');
-    expect(__dbState.userVersion).toBe(11);
+    expect(__dbState.userVersion).toBe(12);
   });
 
   it('copies valid legacy rows and recoverable corrections without changing legacy data', async () => {
@@ -315,7 +315,7 @@ describe('results database initialization', () => {
     expect(__dbState.resultsV2.size).toBe(1);
     expect(__dbState.schemaObjects.has('lotto_results')).toBe(false);
     expect(__dbState.rows.size).toBe(0);
-    expect(__dbState.userVersion).toBe(11);
+    expect(__dbState.userVersion).toBe(12);
   });
 });
 

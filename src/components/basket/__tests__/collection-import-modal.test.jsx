@@ -56,7 +56,7 @@ describe('CollectionImportModal', () => {
       button(tree, 'Import').props.onPress();
       button(tree, 'Import').props.onPress();
       expect(mockImport).toHaveBeenCalledTimes(1);
-      expect(mockImport).toHaveBeenCalledWith(['007']);
+      expect(mockImport).toHaveBeenCalledWith(['007'], { activitySource: 'import' });
       resolveImport({ status: 'error', error: new Error('disk full') });
     });
     expect(onImported).not.toHaveBeenCalled();

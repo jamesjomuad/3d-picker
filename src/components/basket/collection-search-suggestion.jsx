@@ -156,7 +156,10 @@ export function CollectionSearchSuggestion({ query, width, compact = false, onAd
       const existing = new Set(currentEntries.map((entry) => entry.digits));
       const newCombinations = requested.filter((item) => !existing.has(item));
       const result = newCombinations.length > 0
-        ? await importCombinations(newCombinations)
+        ? await importCombinations(newCombinations, {
+            activitySource: 'manual',
+            activityEvent: 'created',
+          })
         : { status: 'success', count: 0 };
       if (!isCurrent()) return;
       if (result?.status !== 'success') {
