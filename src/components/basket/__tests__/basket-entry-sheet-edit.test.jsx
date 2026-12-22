@@ -8,6 +8,7 @@
 import { act, create } from 'react-test-renderer';
 
 import { BasketEntrySheet } from '@/components/basket/basket-entry-sheet';
+import { Spacing } from '@/constants/theme';
 
 jest.mock('react-native-safe-area-context', () => ({
   useSafeAreaInsets: () => ({ top: 0, right: 0, bottom: 24, left: 0 }),
@@ -127,7 +128,7 @@ describe('BasketEntrySheet edit action', () => {
       (node) => node.type === 'View' && typeof node.props.onStartShouldSetResponder === 'function'
     );
     expect(sheet.props.style[0].maxHeight).toBe('90%');
-    expect(sheet.props.style[1].paddingBottom).toBeGreaterThan(24);
+    expect(sheet.props.style[1].paddingBottom).toBe(Spacing.two);
 
     act(() => tree.root.findByProps({ accessibilityLabel: 'Edit' }).props.onPress());
 

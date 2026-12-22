@@ -7,7 +7,6 @@ import {
   View,
   useWindowDimensions,
 } from 'react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { AngleBoard } from '@/components/angle-board';
 import { ThemedText } from '@/components/themed-text';
@@ -71,7 +70,6 @@ export function BasketEntrySheet({
   onViewActivity,
 }) {
   const theme = useTheme();
-  const insets = useSafeAreaInsets();
   const { width } = useWindowDimensions();
 
   if (!entry) return null;
@@ -100,7 +98,7 @@ export function BasketEntrySheet({
             styles.sheet,
             {
               backgroundColor: theme.backgroundElement,
-              paddingBottom: insets.bottom + Spacing.two,
+              paddingBottom: Spacing.two,
             },
           ]}
           // Bubble phase: the sheet content wins its own touches, while taps on
@@ -240,7 +238,7 @@ export function BasketEntrySheet({
                   />
                   <SheetAction
                     label="Move to Today"
-                    icon="calendar.clock"
+                    icon="calendar"
                     onPress={() => onMoveToToday?.(entry.id)}
                     theme={theme}
                   />
@@ -272,7 +270,7 @@ export function BasketEntrySheet({
   );
 }
 
-/** One half-width sheet action, sized to the platform touch-target token. */
+/** One grid sheet action, sized to the platform touch-target token. */
 function SheetAction({ label, onPress, theme, icon, destructive = false }) {
   return (
     <Pressable
