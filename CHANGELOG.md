@@ -3,6 +3,16 @@
 All notable changes to 3D Picker are documented in this file.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project adheres to [semantic versioning](https://semver.org/).
 
+## [2.13.0] - 2026-12-22
+
+### Added
+- Added an Activity Log for Collection changes and pick history.
+- Added a Collection Activities tab and single-pick activity history.
+
+### Improved
+- Collection preview actions are reordered and close after the final action.
+- Collection sheet spacing uses consistent design tokens.
+
 ## [2.12.0] - 2026-12-18
 
 ### Added

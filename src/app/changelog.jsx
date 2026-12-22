@@ -2,6 +2,15 @@ import { InfoLink, InfoScreen } from '@/components/info/info-screen';
 
 const SECTIONS = [
   {
+    title: 'Version 2.13.0 — December 22, 2026',
+    items: [
+      'Collection tracks added, removed, restored, edited, favorite and tag activity',
+      'Activities appear after Favorites in the Collection tab menu',
+      'Each pick detail sheet can open its own Activity history',
+      'Streamlined Collection preview actions and bottom spacing',
+    ],
+  },
+  {
     title: 'Version 2.12.0 — December 18, 2026',
     items: [
       'Results Search highlights Exact and Rambol combinations and can show only dates with matches',
