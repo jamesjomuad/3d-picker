@@ -146,6 +146,38 @@ describe('Collection match highlight', () => {
     act(() => tree.unmount());
   });
 
+  it('opens loaded match details and shows both match counts', () => {
+    const onShowMatches = jest.fn();
+    let matchedTree;
+    act(() => {
+      matchedTree = TestRenderer.create(
+        <CollectionRow
+          entry={baseEntry}
+          matchSummary={{
+            isMatched: true,
+            primaryType: 'exact',
+            exactCount: 2,
+            rambolCount: 1,
+            matchCount: 3,
+            latestMatch: { record: { drawDate: '2026-11-27' } },
+          }}
+          width={320}
+          onSelect={jest.fn()}
+          onShowMatches={onShowMatches}
+        />
+      );
+    });
+
+    const indicator = matchedTree.root.findByProps({
+      accessibilityLabel: 'View matches for 074: Exact · 2 matches · Rambol · 1 match, last matched Nov 27, 2026',
+    });
+    act(() => indicator.props.onPress({ stopPropagation: jest.fn() }));
+    expect(onShowMatches).toHaveBeenCalledWith('074');
+    expect(renderedText(matchedTree)).toContain('Last matched: Nov 27, 2026');
+
+    act(() => matchedTree.unmount());
+  });
+
   it('renders compact tags immediately before the time', () => {
     useTagStore.setState({
       assignments: {

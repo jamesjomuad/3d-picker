@@ -4,6 +4,9 @@ import TestRenderer from 'react-test-renderer';
 import AppTabs from '@/components/app-tabs';
 import { useContextualSheetStore } from '@/store/contextualSheetStore';
 
+const mockBasketState = { activeEntries: [] };
+const mockResultsState = { records: [], load: jest.fn() };
+
 jest.mock('expo-router/native-tabs', () => {
   const React = require('react');
   const { View } = require('react-native');
@@ -19,11 +22,14 @@ jest.mock('expo-router/native-tabs', () => {
   function MockPart({ children, ...props }) {
     return React.createElement(View, props, children);
   }
+  function MockBadge({ children }) {
+    return React.createElement(View, { testID: 'tab-badge' }, children);
+  }
 
   MockNativeTabs.Trigger = MockTrigger;
   MockNativeTabs.Trigger.Label = MockPart;
   MockNativeTabs.Trigger.Icon = MockPart;
-  MockNativeTabs.Trigger.Badge = MockPart;
+  MockNativeTabs.Trigger.Badge = MockBadge;
 
   return { NativeTabs: MockNativeTabs };
 });
@@ -33,13 +39,20 @@ jest.mock('@/hooks/use-color-scheme', () => ({
 }));
 
 jest.mock('@/store/basketStore', () => ({
-  useBasketStore: (selector) => selector({ totalCount: 0 }),
+  useBasketStore: (selector) => selector(mockBasketState),
+}));
+
+jest.mock('@/store/resultsStore', () => ({
+  useResultsStore: (selector) => selector(mockResultsState),
 }));
 
 global.IS_REACT_ACT_ENVIRONMENT = true;
 
 describe('AppTabs', () => {
   beforeEach(() => {
+    mockBasketState.activeEntries = [];
+    mockResultsState.records = [];
+    mockResultsState.load.mockReset();
     act(() => {
       useContextualSheetStore.setState({
         visible: false,
@@ -82,6 +95,27 @@ describe('AppTabs', () => {
       default: { fontSize: 11 },
       selected: { color: '#000000', fontSize: 11 },
     });
+
+    act(() => tree.unmount());
+  });
+
+  it('shows a badge for unique matched combinations and hides it at zero', () => {
+    mockBasketState.activeEntries = [{ digits: '247' }, { digits: '247' }];
+    mockResultsState.records = [
+      { id: 'exact', drawDate: '2026-12-22', result: ['2', '4', '7'] },
+      { id: 'rambol', drawDate: '2026-12-21', result: ['7', '4', '2'] },
+    ];
+    let tree;
+    act(() => {
+      tree = TestRenderer.create(<AppTabs />);
+    });
+
+    expect(tree.root.findByProps({ testID: 'tab-badge' }).props.children).toBe('1');
+    expect(mockResultsState.load).toHaveBeenCalledTimes(1);
+
+    mockResultsState.records = [];
+    act(() => tree.update(<AppTabs />));
+    expect(tree.root.findAllByProps({ testID: 'tab-badge' })).toHaveLength(0);
 
     act(() => tree.unmount());
   });

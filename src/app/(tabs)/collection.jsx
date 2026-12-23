@@ -8,7 +8,9 @@ import { CollectionEmptyState } from '@/components/basket/collection-empty-state
 import { CollectionFindReplaceDialog } from '@/components/basket/collection-find-replace-dialog';
 import { CollectionGroupCard } from '@/components/basket/collection-group-card';
 import { CollectionImportModal } from '@/components/basket/collection-import-modal';
+import { CollectionMatchDetailsSheet } from '@/components/basket/collection-match-details-sheet';
 import { CollectionSearchSuggestion } from '@/components/basket/collection-search-suggestion';
+import { CollectionSummary } from '@/components/basket/collection-summary';
 import { CollectionToolbar } from '@/components/basket/collection-toolbar';
 import { ThemedText } from '@/components/themed-text';
 import {
@@ -32,11 +34,13 @@ import { useCollectionSelectionStore } from '@/store/collectionSelectionStore';
 import { useContextualSheetStore } from '@/store/contextualSheetStore';
 import { useLibraryStore } from '@/store/libraryStore';
 import { usePendingSearchStore } from '@/store/pendingSearchStore';
+import { useResultsStore } from '@/store/resultsStore';
 import { buildBasketCopyText, buildBasketShareText, buildSelectedBasketShareText } from '@/utils/basket-format';
 import { groupBasketEntries, splitBasketSections } from '@/utils/basket-grouping';
 import { normalizeCollectionSearchQuery } from '@/utils/basket-search';
 import { areAllVisibleSelected } from '@/utils/basket-selection';
 import { searchCombinations } from '@/utils/combination-search';
+import { buildCollectionResultsIndex, sortCollectionEntries } from '@/utils/collection-results';
 import { parseCombinationDigits } from '@/utils/manual-combination';
 import { assignResultColors, buildSearchHighlights } from '@/utils/search-highlight-utils';
 
@@ -48,7 +52,7 @@ function getCachedSections(entries, now) {
   const cached = groupingCache.get(entries);
   if (cached?.dayKey === dayKey) return cached.sections;
 
-  const sections = splitBasketSections(groupBasketEntries(entries, now));
+  const sections = groupBasketEntries(entries, now);
   groupingCache.set(entries, { dayKey, sections });
   return sections;
 }
@@ -67,9 +71,10 @@ function getCachedSections(entries, now) {
  * the user restores the pick or deletes it permanently. Active tabs never
  * include trashed rows, and only Trash can permanently delete.
  *
- * It reads and writes only the basket store, so nothing here — sharing,
- * searching, clearing, switching tabs — touches Fun Pick's generation, search
- * or filter state, and the counts on both sides update from the same source.
+ * Collection actions read and write the basket store; match summaries and
+ * indicators derive from the Results records already loaded in memory.
+ * Sharing, searching, clearing and switching tabs never touch Fun Pick's
+ * generation, search or filter state.
  *
  * The list virtualises bounded blocks within each date group so a large group
  * does not mount every row at once. Each group remains an expanded card with
@@ -110,6 +115,7 @@ export default function CollectionScreen() {
   const totalCount = useBasketStore((state) => state.totalCount);
   const favoriteCount = useBasketStore((state) => state.favoriteCount);
   const trashCount = useBasketStore((state) => state.trashCount);
+  const resultRecords = useResultsStore((state) => state.records);
   const load = useBasketStore((state) => state.load);
   const reload = useBasketStore((state) => state.reload);
   const getAllEntries = useBasketStore((state) => state.getAllEntries);
@@ -150,6 +156,9 @@ export default function CollectionScreen() {
   // Stable entry IDs keep the sheet attached to its row even when the active
   // filter or search changes while the sheet is open.
   const [selectedId, setSelectedId] = useState(null);
+  const [matchedOnly, setMatchedOnly] = useState(false);
+  const [sortBy, setSortBy] = useState('default');
+  const [matchDetailsDigits, setMatchDetailsDigits] = useState(null);
   const [showBulkRemoveDialog, setShowBulkRemoveDialog] = useState(false);
   const [showBulkDeleteDialog, setShowBulkDeleteDialog] = useState(false);
   const [pendingMoveIds, setPendingMoveIds] = useState(null);
@@ -187,18 +196,39 @@ export default function CollectionScreen() {
   const clearTagFrameRef = useRef(null);
 
   const tagFilterKey = selectedTagIds.join('\u0000');
+  const { matchesByDigits, summary: collectionSummary } = useMemo(
+    () => buildCollectionResultsIndex(activeEntries, resultRecords),
+    [activeEntries, resultRecords]
+  );
   const entries = useMemo(() => {
     if (filter === 'trash' || selectedTagIds.length === 0) return collectionEntries;
     if (tagFilterEntityIds?.key !== tagFilterKey) return [];
     return collectionEntries.filter((entry) => tagFilterEntityIds.ids.has(entry.id));
   }, [collectionEntries, filter, selectedTagIds.length, tagFilterEntityIds, tagFilterKey]);
+  const visibleEntries = useMemo(
+    () => (matchedOnly && filter !== 'trash'
+      ? entries.filter((entry) => matchesByDigits.get(entry.digits)?.isMatched)
+      : entries),
+    [entries, filter, matchedOnly, matchesByDigits]
+  );
   const collectionEntityIds = useMemo(
     () => [...activeEntries, ...trashedEntries].map((entry) => entry.id),
     [activeEntries, trashedEntries]
   );
 
-  const sections = getCachedSections(entries, new Date());
-  const visibleIds = useMemo(() => entries.map((entry) => entry.id), [entries]);
+  const groupedSections = getCachedSections(visibleEntries, new Date());
+  const sections = useMemo(
+    () => splitBasketSections(groupedSections.map((section) => ({
+      ...section,
+      data: sortCollectionEntries(
+        section.data,
+        matchesByDigits,
+        filter === 'trash' ? 'default' : sortBy
+      ),
+    }))),
+    [filter, groupedSections, matchesByDigits, sortBy]
+  );
+  const visibleIds = useMemo(() => visibleEntries.map((entry) => entry.id), [visibleEntries]);
   const selectableIds = useMemo(
     () => selectableEntries.map((entry) => entry.id),
     [selectableEntries]
@@ -217,9 +247,13 @@ export default function CollectionScreen() {
   );
 
   const selectedEntry = useMemo(
-    () => entries.find((entry) => entry.id === selectedId) ?? null,
-    [entries, selectedId]
+    () => visibleEntries.find((entry) => entry.id === selectedId) ?? null,
+    [selectedId, visibleEntries]
   );
+  const matchDetails = matchDetailsDigits ? matchesByDigits.get(matchDetailsDigits) : null;
+  useEffect(() => {
+    if (filter === 'trash' || !matchDetails?.isMatched) setMatchDetailsDigits(null);
+  }, [filter, matchDetails]);
   const selectedEntryTags = useTagStore(
     (state) => (selectedId ? state.assignments[selectedId] ?? EMPTY_TAGS : EMPTY_TAGS)
   );
@@ -474,6 +508,10 @@ export default function CollectionScreen() {
     },
     [closeOpenSwipes]
   );
+
+  const handleShowMatches = useCallback((digits) => {
+    setMatchDetailsDigits(digits);
+  }, []);
 
   const handleToggleFavorite = useCallback(
     (id, isFavorite) => {
@@ -1173,9 +1211,11 @@ export default function CollectionScreen() {
       <CollectionGroupCard
         section={item}
         width={contentWidth}
+        matchIndex={matchesByDigits}
         isFirst={item.index === 0 && item.blockIndex === 0}
         selectedId={selectedId}
         onSelect={handleSelect}
+        onShowMatches={handleShowMatches}
         onToggleGroup={handleToggleGroup}
         onRequestEdit={handleRequestEdit}
         onRequestRemove={handleRequestRemove}
@@ -1187,8 +1227,10 @@ export default function CollectionScreen() {
     ),
     [
       contentWidth,
+      matchesByDigits,
       selectedId,
       handleSelect,
+      handleShowMatches,
       handleToggleGroup,
       handleRequestEdit,
       handleRequestRemove,
@@ -1231,9 +1273,12 @@ export default function CollectionScreen() {
       isTrash={isTrash}
       hasFavoritesFilter={hasFavoritesFilter}
       hasTagFilter={selectedTagIds.length > 0 && !isTrash}
+      hasCollectionItems={totalCount > 0}
+      isMatchedOnly={matchedOnly && !isTrash}
       searchSuggestion={sections.length === 0 ? searchSuggestion : null}
       onRetry={reload}
       onClearQuery={handleClearQuery}
+      onClearMatchedOnly={() => setMatchedOnly(false)}
       onClearTagFilters={handleClearTagFilters}
       onShowAll={() => handleFilterChange('all')}
       onGoToPicker={() => router.navigate('/')}
@@ -1288,6 +1333,10 @@ export default function CollectionScreen() {
         onClearTagFilters={handleClearTagFilters}
         onManageTags={handleManageTags}
         onOpenActivityLog={handleOpenActivityLog}
+        matchedOnly={matchedOnly}
+        onMatchedOnlyChange={setMatchedOnly}
+        sortBy={sortBy}
+        onSortChange={setSortBy}
       />
       <View style={styles.list}>
         <FlatList
@@ -1298,7 +1347,12 @@ export default function CollectionScreen() {
           initialNumToRender={4}
           keyExtractor={keyExtractor}
           renderItem={renderItem}
-          ListHeaderComponent={sections.length > 0 ? searchSuggestion : null}
+          ListHeaderComponent={(
+            <View style={{ width: contentWidth }}>
+              {isLoaded ? <CollectionSummary summary={collectionSummary} width={contentWidth} /> : null}
+              {sections.length > 0 ? searchSuggestion : null}
+            </View>
+          )}
           ListEmptyComponent={emptyState}
           ListFooterComponent={footer}
           keyboardShouldPersistTaps="handled"
@@ -1335,6 +1389,13 @@ export default function CollectionScreen() {
         onOpenTagSelector={handleOpenEntryTagSelector}
         onRemoveTag={handleRemoveEntryTag}
         onViewActivity={handleViewEntryActivity}
+      />
+
+      <CollectionMatchDetailsSheet
+        visible={matchDetails?.isMatched === true}
+        digits={matchDetailsDigits}
+        matchInfo={matchDetails}
+        onClose={() => setMatchDetailsDigits(null)}
       />
 
       <ConfirmDialog

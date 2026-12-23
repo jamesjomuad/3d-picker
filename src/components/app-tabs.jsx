@@ -1,17 +1,30 @@
+import { useEffect, useMemo } from 'react';
 import { NativeTabs } from 'expo-router/native-tabs';
 
 import { Colors, Typography } from '@/constants/theme';
 import { useColorScheme } from '@/hooks/use-color-scheme';
 import { useBasketStore } from '@/store/basketStore';
 import { useContextualSheetStore } from '@/store/contextualSheetStore';
+import { useResultsStore } from '@/store/resultsStore';
+import { buildCollectionResultsIndex } from '@/utils/collection-results';
 
 export default function AppTabs() {
   const scheme = useColorScheme();
   const colors = Colors[scheme === 'dark' ? 'dark' : 'light'];
-  const basketCount = useBasketStore((state) => state.totalCount);
+  const activeEntries = useBasketStore((state) => state.activeEntries);
+  const records = useResultsStore((state) => state.records);
+  const loadResults = useResultsStore((state) => state.load);
+  const matchedCount = useMemo(
+    () => buildCollectionResultsIndex(activeEntries, records).summary.matchedCount,
+    [activeEntries, records]
+  );
   const contextualSheetVisible = useContextualSheetStore((state) => state.visible);
   const iconColor = scheme === 'dark' ? { selected: colors.primary } : undefined;
   const tabLabelFontSize = Typography.size.caption - 1;
+
+  useEffect(() => {
+    loadResults();
+  }, [loadResults]);
 
   return (
     <NativeTabs
@@ -31,8 +44,8 @@ export default function AppTabs() {
       <NativeTabs.Trigger name="collection">
         <NativeTabs.Trigger.Label>Collection</NativeTabs.Trigger.Label>
         <NativeTabs.Trigger.Icon sf="list.bullet.rectangle.fill" md="list_alt" />
-        {basketCount > 0 && (
-          <NativeTabs.Trigger.Badge>{String(basketCount)}</NativeTabs.Trigger.Badge>
+        {matchedCount > 0 && (
+          <NativeTabs.Trigger.Badge>{String(matchedCount)}</NativeTabs.Trigger.Badge>
         )}
       </NativeTabs.Trigger>
 

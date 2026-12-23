@@ -15,6 +15,7 @@ import { useTheme } from '@/hooks/use-theme';
  * @param {Object} props
  * @param {{key: string, title: string, count: number, data: Array}} props.section
  * @param {number} [props.width] - centred column width
+ * @param {Map} [props.matchIndex] - loaded Results matches keyed by digits
  * @param {boolean} [props.isFirst=false] - first visible group in the list
  * @param {string|null} props.selectedId - open detail sheet target
  * @param {(id: string) => void} props.onSelect
@@ -22,6 +23,7 @@ import { useTheme } from '@/hooks/use-theme';
  * @param {(id: string) => void} [props.onRequestEdit]
  * @param {(id: string) => void} [props.onRequestRemove]
  * @param {(id: string, isFavorite: boolean) => void} [props.onToggleFavorite]
+ * @param {(digits: string) => void} [props.onShowMatches]
  * @param {boolean} [props.trashed=false]
  * @param {(id: string) => void} [props.onRestore]
  * @param {(id: string) => void} [props.onRequestPermanentDelete]
@@ -29,6 +31,7 @@ import { useTheme } from '@/hooks/use-theme';
 export const CollectionGroupCard = memo(function CollectionGroupCard({
   section,
   width,
+  matchIndex,
   isFirst = false,
   selectedId,
   onSelect,
@@ -36,6 +39,7 @@ export const CollectionGroupCard = memo(function CollectionGroupCard({
   onRequestEdit,
   onRequestRemove,
   onToggleFavorite,
+  onShowMatches,
   trashed = false,
   onRestore,
   onRequestPermanentDelete,
@@ -75,6 +79,8 @@ export const CollectionGroupCard = memo(function CollectionGroupCard({
             onRequestEdit={onRequestEdit}
             onRequestRemove={onRequestRemove}
             onToggleFavorite={onToggleFavorite}
+            matchSummary={trashed ? undefined : matchIndex?.get(entry.digits) ?? null}
+            onShowMatches={onShowMatches}
             trashed={trashed}
             onRestore={onRestore}
             onRequestPermanentDelete={onRequestPermanentDelete}

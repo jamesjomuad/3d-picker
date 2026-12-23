@@ -47,6 +47,7 @@ export const SYMBOL_NAMES = {
   'chart.bar': { ios: 'chart.bar', android: 'bar_chart', web: 'bar_chart' },
   'list.bullet': { ios: 'list.bullet', android: 'list', web: 'list' },
   'slider.horizontal.3': { ios: 'slider.horizontal.3', android: 'tune', web: 'tune' },
+  sort: { ios: 'arrow.up.arrow.down', android: 'sort', web: 'sort' },
   tag: { ios: 'tag.fill', android: 'sell', web: 'sell' },
   house: { ios: 'house.fill', android: 'home', web: 'home' },
 };

@@ -29,6 +29,7 @@ import { formatAddedTime } from '@/utils/basket-format';
 import { getPathReference } from '@/utils/cell-reference';
 import { getDigitSum } from '@/utils/digit-sum';
 import { classifyCombinationMatch } from '@/utils/collection-match';
+import { formatCollectionMatchDate } from '@/utils/collection-results';
 import { TagChip } from '@/features/tags/components/tag-chip';
 
 const CHECKBOX_SIZE = 22;
@@ -58,6 +59,8 @@ const FAVORITE_HIT_SLOP = Math.max(0, (TouchTarget - FAVORITE_ICON_SIZE) / 2);
  * @param {(id: string) => void} [props.onRequestEdit]
  * @param {(id: string) => void} [props.onRequestRemove]
  * @param {(id: string, isFavorite: boolean) => void} [props.onToggleFavorite]
+ * @param {Object|null} [props.matchSummary] - match details from loaded Results
+ * @param {(digits: string) => void} [props.onShowMatches]
  * @param {boolean} [props.trashed=false] - render Trash actions instead of active ones
  * @param {(id: string) => void} [props.onRestore]
  * @param {(id: string) => void} [props.onRequestPermanentDelete]
@@ -71,6 +74,8 @@ export const CollectionRow = memo(function CollectionRow({
   onRequestEdit,
   onRequestRemove,
   onToggleFavorite,
+  matchSummary,
+  onShowMatches,
   trashed = false,
   onRestore,
   onRequestPermanentDelete,
@@ -79,9 +84,13 @@ export const CollectionRow = memo(function CollectionRow({
   const { digits } = entry;
   const entryId = entry.id ?? digits;
   const isFavorite = entry.isFavorite === true;
-  const match = entry.match ?? null;
-  const isMatched = Boolean(match);
-  const matchType = classifyCombinationMatch(digits, match?.numbers);
+  const legacyMatch = matchSummary === undefined ? entry.match ?? null : null;
+  const isMatched = matchSummary === undefined
+    ? Boolean(legacyMatch)
+    : matchSummary?.isMatched === true;
+  const matchType = matchSummary === undefined
+    ? classifyCombinationMatch(digits, legacyMatch?.numbers)
+    : matchSummary?.primaryType ?? null;
   const rowRef = useRef(null);
   const checked = useCollectionSelectionStore((state) => state.selectedIds.has(entryId));
   const tags = useTagStore((state) => state.assignments[entryId] ?? EMPTY_TAGS);
@@ -114,6 +123,15 @@ export const CollectionRow = memo(function CollectionRow({
       onToggleFavorite?.(entryId, !isFavorite);
     },
     [entryId, isFavorite, onToggleFavorite]
+  );
+
+  const handleShowMatches = useCallback(
+    (event) => {
+      if (useCollectionSelectionStore.getState().selectionMode) return;
+      event?.stopPropagation?.();
+      onShowMatches?.(digits);
+    },
+    [digits, onShowMatches]
   );
 
   const rowActions = useMemo(
@@ -186,11 +204,24 @@ export const CollectionRow = memo(function CollectionRow({
     ]
   );
 
-  const matchedSuffix = matchType
-    ? match.drawDate
-      ? `, ${matchType} match ${match.drawDate}`
-      : `, ${matchType} match`
+  const lastMatchedDate = matchSummary?.latestMatch?.record?.drawDate
+    ? formatCollectionMatchDate(matchSummary.latestMatch.record.drawDate)
     : '';
+  const hasBothMatchTypes = matchSummary?.exactCount > 0 && matchSummary?.rambolCount > 0;
+  const matchCountsLabel = hasBothMatchTypes
+    ? `Exact · ${matchSummary.exactCount} ${matchSummary.exactCount === 1 ? 'match' : 'matches'} · Rambol · ${matchSummary.rambolCount} ${matchSummary.rambolCount === 1 ? 'match' : 'matches'}`
+    : matchType
+      ? `${matchType === 'exact' ? 'Exact' : 'Rambol'} · ${matchSummary?.matchCount ?? 1} ${(matchSummary?.matchCount ?? 1) === 1 ? 'match' : 'matches'}`
+      : '';
+  const matchedSuffix = matchSummary !== undefined
+    ? isMatched
+      ? `, ${matchCountsLabel}${lastMatchedDate ? `, last matched ${lastMatchedDate}` : ''}`
+      : ''
+    : matchType
+      ? legacyMatch?.drawDate
+        ? `, ${matchType} match ${legacyMatch.drawDate}`
+        : `, ${matchType} match`
+      : '';
   const browseLabel = trashed
     ? `Open Trash details for ${digits}, at ${coordinates}, added ${time}${matchedSuffix}`
     : `Open details for ${digits}, at ${coordinates}, added ${time}${matchedSuffix}`;
@@ -307,6 +338,50 @@ export const CollectionRow = memo(function CollectionRow({
             </View>
           ) : null}
         </View>
+        {matchSummary?.isMatched ? (
+          <Pressable
+            onPress={handleShowMatches}
+            onPressIn={(event) => {
+              if (!useCollectionSelectionStore.getState().selectionMode) {
+                event?.stopPropagation?.();
+              }
+            }}
+            accessibilityRole="button"
+            accessibilityLabel={`View matches for ${digits}: ${matchCountsLabel}${lastMatchedDate ? `, last matched ${lastMatchedDate}` : ''}`}
+            style={({ pressed }) => [
+              styles.matchDetails,
+              pressed && styles.pressed,
+            ]}>
+            <ThemedText numberOfLines={1} style={styles.matchDetailsText}>
+              {hasBothMatchTypes ? (
+                <>
+                  <ThemedText style={{ color: theme.success }}>
+                    {`Exact · ${matchSummary.exactCount} ${matchSummary.exactCount === 1 ? 'match' : 'matches'}`}
+                  </ThemedText>
+                  <ThemedText themeColor="textSecondary"> · </ThemedText>
+                  <ThemedText style={{ color: theme.lotteryBallMutedText }}>
+                    {`Rambol · ${matchSummary.rambolCount} ${matchSummary.rambolCount === 1 ? 'match' : 'matches'}`}
+                  </ThemedText>
+                </>
+              ) : (
+                <ThemedText
+                  style={{
+                    color: matchType === 'exact' ? theme.success : theme.lotteryBallMutedText,
+                  }}>
+                  {matchCountsLabel}
+                </ThemedText>
+              )}
+            </ThemedText>
+            {lastMatchedDate ? (
+              <ThemedText
+                numberOfLines={1}
+                themeColor="textSecondary"
+                style={styles.matchDate}>
+                {`Last matched: ${lastMatchedDate}`}
+              </ThemedText>
+            ) : null}
+          </Pressable>
+        ) : null}
         {trashed ? (
           <ThemedText
             numberOfLines={1}
@@ -440,6 +515,20 @@ const styles = StyleSheet.create({
     fontSize: Typography.size.caption,
     lineHeight: Typography.lineHeight.caption,
     fontVariant: ['tabular-nums'],
+  },
+  matchDetails: {
+    alignSelf: 'flex-start',
+    gap: Spacing.half,
+    paddingVertical: Spacing.half,
+  },
+  matchDetailsText: {
+    fontSize: Typography.size.caption,
+    lineHeight: Typography.lineHeight.caption,
+    fontWeight: Typography.weight.semibold,
+  },
+  matchDate: {
+    fontSize: Typography.size.caption,
+    lineHeight: Typography.lineHeight.caption,
   },
   tagsLine: {
     flexDirection: 'row',

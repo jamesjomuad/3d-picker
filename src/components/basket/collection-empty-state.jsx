@@ -17,9 +17,12 @@ export function CollectionEmptyState({
   isTrash,
   hasFavoritesFilter,
   hasTagFilter = false,
+  hasCollectionItems = true,
+  isMatchedOnly = false,
   searchSuggestion = null,
   onRetry,
   onClearQuery,
+  onClearMatchedOnly,
   onShowAll,
   onGoToPicker,
   onClearTagFilters,
@@ -56,7 +59,16 @@ export function CollectionEmptyState({
 
   return (
     <View style={[styles.container, { width }]}>
-      {hasTagFilter ? (
+      {hasTagFilter && isMatchedOnly ? (
+        <>
+          <ThemedText themeColor="textSecondary" style={styles.text}>
+            {`No combinations match the selected tags${hasQuery ? ' and search' : ''} and Matched Only in the currently loaded Results.`}
+          </ThemedText>
+          <Button size="sm" onPress={onClearMatchedOnly} icon="slider.horizontal.3">
+            Show all picks
+          </Button>
+        </>
+      ) : hasTagFilter ? (
         <>
           <ThemedText themeColor="textSecondary" style={styles.text}>
             No picks match the selected tags and current filters.
@@ -68,12 +80,37 @@ export function CollectionEmptyState({
       ) : hasQuery ? (
         <>
           <ThemedText themeColor="textSecondary" style={styles.text}>
-            No {isTrash ? 'trashed ' : ''}picks match that search. Try a shorter digit
-            sequence or a cell reference like A1.
+            {isMatchedOnly
+              ? 'No combinations matching that search were found in the currently loaded Results.'
+              : `No ${isTrash ? 'trashed ' : ''}picks match that search. Try a shorter digit sequence or a cell reference like A1.`}
           </ThemedText>
           {searchSuggestion}
           <Button size="sm" onPress={onClearQuery} icon="xmark.circle">
             Clear search
+          </Button>
+          {isMatchedOnly ? (
+            <Button size="sm" variant="ghost" onPress={onClearMatchedOnly} icon="slider.horizontal.3">
+              Show all picks
+            </Button>
+          ) : null}
+        </>
+      ) : !isTrash && !hasFavoritesFilter && !hasCollectionItems ? (
+        <>
+          <ThemedText themeColor="textSecondary" style={styles.text}>
+            The basket is empty. Generate combinations in Fun Pick and tap Add on the
+            ones worth keeping — they collect here and stay saved.
+          </ThemedText>
+          <Button size="sm" onPress={onGoToPicker} icon="sparkles">
+            Go to Fun Pick
+          </Button>
+        </>
+      ) : isMatchedOnly ? (
+        <>
+          <ThemedText themeColor="textSecondary" style={styles.text}>
+            No matches were found in the currently loaded Results.
+          </ThemedText>
+          <Button size="sm" onPress={onClearMatchedOnly} icon="slider.horizontal.3">
+            Show all picks
           </Button>
         </>
       ) : isTrash ? (

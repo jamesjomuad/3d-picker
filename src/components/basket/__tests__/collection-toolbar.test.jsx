@@ -30,6 +30,8 @@ function props(overrides = {}) {
     onOpenImport: jest.fn(), onStartSelection: jest.fn(), onShare: jest.fn(),
     onClearAll: jest.fn(), onFilterChange: jest.fn(), onQueryChange: jest.fn(),
     onClearQuery: jest.fn(),
+    matchedOnly: false, onMatchedOnlyChange: jest.fn(),
+    sortBy: 'default', onSortChange: jest.fn(),
     onManageTags: jest.fn(), onToggleTag: jest.fn(), onClearTagFilters: jest.fn(),
     onOpenActivityLog: jest.fn(),
     ...overrides,
@@ -109,6 +111,22 @@ describe('CollectionToolbar action hierarchy', () => {
     act(() => tree.root.findByProps({ accessibilityLabel: 'More Collection actions' }).props.onPress());
     act(() => tree.root.findByProps({ accessibilityLabel: 'Manage Tags' }).props.onPress());
     expect(handlers.onManageTags).toHaveBeenCalledTimes(1);
+    act(() => tree.unmount());
+  });
+
+  it('toggles Matched Only and selects a sort order', () => {
+    const handlers = props();
+    let tree;
+    act(() => { tree = TestRenderer.create(<CollectionToolbar {...handlers} />); });
+
+    const toggle = tree.root.findByProps({ accessibilityLabel: 'Show matched combinations only' });
+    act(() => toggle.props.onPress());
+    expect(handlers.onMatchedOnlyChange).toHaveBeenCalledWith(true);
+
+    act(() => tree.root.findByProps({ accessibilityLabel: 'Sort: Default' }).props.onPress());
+    act(() => tree.root.findByProps({ accessibilityLabel: 'Sort by recently matched' }).props.onPress());
+    expect(handlers.onSortChange).toHaveBeenCalledWith('recentlyMatched');
+
     act(() => tree.unmount());
   });
 });

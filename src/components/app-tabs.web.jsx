@@ -1,3 +1,4 @@
+import { useEffect, useMemo } from 'react';
 import {
   Tabs,
   TabList,
@@ -6,13 +7,34 @@ import {
 } from 'expo-router/ui';
 import { Pressable, View, StyleSheet } from 'react-native';
 
-import { MaxContentWidth, Spacing } from '@/constants/theme';
+import {
+  BorderRadius,
+  MaxContentWidth,
+  Spacing,
+  Typography,
+} from '@/constants/theme';
+import { useTheme } from '@/hooks/use-theme';
+import { useBasketStore } from '@/store/basketStore';
+import { useResultsStore } from '@/store/resultsStore';
+import { buildCollectionResultsIndex } from '@/utils/collection-results';
 
 import { ThemedText } from './themed-text';
 import { ThemedView } from './themed-view';
 import { AppIcon } from './ui/app-icon';
 
 export default function AppTabs() {
+  const activeEntries = useBasketStore((state) => state.activeEntries);
+  const records = useResultsStore((state) => state.records);
+  const loadResults = useResultsStore((state) => state.load);
+  const matchedCount = useMemo(
+    () => buildCollectionResultsIndex(activeEntries, records).summary.matchedCount,
+    [activeEntries, records]
+  );
+
+  useEffect(() => {
+    loadResults();
+  }, [loadResults]);
+
   return (
     <Tabs>
       <TabSlot style={{ height: '100%' }} />
@@ -22,7 +44,7 @@ export default function AppTabs() {
             <TabButton icon="house">Picker</TabButton>
           </TabTrigger>
           <TabTrigger name="collection" href="/collection" asChild>
-            <TabButton icon="collection">Collection</TabButton>
+            <TabButton icon="collection" badgeCount={matchedCount}>Collection</TabButton>
           </TabTrigger>
           <TabTrigger name="boards" href="/boards" asChild>
             <TabButton icon="square.grid.2x2">Boards</TabButton>
@@ -36,9 +58,15 @@ export default function AppTabs() {
   );
 }
 
-export function TabButton({ children, isFocused, icon, ...props }) {
+export function TabButton({ children, isFocused, icon, badgeCount = 0, ...props }) {
+  const theme = useTheme();
   return (
-    <Pressable {...props} style={({ pressed }) => pressed && styles.pressed}>
+    <Pressable
+      {...props}
+      accessibilityLabel={badgeCount > 0
+        ? `${children}, ${badgeCount} unique matched combinations`
+        : String(children)}
+      style={({ pressed }) => pressed && styles.pressed}>
       <ThemedView
         type={isFocused ? 'backgroundSelected' : 'backgroundElement'}
         style={styles.tabButtonView}>
@@ -49,6 +77,13 @@ export function TabButton({ children, isFocused, icon, ...props }) {
           <ThemedText type="small" themeColor={isFocused ? 'text' : 'textSecondary'}>
             {children}
           </ThemedText>
+          {badgeCount > 0 ? (
+            <View style={[styles.badge, { backgroundColor: theme.primary }]}>
+              <ThemedText style={[styles.badgeText, { color: theme.primaryText }]}>
+                {badgeCount}
+              </ThemedText>
+            </View>
+          ) : null}
         </View>
       </ThemedView>
     </Pressable>
@@ -98,6 +133,20 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: Spacing.one,
+  },
+  badge: {
+    minWidth: 18,
+    height: 18,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: Spacing.one,
+    borderRadius: BorderRadius.full,
+  },
+  badgeText: {
+    fontSize: Typography.size.caption - 2,
+    lineHeight: Typography.lineHeight.caption - 4,
+    fontWeight: Typography.weight.semibold,
+    fontVariant: ['tabular-nums'],
   },
   tabButtonView: {
     paddingVertical: Spacing.one,
