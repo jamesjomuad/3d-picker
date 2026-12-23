@@ -296,6 +296,7 @@ describe('collection repository', () => {
     const imported = await importCollectionCombinations(['618', '012', '007', '000', '007']);
 
     expect(imported.map((entry) => entry.digits)).toEqual(['007', '000']);
+    expect(imported.every((entry) => entry.match === undefined)).toBe(true);
     expect(imported).toEqual(expect.arrayContaining([
       expect.objectContaining({ id: expect.stringMatching(/^basket-/), digits: '007', path: [], isFavorite: false }),
     ]));

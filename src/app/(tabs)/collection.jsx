@@ -10,7 +10,6 @@ import { CollectionGroupCard } from '@/components/basket/collection-group-card';
 import { CollectionImportModal } from '@/components/basket/collection-import-modal';
 import { CollectionMatchDetailsSheet } from '@/components/basket/collection-match-details-sheet';
 import { CollectionSearchSuggestion } from '@/components/basket/collection-search-suggestion';
-import { CollectionSummary } from '@/components/basket/collection-summary';
 import { CollectionToolbar } from '@/components/basket/collection-toolbar';
 import { ThemedText } from '@/components/themed-text';
 import {
@@ -125,6 +124,7 @@ export default function CollectionScreen() {
   const toggleFavorite = useBasketStore((state) => state.toggleFavorite);
   const clear = useBasketStore((state) => state.clear);
   const add = useBasketStore((state) => state.add);
+  const importCombinations = useBasketStore((state) => state.importCombinations);
   const edit = useBasketStore((state) => state.edit);
   const restore = useBasketStore((state) => state.restore);
   const restoreMany = useBasketStore((state) => state.restoreMany);
@@ -211,6 +211,10 @@ export default function CollectionScreen() {
   );
   const collectionEntityIds = useMemo(
     () => [...activeEntries, ...trashedEntries].map((entry) => entry.id),
+    [activeEntries, trashedEntries]
+  );
+  const allCollectionEntries = useMemo(
+    () => [...activeEntries, ...trashedEntries],
     [activeEntries, trashedEntries]
   );
 
@@ -429,6 +433,38 @@ export default function CollectionScreen() {
       }
     },
     [add, showToast]
+  );
+
+  const handleSubmitManualMany = useCallback(
+    async (combinations) => {
+      if (submittingManualRef.current) return { status: 'busy' };
+      submittingManualRef.current = true;
+      setIsSavingManual(true);
+      setManualError(null);
+      try {
+        const result = await importCombinations(combinations, {
+          activitySource: 'manual',
+          activityEvent: 'created',
+        });
+        if (result?.status !== 'success') {
+          const message = result?.status === 'busy'
+            ? 'Another Collection update is in progress. Try again.'
+            : `Could not add combinations: ${result?.error?.message ?? String(result?.error ?? 'unknown error')}`;
+          setManualError(message);
+          return result ?? { status: 'error' };
+        }
+
+        return result;
+      } catch (error) {
+        console.error('Failed to add selected Collection combinations:', error);
+        setManualError(`Could not add combinations: ${error?.message ?? String(error)}`);
+        return { status: 'error', error };
+      } finally {
+        submittingManualRef.current = false;
+        setIsSavingManual(false);
+      }
+    },
+    [importCombinations]
   );
 
   const handleRequestEdit = useCallback(
@@ -1339,6 +1375,7 @@ export default function CollectionScreen() {
         onClearTagFilters={handleClearTagFilters}
         onManageTags={handleManageTags}
         onOpenActivityLog={handleOpenActivityLog}
+        summary={isLoaded ? collectionSummary : null}
         matchedOnly={matchedOnly}
         onMatchedOnlyChange={setMatchedOnly}
         sortBy={sortBy}
@@ -1355,7 +1392,6 @@ export default function CollectionScreen() {
           renderItem={renderItem}
           ListHeaderComponent={(
             <View style={{ width: contentWidth }}>
-              {isLoaded ? <CollectionSummary summary={collectionSummary} width={contentWidth} /> : null}
               {sections.length > 0 ? searchSuggestion : null}
             </View>
           )}
@@ -1487,12 +1523,13 @@ export default function CollectionScreen() {
 
       <ManualCombinationDialog
         visible={showAddDialog}
-        grid={activeBoard?.grid}
+        existingEntries={allCollectionEntries}
         submitting={isSavingManual}
         error={manualError}
         onCancel={handleCancelManual}
         onClearError={handleClearManualError}
         onSubmit={handleSubmitManual}
+        onSubmitMany={handleSubmitManualMany}
       />
 
       {showImport && (
@@ -1511,10 +1548,11 @@ export default function CollectionScreen() {
 
       <CombinationFormDialog
         visible={editingEntry !== null}
-        grid={activeBoard?.grid}
         initialEntry={editingEntry}
         title="Edit Combination"
-        description="Update the pick. Coordinates are optional."
+        description="Update the combination or choose one of its possible arrangements."
+        selectionMode="single"
+        existingEntries={allCollectionEntries}
         submitting={isSavingEdit}
         error={editError}
         onCancel={handleCancelEdit}

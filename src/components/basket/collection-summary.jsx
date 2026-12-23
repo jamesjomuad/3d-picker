@@ -20,35 +20,39 @@ export function CollectionSummary({ summary, width }) {
   return (
     <View
       accessibilityLabel={accessibilityLabel}
-      style={[styles.container, { width, borderBottomColor: theme.border }]}>
-      {METRICS.map(({ key, label }) => (
-        <View key={key} style={styles.metric}>
-          <ThemedText
-            style={[
-              styles.value,
-              key === 'exactCount' ? { color: theme.success } : null,
-              key === 'rambolCount' ? { color: theme.lotteryBallMutedText } : null,
-            ]}>
-            {summary[key]}
-          </ThemedText>
-          <ThemedText themeColor="textSecondary" style={styles.label}>
-            {label}
-          </ThemedText>
-        </View>
-      ))}
+      style={[styles.container, { borderBottomColor: theme.border }]}>
+      <View style={[styles.content, { width }]}>
+        {METRICS.map(({ key, label }) => (
+          <View key={key} style={styles.metric}>
+            <ThemedText
+              style={[
+                styles.value,
+                key === 'exactCount' ? { color: theme.success } : null,
+                key === 'rambolCount' ? { color: theme.lotteryBallMutedText } : null,
+              ]}>
+              {summary[key]}
+            </ThemedText>
+            <ThemedText themeColor="textSecondary" style={styles.label}>
+              {label}
+            </ThemedText>
+          </View>
+        ))}
+      </View>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
   container: {
+    width: '100%',
+  },
+  content: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
     paddingHorizontal: Spacing.three,
     paddingTop: Spacing.two,
     paddingBottom: Spacing.two,
-    borderBottomWidth: StyleSheet.hairlineWidth,
   },
   metric: {
     flexDirection: 'row',

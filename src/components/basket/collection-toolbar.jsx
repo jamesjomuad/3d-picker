@@ -3,6 +3,7 @@ import { Modal, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { ThemedText } from '@/components/themed-text';
+import { CollectionSummary } from '@/components/basket/collection-summary';
 import { AppIcon } from '@/components/ui/app-icon';
 import { Button } from '@/components/ui/button';
 import { IconButton } from '@/components/ui/icon-button';
@@ -32,6 +33,7 @@ export function CollectionToolbar({
   onStartSelection, onShare, onClearAll, onFilterChange, onClearAllFilters, onQueryChange, onClearQuery,
   tags = [], selectedTagIds = [], onToggleTag, onClearTagFilters, onManageTags,
   onOpenActivityLog,
+  summary,
   matchedOnly = false,
   onMatchedOnlyChange,
   sortBy = 'default',
@@ -128,6 +130,7 @@ export function CollectionToolbar({
         <View style={styles.filterActions}>
           <Pressable
             onPress={() => setFilterOpen(true)}
+            hitSlop={{ top: Spacing.one, bottom: Spacing.one }}
             accessibilityRole="button"
             accessibilityLabel={activeFilterCount > 0
               ? `Filters, ${activeFilterCount} active`
@@ -176,6 +179,7 @@ export function CollectionToolbar({
           </Pressable>
         </View>
       </View>
+      {summary ? <CollectionSummary summary={summary} width={contentWidth} /> : null}
       <Modal visible={moreOpen && !selectionMode} transparent animationType="fade" onRequestClose={() => setMoreOpen(false)}>
         <Pressable style={styles.backdrop} onPress={() => setMoreOpen(false)} accessibilityRole="button" accessibilityLabel="Close Collection actions">
           <View
@@ -414,7 +418,7 @@ const styles = StyleSheet.create({
   headerTitleText: { fontSize: Typography.size.title, lineHeight: Typography.lineHeight.title, fontWeight: Typography.weight.semibold },
   headerActions: { flexDirection: 'row', alignItems: 'center', gap: Spacing.one },
   filterActions: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: Spacing.one, marginTop: Spacing.one, minHeight: TouchTarget },
-  filtersButton: { minHeight: TouchTarget, flexDirection: 'row', alignItems: 'center', gap: Spacing.one, borderWidth: 1, borderRadius: BorderRadius.full, paddingHorizontal: Spacing.two },
+  filtersButton: { minHeight: TouchTarget - Spacing.two, flexDirection: 'row', alignItems: 'center', gap: Spacing.one, borderWidth: 1, borderRadius: BorderRadius.full, paddingHorizontal: Spacing.two },
   filtersButtonText: { fontSize: Typography.size.caption, fontWeight: Typography.weight.semibold },
   filterCountBadge: { minWidth: 18, height: 18, alignItems: 'center', justifyContent: 'center', paddingHorizontal: Spacing.one, borderRadius: BorderRadius.full },
   filterCountText: { fontSize: Typography.size.caption - 2, lineHeight: Typography.lineHeight.caption - 4, fontWeight: Typography.weight.semibold, fontVariant: ['tabular-nums'] },

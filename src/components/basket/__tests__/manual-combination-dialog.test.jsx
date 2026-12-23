@@ -6,7 +6,7 @@
  */
 
 import { act, create } from 'react-test-renderer';
-import { Text } from 'react-native';
+import { Keyboard, Text } from 'react-native';
 
 import {
   CombinationFormDialog,
@@ -59,6 +59,18 @@ jest.mock('@/components/ui/input', () => {
   };
 });
 
+jest.mock('@/hooks/use-theme', () => ({
+  useTheme: () => ({
+    background: '#ffffff',
+    backgroundElement: '#f1f1f1',
+    backgroundSelected: '#e0e1e6',
+    border: '#cccccc',
+    primary: '#f48c06',
+    text: '#111111',
+    textSecondary: '#666666',
+  }),
+}));
+
 global.IS_REACT_ACT_ENVIRONMENT = true;
 
 function renderDialog(props = {}, Dialog = ManualCombinationDialog) {
@@ -77,6 +89,17 @@ function findSave(tree) {
   return tree.root.findByProps({ accessibilityLabel: 'Save' });
 }
 
+function findOption(tree, digits) {
+  return tree.root.findAll((item) =>
+    ['checkbox', 'radio'].includes(item.props.accessibilityRole)
+    && item.props.accessibilityLabel.startsWith(`${digits},`)
+  )[0];
+}
+
+function findAction(tree, label) {
+  return tree.root.findAll((item) => item.props.accessibilityLabel === label)[0];
+}
+
 function textContent(tree) {
   return tree.root
     .findAllByType(Text)
@@ -88,6 +111,9 @@ function textContent(tree) {
 }
 
 describe('ManualCombinationDialog', () => {
+  beforeEach(() => jest.spyOn(Keyboard, 'dismiss').mockImplementation(() => {}));
+  afterEach(() => jest.restoreAllMocks());
+
   it('blocks empty, incomplete, and invalid digit input with a clear message', () => {
     const tree = renderDialog();
     expect(findSave(tree).props.disabled).toBe(true);
@@ -101,7 +127,7 @@ describe('ManualCombinationDialog', () => {
     expect(textContent(tree)).toContain('Enter exactly three digits (000–999).');
   });
 
-  it('submits leading zeros as a string with an empty path when coordinates are blank', () => {
+  it('submits leading zeros as a string with an empty path', () => {
     const onSubmit = jest.fn();
     const tree = renderDialog({ onSubmit });
 
@@ -112,41 +138,14 @@ describe('ManualCombinationDialog', () => {
     expect(onSubmit).toHaveBeenCalledWith({ digits: '007', path: [] });
   });
 
-  it('parses three optional cell references against the active board', () => {
-    const onSubmit = jest.fn();
-    const grid = [
-      [0, 0, 0, 0],
-      [0, 0, 0, 0],
-      [0, 0, 0, 0],
-    ];
-    const tree = renderDialog({ grid, onSubmit });
-
-    act(() => findInput(tree, 'Combination digits').props.onChangeText('042'));
-    act(() => findInput(tree, 'Coordinates').props.onChangeText('A1 → B2 → D3'));
-
-    act(() => findSave(tree).props.onPress());
-    expect(onSubmit).toHaveBeenCalledWith({
-      digits: '042',
-      path: [
-        { row: 0, column: 0 },
-        { row: 1, column: 1 },
-        { row: 2, column: 3 },
-      ],
-    });
-  });
-
-  it('shows coordinate errors and clears a saved error without losing input', () => {
+  it('omits the optional Coordinates field and clears a saved error without losing input', () => {
     const onClearError = jest.fn();
     const tree = renderDialog({ error: '007 is already saved.', onClearError });
     expect(textContent(tree)).toContain('007 is already saved.');
+    expect(tree.root.findAllByProps({ accessibilityLabel: 'Coordinates' })).toHaveLength(0);
 
     act(() => findInput(tree, 'Combination digits').props.onChangeText('123'));
     expect(onClearError).toHaveBeenCalledTimes(1);
-    expect(findInput(tree, 'Combination digits').props.value).toBe('123');
-
-    act(() => findInput(tree, 'Coordinates').props.onChangeText('A0'));
-    expect(findSave(tree).props.disabled).toBe(true);
-    expect(textContent(tree)).toContain('Use cell references like A1 → B2 → C3.');
     expect(findInput(tree, 'Combination digits').props.value).toBe('123');
   });
 
@@ -176,6 +175,77 @@ describe('ManualCombinationDialog', () => {
     });
     expect(findInput(tree, 'Combination digits').props.value).toBe('');
   });
+
+  it('selects and bulk-adds unique permutations while preserving manual input', async () => {
+    const onSubmitMany = jest.fn().mockResolvedValue({ status: 'success', count: 2 });
+    const tree = renderDialog({ onSubmitMany });
+
+    act(() => findInput(tree, 'Combination digits').props.onChangeText('007'));
+    expect(textContent(tree)).toContain('3 possible · 3 selected · 0 already in Collection');
+    expect(findOption(tree, '007').props.accessibilityState.checked).toBe(true);
+    expect(findOption(tree, '070').props.accessibilityState.checked).toBe(true);
+    expect(findOption(tree, '700').props.accessibilityState.checked).toBe(true);
+
+    act(() => findAction(tree, 'Deselect All').props.onPress());
+    act(() => findOption(tree, '007').props.onPress());
+    act(() => findOption(tree, '700').props.onPress());
+    expect(textContent(tree)).toContain('3 possible · 2 selected · 0 already in Collection');
+    act(() => findAction(tree, 'Deselect All').props.onPress());
+    expect(textContent(tree)).toContain('3 possible · 0 selected · 0 already in Collection');
+    act(() => findOption(tree, '007').props.onPress());
+    act(() => findOption(tree, '700').props.onPress());
+
+    await act(async () => findAction(tree, 'Add Selected to Collection').props.onPress());
+    expect(onSubmitMany).toHaveBeenCalledWith(['007', '700']);
+    expect(textContent(tree)).toContain('3 possible · 0 selected · 0 already in Collection');
+    expect(textContent(tree)).toContain('Added 2 combinations');
+    expect(findInput(tree, 'Combination digits').props.value).toBe('007');
+    expect(findSave(tree).props.disabled).toBe(false);
+  });
+
+  it('excludes existing active and trashed combinations and handles repeated digits', async () => {
+    const onSubmitMany = jest.fn().mockResolvedValue({ status: 'success', count: 1 });
+    const tree = renderDialog({
+      existingEntries: [
+        { digits: '112' },
+        { digits: '211', deletedAt: '2026-01-01T00:00:00.000Z' },
+      ],
+      onSubmitMany,
+    });
+
+    act(() => findInput(tree, 'Combination digits').props.onChangeText('112'));
+    expect(textContent(tree)).toContain('3 possible · 1 selected · 2 already in Collection');
+    expect(findOption(tree, '112').props.accessibilityState).toMatchObject({
+      checked: false,
+      disabled: true,
+    });
+    expect(findOption(tree, '211').props.accessibilityLabel).toContain('in Trash');
+    expect(findOption(tree, '121').props.accessibilityState.checked).toBe(true);
+    await act(async () => findAction(tree, 'Add Selected to Collection').props.onPress());
+    expect(onSubmitMany).toHaveBeenCalledWith(['121']);
+
+    act(() => findInput(tree, 'Combination digits').props.onChangeText('111'));
+    expect(textContent(tree)).toContain('1 possible · 1 selected · 0 already in Collection');
+    expect(findOption(tree, '111')).toBeDefined();
+  });
+
+  it('keeps selected combinations available for retry after a bulk-add failure', async () => {
+    const onSubmitMany = jest.fn()
+      .mockResolvedValueOnce({ status: 'error' })
+      .mockResolvedValueOnce({ status: 'success', count: 1 });
+    const tree = renderDialog({ onSubmitMany });
+
+    act(() => findInput(tree, 'Combination digits').props.onChangeText('123'));
+    act(() => findAction(tree, 'Deselect All').props.onPress());
+    act(() => findOption(tree, '123').props.onPress());
+
+    await act(async () => findAction(tree, 'Add Selected to Collection').props.onPress());
+    expect(textContent(tree)).toContain('6 possible · 1 selected · 0 already in Collection');
+
+    await act(async () => findAction(tree, 'Add Selected to Collection').props.onPress());
+    expect(onSubmitMany).toHaveBeenNthCalledWith(2, ['123']);
+    expect(textContent(tree)).toContain('6 possible · 0 selected · 0 already in Collection');
+  });
 });
 
 describe('CombinationFormDialog edit form', () => {
@@ -191,21 +261,37 @@ describe('CombinationFormDialog edit form', () => {
     isFavorite: true,
   };
 
-  it('prefills the existing combination and coordinates from an entry', () => {
+  it('prefills an edit and shows its possible combinations without Coordinates', () => {
     const tree = renderDialog(
-      { initialEntry: entry, title: 'Edit Combination' },
+      {
+        initialEntry: entry,
+        title: 'Edit Combination',
+        selectionMode: 'single',
+        existingEntries: [entry],
+      },
       CombinationFormDialog
     );
 
     expect(textContent(tree)).toContain('Edit Combination');
     expect(findInput(tree, 'Combination digits').props.value).toBe('007');
-    expect(findInput(tree, 'Coordinates').props.value).toBe('A1 → B2 → C3');
+    expect(tree.root.findAllByProps({ accessibilityLabel: 'Coordinates' })).toHaveLength(0);
+    expect(findOption(tree, '007').props.accessibilityRole).toBe('radio');
+    expect(findOption(tree, '007').props.accessibilityState).toMatchObject({
+      checked: true,
+      disabled: false,
+    });
+    expect(findAction(tree, 'Add Selected to Collection')).toBeUndefined();
     expect(findSave(tree).props.disabled).toBe(false);
   });
 
-  it('submits prefilled values without requiring a new edit', () => {
+  it('preserves the saved path when the edited digits are unchanged', () => {
     const onSubmit = jest.fn();
-    const tree = renderDialog({ initialEntry: entry, onSubmit }, CombinationFormDialog);
+    const tree = renderDialog({
+      initialEntry: entry,
+      selectionMode: 'single',
+      existingEntries: [entry],
+      onSubmit,
+    }, CombinationFormDialog);
 
     act(() => findSave(tree).props.onPress());
 
@@ -219,13 +305,32 @@ describe('CombinationFormDialog edit form', () => {
     });
   });
 
-  it('clears coordinates while preserving leading-zero digits', () => {
+  it('selects one possible arrangement and clears a stale path when digits change', () => {
     const onSubmit = jest.fn();
-    const tree = renderDialog({ initialEntry: entry, onSubmit }, CombinationFormDialog);
+    const tree = renderDialog({
+      initialEntry: entry,
+      selectionMode: 'single',
+      existingEntries: [entry],
+      onSubmit,
+    }, CombinationFormDialog);
 
-    act(() => findInput(tree, 'Coordinates').props.onChangeText(''));
+    act(() => findOption(tree, '070').props.onPress());
+    expect(findInput(tree, 'Combination digits').props.value).toBe('070');
     act(() => findSave(tree).props.onPress());
 
-    expect(onSubmit).toHaveBeenCalledWith({ digits: '007', path: [] });
+    expect(onSubmit).toHaveBeenCalledWith({ digits: '070', path: [] });
+  });
+
+  it('does not allow selecting a different combination that already exists', () => {
+    const tree = renderDialog({
+      initialEntry: entry,
+      selectionMode: 'single',
+      existingEntries: [entry, { id: 'entry-2', digits: '070' }],
+    }, CombinationFormDialog);
+
+    expect(findOption(tree, '070').props.accessibilityState).toMatchObject({
+      checked: false,
+      disabled: true,
+    });
   });
 });

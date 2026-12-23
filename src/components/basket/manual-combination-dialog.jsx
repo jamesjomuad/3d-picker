@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { Keyboard } from 'react-native';
 
+import { PossibleCombinationsPicker } from '@/components/basket/possible-combinations-picker';
 import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import { Input } from '@/components/ui/input';
-import { getPathReference } from '@/utils/cell-reference';
-import { validateManualCombination } from '@/utils/manual-combination';
+import { parseCombinationDigits, validateManualCombination } from '@/utils/manual-combination';
 
 /**
  * Shared form for adding or editing one combination.
@@ -13,52 +14,37 @@ import { validateManualCombination } from '@/utils/manual-combination';
  */
 export function CombinationFormDialog({
   visible,
-  grid,
   initialEntry = null,
   title = 'Add Combination',
-  description = 'Enter a three-digit pick. Coordinates are optional.',
+  description = 'Enter three digits to see possible combinations, or save the typed combination.',
   submitting = false,
   error = null,
   onCancel,
   onClearError,
   onSubmit,
+  selectionMode = null,
+  existingEntries = [],
+  onSubmitMany,
 }) {
   const initialDigits = initialEntry?.digits ?? '';
-  const initialCoordinates = useMemo(
-    () => (Array.isArray(initialEntry?.path) && initialEntry.path.length > 0
-      ? getPathReference(initialEntry.path)
-      : ''),
-    [initialEntry]
-  );
   const [digits, setDigits] = useState(initialDigits);
-  const [coordinates, setCoordinates] = useState(initialCoordinates);
   const [touched, setTouched] = useState(false);
 
   useEffect(() => {
     if (!visible) return;
     setDigits(initialDigits);
-    setCoordinates(initialCoordinates);
     setTouched(false);
-  }, [visible, initialDigits, initialCoordinates]);
+  }, [visible, initialDigits]);
 
   const validation = useMemo(
-    () => validateManualCombination({ digits, coordinates, grid }),
-    [digits, coordinates, grid]
+    () => validateManualCombination({ digits }),
+    [digits]
   );
-
   const handleDigitsChange = useCallback(
     (text) => {
       setDigits(text);
       setTouched(true);
-      onClearError?.();
-    },
-    [onClearError]
-  );
-
-  const handleCoordinatesChange = useCallback(
-    (text) => {
-      setCoordinates(text);
-      setTouched(true);
+      if (parseCombinationDigits(text)) Keyboard.dismiss();
       onClearError?.();
     },
     [onClearError]
@@ -67,8 +53,12 @@ export function CombinationFormDialog({
   const handleConfirm = useCallback(() => {
     setTouched(true);
     if (submitting || !validation.valid) return;
-    onSubmit({ digits: validation.digits, path: validation.path });
-  }, [submitting, validation, onSubmit]);
+    const path = initialEntry?.digits === validation.digits
+      && Array.isArray(initialEntry.path)
+      ? initialEntry.path
+      : [];
+    onSubmit({ digits: validation.digits, path });
+  }, [initialEntry, onSubmit, submitting, validation]);
 
   return (
     <ConfirmDialog
@@ -93,23 +83,25 @@ export function CombinationFormDialog({
         autoCorrect={false}
         accessibilityLabel="Combination digits"
       />
-      <Input
-        label="Coordinates (optional)"
-        placeholder="A1 → B2 → C3"
-        value={coordinates}
-        onChangeText={handleCoordinatesChange}
-        error={touched ? validation.coordinateError : null}
-        disabled={submitting}
-        clearable={!submitting}
-        autoCapitalize="characters"
-        autoCorrect={false}
-        accessibilityLabel="Coordinates"
-      />
+      {selectionMode && validation.valid ? (
+        <PossibleCombinationsPicker
+          key={`${selectionMode}-${validation.digits}`}
+          digits={validation.digits}
+          existingEntries={existingEntries}
+          selectionMode={selectionMode}
+          selectedDigits={validation.digits}
+          currentDigits={initialEntry?.digits}
+          submitting={submitting}
+          onClearError={onClearError}
+          onSelectDigit={handleDigitsChange}
+          onSubmitMany={onSubmitMany}
+        />
+      ) : null}
     </ConfirmDialog>
   );
 }
 
 /** Compact dialog for adding one combination by hand. */
 export function ManualCombinationDialog(props) {
-  return <CombinationFormDialog {...props} />;
+  return <CombinationFormDialog {...props} selectionMode="multiple" />;
 }
