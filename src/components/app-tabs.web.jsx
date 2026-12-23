@@ -24,11 +24,10 @@ import { AppIcon } from './ui/app-icon';
 
 export default function AppTabs() {
   const activeEntries = useBasketStore((state) => state.activeEntries);
-  const records = useResultsStore((state) => state.records);
   const loadResults = useResultsStore((state) => state.load);
   const matchedCount = useMemo(
-    () => buildCollectionResultsIndex(activeEntries, records).summary.matchedCount,
-    [activeEntries, records]
+    () => buildCollectionResultsIndex(activeEntries).summary.matchedCount,
+    [activeEntries]
   );
 
   useEffect(() => {

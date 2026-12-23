@@ -48,10 +48,10 @@ beforeEach(() => {
 });
 
 describe('collection repository', () => {
-  it('creates the shared schema at version 10 with Results, Collection and tag tables', async () => {
+  it('creates the shared schema at version 13 with Results, Collection and tag tables', async () => {
     await getCollectionSnapshot();
 
-    expect(__dbState.userVersion).toBe(10);
+    expect(__dbState.userVersion).toBe(13);
     expect(CREATE_COLLECTION_TABLE_SQL).toContain('CREATE TABLE IF NOT EXISTS collection_items');
     expect(COLLECTION_MIGRATION_STATEMENTS.join('\n')).toContain(
       'idx_collection_favorite_added_at'
@@ -61,6 +61,9 @@ describe('collection repository', () => {
     );
     expect(__database.execAsync.mock.calls.map(([statement]) => statement).join('\n')).toContain(
       'ALTER TABLE collection_items ADD COLUMN matched_result_id TEXT'
+    );
+    expect(__database.execAsync.mock.calls.map(([statement]) => statement).join('\n')).toContain(
+      'ALTER TABLE collection_items ADD COLUMN matched_result_numbers TEXT'
     );
     expect(__database.execAsync.mock.calls.map(([statement]) => statement).join('\n')).toContain(
       'ALTER TABLE collection_items ADD COLUMN deleted_at TEXT'
@@ -90,7 +93,7 @@ describe('collection repository', () => {
 
     const snapshot = await getCollectionSnapshot();
 
-    expect(__dbState.userVersion).toBe(10);
+    expect(__dbState.userVersion).toBe(13);
     expect(snapshot).toMatchObject({
       entries: [
         {
@@ -443,6 +446,7 @@ describe('collection repository', () => {
       matched_draw_date: '2026-11-28',
       matched_game_code: '3d_lotto_9pm',
       matched_at: '2026-11-29T00:00:00.000Z',
+      matched_result_numbers: '740',
     });
 
     expect(await removeCollectionEntry('favorite-item')).toBe(1);
@@ -459,6 +463,7 @@ describe('collection repository', () => {
         drawDate: '2026-11-28',
         gameCode: '3d_lotto_9pm',
         at: '2026-11-29T00:00:00.000Z',
+        numbers: '740',
       },
       deletedAt: expect.any(String),
     });
@@ -477,6 +482,7 @@ describe('collection repository', () => {
       source,
     });
     expect(__dbState.collectionRows.get('favorite-item').matched_result_id).toBe('result-1');
+    expect(__dbState.collectionRows.get('favorite-item').matched_result_numbers).toBe('740');
     expect(__dbState.collectionRows.size).toBe(2);
 
     await removeCollectionEntries(['favorite-item', 'active-item']);

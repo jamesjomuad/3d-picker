@@ -48,7 +48,7 @@ it('adds exact strings through the store and reads their defaults after database
   }
 });
 
-it('counts only real loaded Results matches after importing mixed combinations', async () => {
+it('does not match imported combinations against already loaded Results', async () => {
   await useBasketStore.getState().load();
   expect(await useBasketStore.getState().importCombinations(['247', '007', '259', '123']))
     .toEqual({ status: 'success', count: 4 });
@@ -63,10 +63,12 @@ it('counts only real loaded Results matches after importing mixed combinations',
 
   expect(summary).toEqual({
     totalCount: 4,
-    matchedCount: 2,
-    exactCount: 1,
-    rambolCount: 2,
+    matchedCount: 0,
+    exactCount: 0,
+    rambolCount: 0,
   });
+  expect(matchesByDigits.get('247').isMatched).toBe(false);
+  expect(matchesByDigits.get('007').isMatched).toBe(false);
   expect(matchesByDigits.get('259').isMatched).toBe(false);
   expect(matchesByDigits.get('123').isMatched).toBe(false);
 });

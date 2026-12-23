@@ -93,7 +93,7 @@ export default function SettingsScreen() {
       isLoaded: true,
     });
     await useBasketStore.getState().reload();
-    await useResultsStore.getState()._reload();
+    await useResultsStore.getState()._reload({}, { skipLegacyImport: true });
     if (backup.data.settings) {
       useSettingsStore.setState({
         themeMode: backup.data.settings.themeMode,

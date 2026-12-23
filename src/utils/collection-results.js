@@ -1,11 +1,6 @@
-import { formatCombination } from '@/services/lottery-normalize';
 import { classifyCombinationMatch } from '@/utils/collection-match';
 
 const VALID_COMBINATION = /^\d{3}$/;
-
-function getCombinationKey(digits) {
-  return [...digits].sort().join('');
-}
 
 function parseDrawTime(value) {
   if (typeof value !== 'string') return 0;
@@ -44,32 +39,11 @@ function compareMatchRecency(left, right) {
 }
 
 /**
- * Build match details once for the loaded Collection and Results snapshots.
- * The input entries should be active entries; Trash is deliberately excluded.
+ * Build match details from persisted Collection match records. Results are
+ * matched when they are saved through the Results workflow, never as a side
+ * effect of adding or importing Collection entries.
  */
-export function buildCollectionResultsIndex(entries, results) {
-  const resultsByPermutation = new Map();
-  const seenResultIds = new Set();
-
-  for (const record of Array.isArray(results) ? results : []) {
-    if (record?.id && seenResultIds.has(record.id)) continue;
-    if (record?.id) seenResultIds.add(record.id);
-
-    const combination = typeof record?.result === 'string'
-      ? record.result.trim()
-      : formatCombination(record?.result);
-    if (!VALID_COMBINATION.test(combination)) continue;
-
-    const key = getCombinationKey(combination);
-    const candidates = resultsByPermutation.get(key) ?? [];
-    candidates.push({ record, combination });
-    resultsByPermutation.set(key, candidates);
-  }
-
-  for (const candidates of resultsByPermutation.values()) {
-    candidates.sort(compareResultRecency);
-  }
-
+export function buildCollectionResultsIndex(entries) {
   const matchesByDigits = new Map();
   const uniqueEntries = new Map();
   for (const entry of Array.isArray(entries) ? entries : []) {
@@ -87,22 +61,26 @@ export function buildCollectionResultsIndex(entries, results) {
   let rambolCount = 0;
 
   for (const digits of uniqueEntries.keys()) {
-    const candidates = VALID_COMBINATION.test(digits)
-      ? resultsByPermutation.get(getCombinationKey(digits)) ?? []
+    const entry = uniqueEntries.get(digits);
+    const storedMatch = entry.match;
+    const numbers = storedMatch?.numbers;
+    const matchType = VALID_COMBINATION.test(digits) && VALID_COMBINATION.test(numbers ?? '')
+      ? classifyCombinationMatch(digits, numbers)
+      : null;
+    const matches = storedMatch?.resultId
+      ? [{
+          record: {
+            id: storedMatch.resultId,
+            drawDate: storedMatch.drawDate ?? '',
+            drawTime: storedMatch.drawTime ?? storedMatch.slot ?? null,
+            result: VALID_COMBINATION.test(numbers ?? '') ? [...numbers] : null,
+          },
+          combination: numbers ?? '',
+          matchType,
+        }]
       : [];
-    const exactMatches = [];
-    const rambolMatches = [];
-
-    for (const candidate of candidates) {
-      const matchType = classifyCombinationMatch(digits, candidate.combination);
-      if (matchType) {
-        const match = { ...candidate, matchType };
-        if (matchType === 'exact') exactMatches.push(match);
-        else rambolMatches.push(match);
-      }
-    }
-
-    const matches = [...exactMatches, ...rambolMatches].sort(compareResultRecency);
+    const exactMatches = matches.filter((match) => match.matchType === 'exact');
+    const rambolMatches = matches.filter((match) => match.matchType === 'rambol');
     const isMatched = matches.length > 0;
     if (isMatched) matchedCount += 1;
     if (exactMatches.length > 0) exactCount += 1;
@@ -116,7 +94,7 @@ export function buildCollectionResultsIndex(entries, results) {
       rambolCount: rambolMatches.length,
       matchCount: matches.length,
       isMatched,
-      primaryType: exactMatches.length > 0 ? 'exact' : rambolMatches.length > 0 ? 'rambol' : null,
+      primaryType: matchType,
       latestMatch: matches[0] ?? null,
     });
   }

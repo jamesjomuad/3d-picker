@@ -12,6 +12,7 @@ function MatchResultRow({ match, showDivider }) {
   const theme = useTheme();
   const { record, combination, matchType } = match;
   const isExact = matchType === 'exact';
+  const isRambol = matchType === 'rambol';
 
   return (
     <View style={[styles.resultRow, showDivider && { borderTopColor: theme.border }]}>
@@ -26,16 +27,24 @@ function MatchResultRow({ match, showDivider }) {
           style={[
             styles.matchType,
             {
-              backgroundColor: isExact ? theme.successSurface : theme.lotteryBallMuted,
-              borderColor: isExact ? theme.success : theme.lotteryBallMutedBorder,
+              backgroundColor: isExact
+                ? theme.successSurface
+                : isRambol ? theme.lotteryBallMuted : theme.backgroundElement,
+              borderColor: isExact
+                ? theme.success
+                : isRambol ? theme.lotteryBallMutedBorder : theme.border,
             },
           ]}>
           <ThemedText
             style={[
               styles.matchTypeText,
-              { color: isExact ? theme.success : theme.lotteryBallMutedText },
+              {
+                color: isExact
+                  ? theme.success
+                  : isRambol ? theme.lotteryBallMutedText : theme.textSecondary,
+              },
             ]}>
-            {isExact ? 'Exact' : 'Rambol'}
+            {isExact ? 'Exact' : isRambol ? 'Rambol' : 'Type unavailable'}
           </ThemedText>
         </View>
       </View>

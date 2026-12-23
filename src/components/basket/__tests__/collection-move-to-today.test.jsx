@@ -7,6 +7,7 @@ import CollectionScreen from '@/app/(tabs)/collection';
 import { BasketEntrySheet } from '@/components/basket/basket-entry-sheet';
 import { CollectionGroupCard } from '@/components/basket/collection-group-card';
 import { CollectionFindReplaceDialog } from '@/components/basket/collection-find-replace-dialog';
+import { CollectionSearchSuggestion } from '@/components/basket/collection-search-suggestion';
 import { CollectionToolbar } from '@/components/basket/collection-toolbar';
 import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import { Toast } from '@/components/ui/toast';
@@ -15,6 +16,7 @@ import { useBasketStore } from '@/store/basketStore';
 import { useCollectionSelectionStore } from '@/store/collectionSelectionStore';
 import { useContextualSheetStore } from '@/store/contextualSheetStore';
 import { usePendingSearchStore } from '@/store/pendingSearchStore';
+import { useResultsStore } from '@/store/resultsStore';
 
 const mockWithAnyTags = jest.fn(async () => []);
 let mockBoard = null;
@@ -112,6 +114,7 @@ beforeEach(async () => {
     filter: 'all', query: '', isLoaded: true, isLoading: false, loadError: null,
     totalCount: 2, favoriteCount: 0, trashCount: 0, moveToToday: move,
   });
+  useResultsStore.setState({ records: [] });
   useCollectionSelectionStore.setState({ selectionMode: true, selectedIds: new Set(['one', 'two']) });
   useContextualSheetStore.getState().hideContextualSheet();
   await act(async () => { tree = TestRenderer.create(<CollectionScreen />); });
@@ -142,7 +145,8 @@ it('preserves the typed search input without treating comma-separated digits as 
   act(() => tree.root.findByType(CollectionToolbar).props.onQueryChange('1,23'));
   expect(tree.root.findByType(CollectionToolbar).props.query).toBe('1,23');
   expect(useBasketStore.getState().query).toBe('123');
-  expect(tree.root.findByType(FlatList).props.ListHeaderComponent).toBeNull();
+  expect(tree.root.findByType(FlatList).props.ListHeaderComponent).not.toBeNull();
+  expect(tree.root.findAllByType(CollectionSearchSuggestion)).toHaveLength(0);
   expect(useBasketStore.getState().entries.map((entry) => entry.digits)).toEqual(['123']);
   act(() => useBasketStore.getState().reset());
   expect(tree.root.findByType(CollectionToolbar).props.query).toBe('');
@@ -168,6 +172,51 @@ it('refreshes an active tag filter after assignment changes without blanking the
   expect(visibleIds()).toEqual(['two']);
   act(() => tree.root.findByType(CollectionToolbar).props.onQueryChange('007'));
   expect(visibleIds()).toEqual([]);
+});
+
+it('combines multiple Tags with Favorites, Matched Only, and search', async () => {
+  const favorites = active.map((entry) => ({ ...entry, isFavorite: true }));
+  mockWithAnyTags.mockResolvedValue(['one', 'two']);
+  await act(async () => {
+    useBasketStore.setState({
+      entries: favorites,
+      activeEntries: favorites,
+      favoriteEntries: favorites,
+      favoriteCount: favorites.length,
+    });
+    useResultsStore.setState({
+      records: [{ id: 'draw-1', drawDate: '2026-12-22', result: '700' }],
+    });
+    useTagStore.getState().toggleFilterTag('tag');
+    useTagStore.getState().toggleFilterTag('tag-two');
+    const toolbar = tree.root.findByType(CollectionToolbar);
+    toolbar.props.onFilterChange('favorites');
+    toolbar.props.onMatchedOnlyChange(true);
+    toolbar.props.onQueryChange('007');
+  });
+
+  expect(mockWithAnyTags).toHaveBeenLastCalledWith('collection_item', ['tag', 'tag-two']);
+  const visibleIds = tree.root.findByType(FlatList).props.data
+    .flatMap((section) => section.data.map((entry) => entry.id));
+  expect(visibleIds).toEqual(['one']);
+});
+
+it('clears Collection scope, Matched Only, and selected Tags together', async () => {
+  await act(async () => {
+    useTagStore.getState().toggleFilterTag('tag');
+    tree.root.findByType(CollectionToolbar).props.onFilterChange('favorites');
+    tree.root.findByType(CollectionToolbar).props.onMatchedOnlyChange(true);
+  });
+
+  expect(useBasketStore.getState().filter).toBe('favorites');
+  expect(useTagStore.getState().selectedFilterIds).toEqual(['tag']);
+  expect(tree.root.findByType(CollectionToolbar).props.matchedOnly).toBe(true);
+
+  await act(async () => tree.root.findByType(CollectionToolbar).props.onClearAllFilters());
+
+  expect(useBasketStore.getState().filter).toBe('all');
+  expect(useTagStore.getState().selectedFilterIds).toEqual([]);
+  expect(tree.root.findByType(CollectionToolbar).props.matchedOnly).toBe(false);
 });
 
 it('keeps restored tag-filter results in bounded virtualized blocks', async () => {

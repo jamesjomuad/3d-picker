@@ -13,7 +13,7 @@ jest.mock('@/components/ui/app-icon', () => ({ AppIcon: () => null }));
 jest.mock('@/hooks/use-theme', () => ({
   useTheme: () => ({
     background: '#fff', backgroundElement: '#eee', border: '#ccc',
-    text: '#000', textSecondary: '#666', primary: '#f80', destructive: '#f00',
+    text: '#000', textSecondary: '#666', primary: '#f80', primaryText: '#fff', destructive: '#f00',
   }),
 }));
 
@@ -28,7 +28,8 @@ function props(overrides = {}) {
     isTrash: false, allVisibleSelected: false,
     onCancelSelection: jest.fn(), onSelectAll: jest.fn(), onOpenManual: jest.fn(),
     onOpenImport: jest.fn(), onStartSelection: jest.fn(), onShare: jest.fn(),
-    onClearAll: jest.fn(), onFilterChange: jest.fn(), onQueryChange: jest.fn(),
+    onClearAll: jest.fn(), onFilterChange: jest.fn(), onClearAllFilters: jest.fn(),
+    onQueryChange: jest.fn(),
     onClearQuery: jest.fn(),
     matchedOnly: false, onMatchedOnlyChange: jest.fn(),
     sortBy: 'default', onSortChange: jest.fn(),
@@ -39,7 +40,7 @@ function props(overrides = {}) {
 }
 
 describe('CollectionToolbar action hierarchy', () => {
-  it('opens search and delegates More actions, keeping tabs available', () => {
+  it('opens search and the filter sheet and delegates More actions', () => {
     const handlers = props();
     let tree;
     act(() => { tree = TestRenderer.create(<CollectionToolbar {...handlers} />); });
@@ -48,15 +49,17 @@ describe('CollectionToolbar action hierarchy', () => {
     expect(tree.root.findByType(CollectionSearchField)).toBeTruthy();
     act(() => tree.root.findByProps({ accessibilityLabel: 'Close search and clear query' }).props.onPress());
     expect(handlers.onClearQuery).toHaveBeenCalledTimes(1);
-    expect(tree.root.findAllByProps({ accessibilityLabel: 'Show all saved picks, 2' }).length).toBeGreaterThan(0);
-    expect(tree.root.findAllByProps({ accessibilityLabel: 'Show favorite picks only, 1' }).length).toBeGreaterThan(0);
-    expect(tree.root.findAllByProps({ accessibilityLabel: 'Open Collection Activities' }).length).toBeGreaterThan(0);
-    expect(tree.root.findAllByProps({ accessibilityLabel: 'Show deleted picks in Trash, 1' }).length).toBeGreaterThan(0);
-    act(() => tree.root.findAllByProps({ accessibilityLabel: 'Show favorite picks only, 1' })[0].props.onPress());
+    expect(tree.root.findByProps({ accessibilityLabel: 'Filters' })).toBeTruthy();
+    expect(tree.root.findByProps({ accessibilityLabel: 'Open Collection Activities' })).toBeTruthy();
+    act(() => tree.root.findByProps({ accessibilityLabel: 'Filters' }).props.onPress());
+    expect(tree.root.findByProps({ accessibilityLabel: 'Show all saved picks, 2' })).toBeTruthy();
+    expect(tree.root.findByProps({ accessibilityLabel: 'Show favorite picks only, 1' })).toBeTruthy();
+    expect(tree.root.findByProps({ accessibilityLabel: 'Show deleted picks in Trash, 1' })).toBeTruthy();
+    act(() => tree.root.findByProps({ accessibilityLabel: 'Show favorite picks only, 1' }).props.onPress());
     expect(handlers.onFilterChange).toHaveBeenCalledWith('favorites');
     act(() => tree.root.findAllByProps({ accessibilityLabel: 'Open Collection Activities' })[0].props.onPress());
     expect(handlers.onOpenActivityLog).toHaveBeenCalledTimes(1);
-    act(() => tree.root.findAllByProps({ accessibilityLabel: 'Show deleted picks in Trash, 1' })[0].props.onPress());
+    act(() => tree.root.findByProps({ accessibilityLabel: 'Show deleted picks in Trash, 1' }).props.onPress());
     expect(handlers.onFilterChange).toHaveBeenCalledWith('trash');
 
     act(() => tree.root.findByProps({ accessibilityLabel: 'More Collection actions' }).props.onPress());
@@ -103,6 +106,7 @@ describe('CollectionToolbar action hierarchy', () => {
     let tree;
     act(() => { tree = TestRenderer.create(<CollectionToolbar {...handlers} />); });
 
+    act(() => tree.root.findByProps({ accessibilityLabel: 'Filters, 1 active' }).props.onPress());
     act(() => tree.root.findByProps({ accessibilityLabel: 'Deselect Doubles tag' }).props.onPress());
     expect(handlers.onToggleTag).toHaveBeenCalledWith('tag-1');
     act(() => tree.root.findByProps({ accessibilityLabel: 'Clear tag filters' }).props.onPress());
@@ -119,6 +123,7 @@ describe('CollectionToolbar action hierarchy', () => {
     let tree;
     act(() => { tree = TestRenderer.create(<CollectionToolbar {...handlers} />); });
 
+    act(() => tree.root.findByProps({ accessibilityLabel: 'Filters' }).props.onPress());
     const toggle = tree.root.findByProps({ accessibilityLabel: 'Show matched combinations only' });
     act(() => toggle.props.onPress());
     expect(handlers.onMatchedOnlyChange).toHaveBeenCalledWith(true);
@@ -126,6 +131,56 @@ describe('CollectionToolbar action hierarchy', () => {
     act(() => tree.root.findByProps({ accessibilityLabel: 'Sort: Default' }).props.onPress());
     act(() => tree.root.findByProps({ accessibilityLabel: 'Sort by recently matched' }).props.onPress());
     expect(handlers.onSortChange).toHaveBeenCalledWith('recentlyMatched');
+
+    act(() => tree.unmount());
+  });
+
+  it('preserves selected filters on close and counts tags in the active indicator', () => {
+    const handlers = props({
+      filter: 'favorites',
+      matchedOnly: true,
+      tags: [
+        { id: 'tag-1', name: 'Doubles', color: '#D9A441' },
+        { id: 'tag-2', name: 'Triples', color: '#445566' },
+      ],
+      selectedTagIds: ['tag-1'],
+    });
+    let tree;
+    act(() => { tree = TestRenderer.create(<CollectionToolbar {...handlers} />); });
+
+    expect(tree.root.findByProps({ accessibilityLabel: 'Filters, 3 active' })).toBeTruthy();
+    act(() => tree.root.findByProps({ accessibilityLabel: 'Filters, 3 active' }).props.onPress());
+    expect(tree.root.findByProps({ accessibilityLabel: 'Show matched combinations only' }).props.accessibilityState.checked)
+      .toBe(true);
+    expect(tree.root.findByProps({ accessibilityLabel: 'Deselect Doubles tag' })).toBeTruthy();
+
+    const closeSheet = tree.root.findByProps({ testID: 'collection-filter-interface' }).props.onRequestClose;
+    act(() => closeSheet());
+    expect(tree.root.findByProps({ accessibilityLabel: 'Filters, 3 active' })).toBeTruthy();
+
+    act(() => tree.root.findByProps({ accessibilityLabel: 'Filters, 3 active' }).props.onPress());
+    act(() => tree.root.findByProps({ children: 'Clear all' }).props.onPress());
+    expect(handlers.onClearAllFilters).toHaveBeenCalledTimes(1);
+
+    act(() => tree.unmount());
+  });
+
+  it('allows selecting multiple Tags from the consolidated filter sheet', () => {
+    const handlers = props({
+      tags: [
+        { id: 'tag-1', name: 'Doubles', color: '#D9A441' },
+        { id: 'tag-2', name: 'Triples', color: '#445566' },
+      ],
+    });
+    let tree;
+    act(() => { tree = TestRenderer.create(<CollectionToolbar {...handlers} />); });
+
+    act(() => tree.root.findByProps({ accessibilityLabel: 'Filters' }).props.onPress());
+    act(() => tree.root.findByProps({ accessibilityLabel: 'Select Doubles tag' }).props.onPress());
+    act(() => tree.root.findByProps({ accessibilityLabel: 'Select Triples tag' }).props.onPress());
+
+    expect(handlers.onToggleTag).toHaveBeenNthCalledWith(1, 'tag-1');
+    expect(handlers.onToggleTag).toHaveBeenNthCalledWith(2, 'tag-2');
 
     act(() => tree.unmount());
   });

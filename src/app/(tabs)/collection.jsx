@@ -34,7 +34,6 @@ import { useCollectionSelectionStore } from '@/store/collectionSelectionStore';
 import { useContextualSheetStore } from '@/store/contextualSheetStore';
 import { useLibraryStore } from '@/store/libraryStore';
 import { usePendingSearchStore } from '@/store/pendingSearchStore';
-import { useResultsStore } from '@/store/resultsStore';
 import { buildBasketCopyText, buildBasketShareText, buildSelectedBasketShareText } from '@/utils/basket-format';
 import { groupBasketEntries, splitBasketSections } from '@/utils/basket-grouping';
 import { normalizeCollectionSearchQuery } from '@/utils/basket-search';
@@ -72,7 +71,7 @@ function getCachedSections(entries, now) {
  * include trashed rows, and only Trash can permanently delete.
  *
  * Collection actions read and write the basket store; match summaries and
- * indicators derive from the Results records already loaded in memory.
+ * indicators reflect persisted matches from the Results workflow.
  * Sharing, searching, clearing and switching tabs never touch Fun Pick's
  * generation, search or filter state.
  *
@@ -115,7 +114,6 @@ export default function CollectionScreen() {
   const totalCount = useBasketStore((state) => state.totalCount);
   const favoriteCount = useBasketStore((state) => state.favoriteCount);
   const trashCount = useBasketStore((state) => state.trashCount);
-  const resultRecords = useResultsStore((state) => state.records);
   const load = useBasketStore((state) => state.load);
   const reload = useBasketStore((state) => state.reload);
   const getAllEntries = useBasketStore((state) => state.getAllEntries);
@@ -197,8 +195,8 @@ export default function CollectionScreen() {
 
   const tagFilterKey = selectedTagIds.join('\u0000');
   const { matchesByDigits, summary: collectionSummary } = useMemo(
-    () => buildCollectionResultsIndex(activeEntries, resultRecords),
-    [activeEntries, resultRecords]
+    () => buildCollectionResultsIndex(activeEntries),
+    [activeEntries]
   );
   const entries = useMemo(() => {
     if (filter === 'trash' || selectedTagIds.length === 0) return collectionEntries;
@@ -575,6 +573,13 @@ export default function CollectionScreen() {
     },
     [cancelTagFilterClear, clearFilterTags, closeOpenSwipes, setFilter]
   );
+
+  const handleClearAllFilters = useCallback(() => {
+    cancelTagFilterClear();
+    clearFilterTags();
+    setMatchedOnly(false);
+    handleFilterChange('all');
+  }, [cancelTagFilterClear, clearFilterTags, handleFilterChange]);
 
   const handleQueryChange = useCallback(
     (nextQuery) => {
@@ -1325,6 +1330,7 @@ export default function CollectionScreen() {
         onShare={handleShare}
         onClearAll={() => setShowClearDialog(true)}
         onFilterChange={handleFilterChange}
+        onClearAllFilters={handleClearAllFilters}
         onQueryChange={handleQueryChange}
         onClearQuery={handleClearQuery}
         tags={tags}

@@ -4,14 +4,6 @@ import {
   sortCollectionEntries,
 } from '@/utils/collection-results';
 
-const collection = [
-  { digits: '247', addedAt: '2026-12-20T10:00:00.000Z' },
-  { digits: '259', addedAt: '2026-12-21T10:00:00.000Z' },
-  { digits: '007', addedAt: '2026-12-22T10:00:00.000Z' },
-  { digits: '111', addedAt: '2026-12-19T10:00:00.000Z' },
-  { digits: '247', addedAt: '2026-12-23T10:00:00.000Z' },
-];
-
 const results = [
   { id: 'r1', drawDate: '2026-12-20', drawTime: '14:00:00', result: ['2', '4', '7'] },
   { id: 'r2', drawDate: '2026-12-21', drawTime: '14:00:00', result: ['7', '4', '2'] },
@@ -22,61 +14,61 @@ const results = [
 ];
 
 describe('buildCollectionResultsIndex', () => {
-  it('matches imported entries against loaded string Results, not imported match metadata', () => {
+  it('does not match newly added entries against the currently loaded Results', () => {
     const importedEntries = [
-      { digits: '247', match: { numbers: '111' } },
-      { digits: '007', match: { numbers: '007' } },
-      { digits: '259', match: { numbers: '259' } },
       { digits: '123' },
+      { digits: '247' },
     ];
     const loadedResults = [
       { id: 'exact', drawDate: '2026-12-22', result: '247' },
       { id: 'rambol-247', drawDate: '2026-12-21', result: '742' },
-      { id: 'rambol-007', drawDate: '2026-12-20', result: '700' },
     ];
 
     const { matchesByDigits, summary } = buildCollectionResultsIndex(importedEntries, loadedResults);
 
     expect(summary).toEqual({
-      totalCount: 4,
-      matchedCount: 2,
-      exactCount: 1,
-      rambolCount: 2,
-    });
-    expect(matchesByDigits.get('247')).toMatchObject({
-      primaryType: 'exact',
-      exactCount: 1,
-      rambolCount: 1,
-    });
-    expect(matchesByDigits.get('007')).toMatchObject({
-      primaryType: 'rambol',
+      totalCount: 2,
+      matchedCount: 0,
       exactCount: 0,
-      rambolCount: 1,
+      rambolCount: 0,
     });
-    expect(matchesByDigits.get('259')).toMatchObject({ isMatched: false, matchCount: 0 });
+    expect(matchesByDigits.get('247')).toMatchObject({ isMatched: false, matchCount: 0 });
     expect(matchesByDigits.get('123')).toMatchObject({ isMatched: false, matchCount: 0 });
   });
 
-  it('counts unique combinations and independently counts Exact and Rambol matches', () => {
-    const { matchesByDigits, summary } = buildCollectionResultsIndex(collection, results);
+  it('classifies persisted exact and Rambol matches and counts unique combinations', () => {
+    const entries = [
+      { digits: '247', addedAt: '2026-12-20T10:00:00.000Z', match: {
+        resultId: 'exact', drawDate: '2026-12-22', numbers: '247',
+      } },
+      { digits: '259', addedAt: '2026-12-21T10:00:00.000Z', match: {
+        resultId: 'rambol', drawDate: '2026-12-21', numbers: '925',
+      } },
+      { digits: '007', addedAt: '2026-12-22T10:00:00.000Z', match: {
+        resultId: 'zero-rambol', drawDate: '2026-12-20', numbers: '700',
+      } },
+      { digits: '111', addedAt: '2026-12-19T10:00:00.000Z' },
+      { digits: '247', addedAt: '2026-12-23T10:00:00.000Z' },
+    ];
+    const { matchesByDigits, summary } = buildCollectionResultsIndex(entries, results);
 
     expect(summary).toEqual({
       totalCount: 4,
       matchedCount: 3,
-      exactCount: 2,
+      exactCount: 1,
       rambolCount: 2,
     });
     expect(matchesByDigits.get('247')).toMatchObject({
-      exactCount: 2,
-      rambolCount: 1,
-      matchCount: 3,
-      primaryType: 'exact',
-      latestMatch: { record: { id: 'r3' } },
-    });
-    expect(matchesByDigits.get('259')).toMatchObject({
       exactCount: 1,
       rambolCount: 0,
+      matchCount: 1,
       primaryType: 'exact',
+      latestMatch: { record: { id: 'exact' } },
+    });
+    expect(matchesByDigits.get('259')).toMatchObject({
+      exactCount: 0,
+      rambolCount: 1,
+      primaryType: 'rambol',
     });
     expect(matchesByDigits.get('007')).toMatchObject({
       exactCount: 0,
@@ -89,41 +81,43 @@ describe('buildCollectionResultsIndex', () => {
     });
   });
 
-  it('preserves leading zeroes and does not classify invalid result combinations', () => {
+  it('preserves leading zeroes and ignores unmatched or trashed entries', () => {
     const { matchesByDigits } = buildCollectionResultsIndex(
-      [{ digits: '007' }],
-      [{ id: 'r1', drawDate: '2026-12-20', result: ['7', '0', '0'] }]
+      [
+        { digits: '007', match: { resultId: 'r1', numbers: '700' } },
+        { digits: 'bad', match: { resultId: 'invalid', numbers: '12' } },
+        { digits: '259', deletedAt: '2026-12-23T10:00:00.000Z', match: {
+          resultId: 'trashed', numbers: '259',
+        } },
+      ],
+      [{ id: 'unrelated', drawDate: '2026-12-20', result: '007' }]
     );
 
     expect(matchesByDigits.get('007')).toMatchObject({
       rambolCount: 1,
       primaryType: 'rambol',
     });
+    expect(matchesByDigits.has('259')).toBe(false);
+    expect(matchesByDigits.get('bad')).toMatchObject({ isMatched: true, primaryType: null });
   });
 
-  it('excludes trashed entries and recomputes when a result is corrected', () => {
-    const entries = [
-      { digits: '247' },
-      { digits: '259', deletedAt: '2026-12-23T10:00:00.000Z' },
-    ];
-    const initial = buildCollectionResultsIndex(entries, [
-      { id: 'r1', drawDate: '2026-12-20', result: ['2', '4', '7'] },
+  it('uses stored match data rather than recalculating after a loaded Result changes', () => {
+    const entry = {
+      digits: '247',
+      match: { resultId: 'r1', drawDate: '2026-12-20', numbers: '247' },
+    };
+    const before = buildCollectionResultsIndex([entry], [
+      { id: 'r1', drawDate: '2026-12-20', result: '247' },
     ]);
-    const corrected = buildCollectionResultsIndex(entries, [
-      { id: 'r1', drawDate: '2026-12-20', result: ['2', '5', '9'] },
+    const after = buildCollectionResultsIndex([entry], [
+      { id: 'r1', drawDate: '2026-12-20', result: '259' },
     ]);
 
-    expect(initial.summary).toEqual({
-      totalCount: 1,
-      matchedCount: 1,
-      exactCount: 1,
-      rambolCount: 0,
-    });
-    expect(corrected.summary).toEqual({
-      totalCount: 1,
-      matchedCount: 0,
-      exactCount: 0,
-      rambolCount: 0,
+    expect(before.summary).toEqual(after.summary);
+    expect(after.matchesByDigits.get('247')).toMatchObject({
+      isMatched: true,
+      primaryType: 'exact',
+      latestMatch: { combination: '247' },
     });
   });
 
@@ -133,12 +127,19 @@ describe('buildCollectionResultsIndex', () => {
       { digits: '259', addedAt: '2026-12-22T10:00:00.000Z' },
       { digits: '007', addedAt: '2026-12-23T10:00:00.000Z' },
     ];
-    const { matchesByDigits } = buildCollectionResultsIndex(entries, results);
+    const { matchesByDigits } = buildCollectionResultsIndex(entries.map((entry) => ({
+      ...entry,
+      match: entry.digits === '247'
+        ? { resultId: 'r247', drawDate: '2026-12-21', numbers: '247' }
+        : entry.digits === '007'
+          ? { resultId: 'r007', drawDate: '2026-12-22', numbers: '700' }
+          : undefined,
+    })), results);
 
     expect(sortCollectionEntries(entries, matchesByDigits, 'recentlyMatched').map((entry) => entry.digits))
       .toEqual(['007', '247', '259']);
     expect(sortCollectionEntries(entries, matchesByDigits, 'mostFrequentlyMatched').map((entry) => entry.digits))
-      .toEqual(['247', '007', '259']);
+      .toEqual(['007', '247', '259']);
     expect(entries.map((entry) => entry.digits)).toEqual(['247', '259', '007']);
   });
 });

@@ -160,6 +160,30 @@ describe('reusable Tag and Taggable API', () => {
     expect(__dbState.taggables.size).toBe(0);
   });
 
+  it('leaves persisted match metadata unchanged when tags are edited or assigned', async () => {
+    const entry = await save('matched', '247');
+    Object.assign(__dbState.collectionRows.get(entry.id), {
+      matched_result_id: 'historical-result',
+      matched_draw_date: '2025-11-12',
+      matched_game_code: '3D',
+      matched_at: '2025-11-13T00:00:00.000Z',
+      matched_result_numbers: '247',
+    });
+    const before = { ...__dbState.collectionRows.get(entry.id) };
+    const tag = await Tag.create({ name: 'Historical' });
+
+    await Taggable.attach('collection_item', entry.id, [tag.id]);
+    await Tag.update(tag.id, { name: 'Renamed historical tag' });
+
+    expect(__dbState.collectionRows.get(entry.id)).toMatchObject({
+      matched_result_id: before.matched_result_id,
+      matched_draw_date: before.matched_draw_date,
+      matched_game_code: before.matched_game_code,
+      matched_at: before.matched_at,
+      matched_result_numbers: before.matched_result_numbers,
+    });
+  });
+
   it('deleting a tag never deletes its Collection item', async () => {
     const entry = await save('one', '001');
     const tag = await Tag.create({ name: 'Temporary' });

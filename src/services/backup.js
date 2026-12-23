@@ -12,6 +12,11 @@
 
 import { buildCollectionRow } from '@/features/collection/database/collection-repository';
 import {
+  COLLECTION_BASE_TABLE_COLUMNS,
+  COLLECTION_MATCH_COLUMNS,
+  COLLECTION_MATCH_SNAPSHOT_COLUMNS,
+} from '@/features/collection/database/collection-schema';
+import {
   RESULT_CORRECTIONS_TABLE_COLUMNS,
   LEGACY_RESULTS_TABLE_COLUMNS,
   RESULTS_SCHEMA_VERSION,
@@ -51,6 +56,39 @@ const LEGACY_RESULTS_COLUMNS_V1 = LEGACY_RESULTS_TABLE_COLUMNS.filter(
 
 function serializeBackup(backup) {
   return JSON.stringify(backup, null, 2);
+}
+
+function isCompatibleCollectionColumns(columns) {
+  if (
+    !Array.isArray(columns) ||
+    columns.length < COLLECTION_BASE_TABLE_COLUMNS.length ||
+    COLLECTION_BASE_TABLE_COLUMNS.some((column, index) => columns[index] !== column)
+  ) {
+    return false;
+  }
+
+  const optionalColumns = [...COLLECTION_MATCH_COLUMNS, ...COLLECTION_MATCH_SNAPSHOT_COLUMNS];
+  let previousIndex = -1;
+  for (const column of columns.slice(COLLECTION_BASE_TABLE_COLUMNS.length)) {
+    const index = optionalColumns.indexOf(column);
+    if (index <= previousIndex) return false;
+    previousIndex = index;
+  }
+  return true;
+}
+
+function normalizeCollectionTable(table, spec) {
+  const indexes = new Map(table.columns.map((column, index) => [column, index]));
+  return normalizeTable({
+    table: table.table,
+    columns: spec.columns,
+    rows: table.rows.map((row) =>
+      spec.columns.map((column) => {
+        const index = indexes.get(column);
+        return index === undefined ? null : row[index];
+      })
+    ),
+  });
 }
 
 export { serializeBackup };
@@ -99,6 +137,7 @@ function isValidEntry(entry) {
   }
   if (entry.id !== undefined && (typeof entry.id !== 'string' || entry.id.length === 0)) return false;
   if (entry.isFavorite !== undefined && typeof entry.isFavorite !== 'boolean') return false;
+  if (entry.match !== undefined && !isPlainObject(entry.match)) return false;
   return true;
 }
 
@@ -121,6 +160,7 @@ function normalizeEntry(entry) {
   if (entry.id !== undefined) normalized.id = entry.id;
   if (entry.isFavorite !== undefined) normalized.isFavorite = entry.isFavorite;
   if (entry.addedAt !== undefined) normalized.addedAt = entry.addedAt;
+  if (entry.match !== undefined) normalized.match = entry.match;
   return normalized;
 }
 
@@ -412,6 +452,18 @@ function parseDatabase(database) {
         columns: spec.columns,
         rows: [],
       });
+      continue;
+    }
+    if (name === 'collection_items') {
+      if (!isPlainObject(sourceTable)) {
+        return { error: `Backup table ${name} is invalid.` };
+      }
+      if (!isCompatibleCollectionColumns(sourceTable.columns)) {
+        return { error: `Backup table ${name} has incompatible columns.` };
+      }
+      const error = tableError(name, { ...spec, columns: sourceTable.columns }, sourceTable);
+      if (error) return { error };
+      tables[name] = normalizeCollectionTable(sourceTable, spec);
       continue;
     }
     const error = tableError(name, spec, sourceTable);

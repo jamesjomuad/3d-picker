@@ -37,12 +37,17 @@ import { coordinatesFor } from '../../../services/activity-log/activity-log-util
 
 const SELECT_COLUMNS = `id, combination, coordinates, added_at, is_favorite, source_json,
   matched_result_id, matched_draw_date, matched_game_code, matched_at,
-  (SELECT COALESCE(matchedCorrection.correctedResult, matchedResult.result)
+  COALESCE(${COLLECTION_TABLE_NAME}.matched_result_numbers,
+    (SELECT COALESCE(matchedCorrection.correctedResult, matchedResult.result)
      FROM results_v2 AS matchedResult
      LEFT JOIN result_corrections AS matchedCorrection
        ON matchedCorrection.drawId = matchedResult.id
     WHERE matchedResult.id = ${COLLECTION_TABLE_NAME}.matched_result_id
-  ) AS matched_result_numbers,
+  )) AS matched_result_numbers,
+  (SELECT matchedResult.slot
+     FROM results_v2 AS matchedResult
+    WHERE matchedResult.id = ${COLLECTION_TABLE_NAME}.matched_result_id
+  ) AS matched_result_time,
   deleted_at`;
 const SQLITE_BUSY_RETRY_DELAYS_MS = [100, 200, 400, 800, 1600];
 const SOURCE_KEYS = Object.freeze([
@@ -150,6 +155,22 @@ function parseCollectionSource(value) {
   }
 }
 
+function normalizeCollectionMatch(match) {
+  if (!match || typeof match !== 'object' || typeof match.resultId !== 'string' || !match.resultId) {
+    return null;
+  }
+
+  return {
+    resultId: match.resultId,
+    drawDate: typeof match.drawDate === 'string' ? match.drawDate : '',
+    gameCode: typeof match.gameCode === 'string' ? match.gameCode : null,
+    at: typeof match.at === 'string' ? match.at : null,
+    ...(typeof match.numbers === 'string' && /^\d{3}$/.test(match.numbers)
+      ? { numbers: match.numbers }
+      : {}),
+  };
+}
+
 /**
  * Builds a complete collection row from a domain entry.
  * Used when migrating v1 backups, whose entries predate raw table dumps.
@@ -172,6 +193,11 @@ export function buildCollectionRow(entry, now = new Date().toISOString()) {
     created_at: timestamp,
     updated_at: timestamp,
     source_json: serializeCollectionSource(normalized.source),
+    matched_result_id: normalized.match?.resultId ?? null,
+    matched_draw_date: normalized.match?.drawDate ?? null,
+    matched_game_code: normalized.match?.gameCode ?? null,
+    matched_at: normalized.match?.at ?? null,
+    matched_result_numbers: normalized.match?.numbers ?? null,
   };
 }
 
@@ -204,6 +230,7 @@ export function normalizeCollectionEntry(entry) {
       : createCollectionId({ digits: entry.digits, path, addedAt });
 
   const source = normalizeCollectionSource(entry.source);
+  const match = normalizeCollectionMatch(entry.match);
   return {
     id,
     digits: entry.digits,
@@ -211,6 +238,7 @@ export function normalizeCollectionEntry(entry) {
     addedAt,
     isFavorite: entry.isFavorite === true || entry.isFavorite === 1,
     ...(source ? { source } : {}),
+    ...(match ? { match } : {}),
   };
 }
 
@@ -231,6 +259,9 @@ function rowToEntry(row) {
         at: typeof row.matched_at === 'string' ? row.matched_at : null,
         ...(typeof row.matched_result_numbers === 'string'
           ? { numbers: row.matched_result_numbers }
+          : {}),
+        ...(typeof row.matched_result_time === 'string'
+          ? { drawTime: row.matched_result_time }
           : {}),
       }
     : undefined;
@@ -288,8 +319,9 @@ async function setMetadata(db, key, value) {
 async function insertEntryTracked(db, entry, now = new Date().toISOString(), onlyNew = false) {
   const result = await db.runAsync(
     `INSERT INTO ${COLLECTION_TABLE_NAME}
-      (id, combination, coordinates, search_text, added_at, is_favorite, created_at, updated_at, source_json)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+      (id, combination, coordinates, search_text, added_at, is_favorite, created_at, updated_at, source_json,
+       matched_result_id, matched_draw_date, matched_game_code, matched_at, matched_result_numbers)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
      ON CONFLICT(combination) DO NOTHING`,
     [
       entry.id,
@@ -301,6 +333,11 @@ async function insertEntryTracked(db, entry, now = new Date().toISOString(), onl
       now,
       now,
       serializeCollectionSource(entry.source),
+      entry.match?.resultId ?? null,
+      entry.match?.drawDate ?? null,
+      entry.match?.gameCode ?? null,
+      entry.match?.at ?? null,
+      entry.match?.numbers ?? null,
     ]
   );
 
@@ -494,6 +531,7 @@ export async function getCollectionEntriesByDigits(combinations) {
 export async function saveCollectionEntry(entry, options = {}) {
   const normalized = normalizeCollectionEntry({
     ...entry,
+    match: undefined,
     addedAt: hasValidTimestamp(entry?.addedAt)
       ? entry.addedAt
       : new Date().toISOString(),
@@ -535,6 +573,7 @@ export async function saveCollectionEntries(entries, options = {}) {
   for (const raw of entries ?? []) {
     const entry = normalizeCollectionEntry({
       ...raw,
+      match: undefined,
       addedAt: hasValidTimestamp(raw?.addedAt)
         ? raw.addedAt
         : new Date().toISOString(),
@@ -635,7 +674,7 @@ export async function updateCollectionEntry(id, candidate) {
     existingEntry?.match?.numbers &&
     !combinationsMatch(candidate.digits, existingEntry.match.numbers);
   const clearMatchColumns = clearMatch
-    ? ', matched_result_id = NULL, matched_draw_date = NULL, matched_game_code = NULL, matched_at = NULL'
+    ? ', matched_result_id = NULL, matched_draw_date = NULL, matched_game_code = NULL, matched_at = NULL, matched_result_numbers = NULL'
     : '';
   // Spatie-style diff: only fields that really changed are logged.
   const oldValues = {};
@@ -1089,7 +1128,8 @@ export async function replaceCollectionEntries(entries) {
 }
 
 const MATCH_UPDATE_SQL = `UPDATE ${COLLECTION_TABLE_NAME}
-   SET matched_result_id = ?, matched_draw_date = ?, matched_game_code = ?, matched_at = ?
+   SET matched_result_id = ?, matched_draw_date = ?, matched_game_code = ?, matched_at = ?,
+       matched_result_numbers = ?
    WHERE id = ?`;
 
 async function writeMatch(db, entryId, match) {
@@ -1098,6 +1138,7 @@ async function writeMatch(db, entryId, match) {
     match?.drawDate ?? null,
     match?.gameCode ?? null,
     match?.at ?? null,
+    match?.numbers ?? null,
     entryId,
   ]);
 }
@@ -1184,7 +1225,8 @@ export async function reconcileMatchesForUpdatedResults(updatedRecords) {
       const gameCode = record.gameCode ?? null;
       const drifted =
         (entry.match.drawDate ?? '') !== drawDate ||
-        (entry.match.gameCode ?? null) !== gameCode;
+        (entry.match.gameCode ?? null) !== gameCode ||
+        (entry.match.numbers ?? null) !== record.numbers;
       const match = {
         resultId: entry.match.resultId,
         drawDate,

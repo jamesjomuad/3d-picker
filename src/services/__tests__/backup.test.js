@@ -1,12 +1,16 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
 import { __database, __dbState } from '../../../test/expo-sqlite-mock';
-import { buildCollectionRow } from '@/features/collection/database/collection-repository';
+import {
+  buildCollectionRow,
+  getCollectionSnapshot,
+} from '@/features/collection/database/collection-repository';
 import {
   getResultsDatabase,
   resetResultsDatabaseForTests,
 } from '@/features/results/database/results-database';
 import {
+  COLLECTION_BASE_TABLE_COLUMNS,
   COLLECTION_METADATA_TABLE_COLUMNS,
   COLLECTION_TABLE_COLUMNS,
 } from '@/features/collection/database/collection-schema';
@@ -341,6 +345,100 @@ describe('backup service', () => {
     expect(backup.data.database.tables.taggables.rows).toEqual([
       TAGGABLES_TABLE_COLUMNS.map((column) => assignment[column] ?? null),
     ]);
+  });
+
+  it('round-trips stored Exact and Rambol match records without recalculating them', async () => {
+    seedResult(resultRow({
+      id: 'exact-result',
+      draw_date: '2025-11-12',
+      numbers: '247',
+    }));
+    seedResult(resultRow({
+      id: 'rambol-result',
+      draw_date: '2025-11-13',
+      numbers: '925',
+    }));
+    seedCollection({
+      ...ENTRY,
+      id: 'exact-pick',
+      digits: '247',
+      match: {
+        resultId: 'exact-result',
+        drawDate: '2025-11-12',
+        gameCode: '3D',
+        at: '2025-11-13T00:00:00.000Z',
+        numbers: '247',
+      },
+    });
+    seedCollection({
+      ...ENTRY,
+      id: 'rambol-pick',
+      digits: '259',
+      match: {
+        resultId: 'rambol-result',
+        drawDate: '2025-11-13',
+        gameCode: '3D',
+        at: '2025-11-14T00:00:00.000Z',
+        numbers: '925',
+      },
+    });
+
+    const backup = await createBackup();
+    const parsed = parseDocument(backup);
+    const matchNumberIndex = parsed.data.database.tables.collection_items.columns.indexOf(
+      'matched_result_numbers'
+    );
+    expect(parsed.data.database.tables.collection_items.rows.map((row) => row[matchNumberIndex]))
+      .toEqual(['247', '925']);
+
+    await restoreBackup(parsed);
+    const { entries } = await getCollectionSnapshot();
+
+    expect(entries.map(({ id, match }) => ({ id, match }))).toEqual(expect.arrayContaining([
+      {
+        id: 'exact-pick',
+        match: expect.objectContaining({
+          resultId: 'exact-result',
+          drawDate: '2025-11-12',
+          numbers: '247',
+        }),
+      },
+      {
+        id: 'rambol-pick',
+        match: expect.objectContaining({
+          resultId: 'rambol-result',
+          drawDate: '2025-11-13',
+          numbers: '925',
+        }),
+      },
+    ]));
+  });
+
+  it('accepts older Collection table layouts without inventing match metadata', async () => {
+    const oldDocument = backupDocument({
+      database: databasePayload({
+        results: [resultRow({ id: 'result-for-pick', numbers: '247' })],
+        collection: [buildCollectionRow({ ...ENTRY, id: 'old-pick', digits: '247' })],
+      }),
+    });
+    const collectionTable = oldDocument.data.database.tables.collection_items;
+    const oldIndexes = COLLECTION_BASE_TABLE_COLUMNS.map((column) =>
+      collectionTable.columns.indexOf(column)
+    );
+    collectionTable.columns = [...COLLECTION_BASE_TABLE_COLUMNS];
+    collectionTable.rows = collectionTable.rows.map((row) => oldIndexes.map((index) => row[index]));
+    oldDocument.data.database.schemaVersion = 12;
+    oldDocument.schemaVersion = 12;
+
+    const parsed = parseDocument(oldDocument);
+    expect(parsed.data.database.tables.collection_items.columns).toEqual(COLLECTION_TABLE_COLUMNS);
+    expect(parsed.data.database.tables.collection_items.rows[0].slice(
+      COLLECTION_BASE_TABLE_COLUMNS.length
+    )).toEqual([null, null, null, null, null]);
+
+    await restoreBackup(parsed);
+    const { entries } = await getCollectionSnapshot();
+    expect(entries[0].match).toBeUndefined();
   });
 
   it('exports empty database tables without inventing records', async () => {

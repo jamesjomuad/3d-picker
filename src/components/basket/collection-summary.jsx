@@ -43,19 +43,21 @@ export function CollectionSummary({ summary, width }) {
 const styles = StyleSheet.create({
   container: {
     flexDirection: 'row',
+    alignItems: 'center',
     justifyContent: 'space-between',
     paddingHorizontal: Spacing.three,
     paddingTop: Spacing.two,
-    paddingBottom: Spacing.three,
+    paddingBottom: Spacing.two,
     borderBottomWidth: StyleSheet.hairlineWidth,
   },
   metric: {
-    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
     gap: Spacing.half,
   },
   value: {
-    fontSize: Typography.size.body,
-    lineHeight: Typography.lineHeight.body,
+    fontSize: Typography.size.caption,
+    lineHeight: Typography.lineHeight.caption,
     fontWeight: Typography.weight.semibold,
     fontVariant: ['tabular-nums'],
   },

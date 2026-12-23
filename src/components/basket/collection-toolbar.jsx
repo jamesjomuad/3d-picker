@@ -12,10 +12,9 @@ import { TagFilterBar } from '@/features/tags/components/tag-filter-bar';
 
 import { CollectionSearchField } from './collection-search-field';
 
-const FILTERS = [
+const COLLECTION_FILTERS = [
   { value: 'all', title: 'All', labelText: 'Show all saved picks' },
   { value: 'favorites', title: 'Favorites', labelText: 'Show favorite picks only' },
-  { value: 'activities', title: 'Activities', labelText: 'Open Collection Activities' },
   { value: 'trash', title: 'Trash', labelText: 'Show deleted picks in Trash' },
 ];
 
@@ -30,7 +29,7 @@ export function CollectionToolbar({
   contentPadding, contentWidth, filter, query, selectionMode, selectedCount,
   totalCount, favoriteCount, trashCount, visibleCount, isTrash,
   allVisibleSelected, onCancelSelection, onSelectAll, onOpenManual, onOpenImport,
-  onStartSelection, onShare, onClearAll, onFilterChange, onQueryChange, onClearQuery,
+  onStartSelection, onShare, onClearAll, onFilterChange, onClearAllFilters, onQueryChange, onClearQuery,
   tags = [], selectedTagIds = [], onToggleTag, onClearTagFilters, onManageTags,
   onOpenActivityLog,
   matchedOnly = false,
@@ -42,9 +41,13 @@ export function CollectionToolbar({
   const insets = useSafeAreaInsets();
   const [searchOpen, setSearchOpen] = useState(false);
   const [moreOpen, setMoreOpen] = useState(false);
+  const [filterOpen, setFilterOpen] = useState(false);
   const [sortOpen, setSortOpen] = useState(false);
   const showSearch = searchOpen || query.length > 0;
   const selectedSort = SORT_OPTIONS.find((option) => option.value === sortBy) ?? SORT_OPTIONS[0];
+  const activeFilterCount = (filter === 'all' ? 0 : 1)
+    + (matchedOnly ? 1 : 0)
+    + selectedTagIds.length;
 
   function toggleSearch() {
     if (showSearch) {
@@ -122,81 +125,56 @@ export function CollectionToolbar({
             autoFocus={searchOpen}
           />
         )}
-        <View style={styles.filterRow} accessibilityRole="tablist">
-          {FILTERS.map(({ value, title, labelText }) => {
-            const isActivities = value === 'activities';
-            const count = value === 'all' ? totalCount : value === 'favorites' ? favoriteCount : value === 'trash' ? trashCount : null;
-            const isActive = filter === value;
-            return (
-              <Pressable
-                key={value}
-                onPress={() => isActivities ? onOpenActivityLog?.() : onFilterChange(value)}
-                accessibilityRole="tab"
-                accessibilityLabel={isActivities ? labelText : `${labelText}, ${count}`}
-                accessibilityState={{ selected: isActive }}
-                style={({ pressed }) => [
-                  styles.filterTab,
-                  { borderBottomColor: isActive ? theme.primary : 'transparent' },
-                  pressed && styles.pressed,
-                ]}>
-                <ThemedText style={[
-                  styles.filterText,
-                  { color: isActive ? theme.text : theme.textSecondary },
-                ]}>
-                  {isActivities ? title : `${title} (${count})`}
+        <View style={styles.filterActions}>
+          <Pressable
+            onPress={() => setFilterOpen(true)}
+            accessibilityRole="button"
+            accessibilityLabel={activeFilterCount > 0
+              ? `Filters, ${activeFilterCount} active`
+              : 'Filters'}
+            accessibilityState={{ selected: activeFilterCount > 0 }}
+            style={({ pressed }) => [
+              styles.filtersButton,
+              {
+                borderColor: activeFilterCount > 0 ? theme.primary : theme.border,
+                backgroundColor: activeFilterCount > 0 ? theme.backgroundSelected : 'transparent',
+              },
+              pressed && styles.pressed,
+            ]}>
+            <AppIcon name="slider.horizontal.3" size="small" tone={activeFilterCount > 0 ? 'primary' : 'textSecondary'} />
+            <ThemedText style={[
+              styles.filtersButtonText,
+              { color: activeFilterCount > 0 ? theme.text : theme.textSecondary },
+            ]}>
+              Filters
+            </ThemedText>
+            {activeFilterCount > 0 ? (
+              <View style={[styles.filterCountBadge, { backgroundColor: theme.primary }]}>
+                <ThemedText style={[styles.filterCountText, { color: theme.primaryText }]}>
+                  {activeFilterCount}
                 </ThemedText>
-              </Pressable>
-            );
-          })}
+              </View>
+            ) : null}
+          </Pressable>
+          <Pressable
+            onPress={() => onOpenActivityLog?.()}
+            accessibilityRole="button"
+            accessibilityLabel="Open Collection Activities"
+            style={({ pressed }) => [styles.activityButton, pressed && styles.pressed]}>
+            <ThemedText themeColor="textSecondary" style={styles.activityText}>Activities</ThemedText>
+          </Pressable>
+          <View style={styles.flexSpacer} />
+          <Pressable
+            onPress={() => setSortOpen(true)}
+            accessibilityRole="button"
+            accessibilityLabel={`Sort: ${selectedSort.label}`}
+            style={({ pressed }) => [styles.sortButton, pressed && styles.pressed]}>
+            <AppIcon name="sort" size="small" tone="textSecondary" />
+            <ThemedText themeColor="textSecondary" style={styles.sortText}>
+              {selectedSort.label}
+            </ThemedText>
+          </Pressable>
         </View>
-        {!isTrash && !selectionMode ? (
-          <View style={styles.matchControls}>
-            <Pressable
-              onPress={() => onMatchedOnlyChange?.(!matchedOnly)}
-              accessibilityRole="checkbox"
-              accessibilityLabel="Show matched combinations only"
-              accessibilityState={{ checked: matchedOnly }}
-              style={({ pressed }) => [
-                styles.matchToggle,
-                {
-                  borderColor: matchedOnly ? theme.primary : theme.border,
-                  backgroundColor: matchedOnly ? theme.backgroundSelected : 'transparent',
-                },
-                pressed && styles.pressed,
-              ]}>
-              <AppIcon
-                name={matchedOnly ? 'checkmark.circle' : 'slider.horizontal.3'}
-                size="small"
-                tone={matchedOnly ? 'primary' : 'textSecondary'}
-              />
-              <ThemedText
-                style={[
-                  styles.matchToggleText,
-                  { color: matchedOnly ? theme.text : theme.textSecondary },
-                ]}>
-                Matched only
-              </ThemedText>
-            </Pressable>
-            <Pressable
-              onPress={() => setSortOpen(true)}
-              accessibilityRole="button"
-              accessibilityLabel={`Sort: ${selectedSort.label}`}
-              style={({ pressed }) => [styles.sortButton, pressed && styles.pressed]}>
-              <AppIcon name="sort" size="small" tone="textSecondary" />
-              <ThemedText themeColor="textSecondary" style={styles.sortText}>
-                {selectedSort.label}
-              </ThemedText>
-            </Pressable>
-          </View>
-        ) : null}
-        {!isTrash && (
-          <TagFilterBar
-            tags={tags}
-            selectedIds={selectedTagIds}
-            onToggle={onToggleTag}
-            onClear={onClearTagFilters}
-          />
-        )}
       </View>
       <Modal visible={moreOpen && !selectionMode} transparent animationType="fade" onRequestClose={() => setMoreOpen(false)}>
         <Pressable style={styles.backdrop} onPress={() => setMoreOpen(false)} accessibilityRole="button" accessibilityLabel="Close Collection actions">
@@ -211,6 +189,142 @@ export function CollectionToolbar({
               {!isTrash && totalCount > 0 && <MenuAction label="Clear All" icon="trash" onPress={() => chooseAction(onClearAll)} destructive />}
             </ScrollView>
             <MenuAction label="Cancel" icon="xmark" onPress={() => setMoreOpen(false)} />
+          </View>
+        </Pressable>
+      </Modal>
+      <Modal
+        visible={filterOpen}
+        transparent
+        animationType="slide"
+        onRequestClose={() => setFilterOpen(false)}
+        testID="collection-filter-interface">
+        <Pressable
+          style={styles.backdrop}
+          onPress={() => setFilterOpen(false)}
+          accessibilityRole="button"
+          accessibilityLabel="Close filters">
+          <View
+            style={[
+              styles.filterSheet,
+              {
+                backgroundColor: theme.backgroundElement,
+                paddingBottom: insets.bottom + Spacing.three,
+              },
+            ]}
+            onStartShouldSetResponder={() => true}>
+            <View style={[styles.filterHeader, { borderBottomColor: theme.border }]}>
+              <View style={styles.filterHeading}>
+                <ThemedText style={styles.filterTitle}>Filters</ThemedText>
+                <ThemedText themeColor="textSecondary" style={styles.filterSubtitle}>
+                  {activeFilterCount === 0 ? 'No filters applied' : `${activeFilterCount} active`}
+                </ThemedText>
+              </View>
+              <Button
+                size="sm"
+                variant="ghost"
+                disabled={activeFilterCount === 0}
+                onPress={onClearAllFilters}>
+                Clear all
+              </Button>
+              <IconButton
+                symbol="xmark"
+                accessibilityLabel="Close filters"
+                onPress={() => setFilterOpen(false)}
+              />
+            </View>
+            <ScrollView
+              contentContainerStyle={styles.filterContent}
+              keyboardShouldPersistTaps="handled">
+              <View style={styles.filterSection}>
+                <ThemedText style={styles.filterSectionTitle}>Collection</ThemedText>
+                <View style={styles.collectionOptions}>
+                  {COLLECTION_FILTERS.map(({ value, title, labelText }) => {
+                    const count = value === 'all'
+                      ? totalCount
+                      : value === 'favorites' ? favoriteCount : trashCount;
+                    const selected = filter === value;
+                    return (
+                      <FilterOption
+                        key={value}
+                        label={`${title} (${count})`}
+                        accessibilityLabel={`${labelText}, ${count}`}
+                        selected={selected}
+                        onPress={() => onFilterChange(value)}
+                      />
+                    );
+                  })}
+                </View>
+              </View>
+              <View style={styles.filterSection}>
+                <ThemedText style={styles.filterSectionTitle}>Results</ThemedText>
+                <Pressable
+                  onPress={() => onMatchedOnlyChange?.(!matchedOnly)}
+                  disabled={isTrash}
+                  accessibilityRole="checkbox"
+                  accessibilityLabel="Show matched combinations only"
+                  accessibilityState={{ checked: matchedOnly, disabled: isTrash }}
+                  style={({ pressed }) => [
+                    styles.matchToggle,
+                    {
+                      borderColor: matchedOnly ? theme.primary : theme.border,
+                      backgroundColor: matchedOnly ? theme.backgroundSelected : 'transparent',
+                      opacity: isTrash ? 0.55 : 1,
+                    },
+                    pressed && !isTrash && styles.pressed,
+                  ]}>
+                  <AppIcon
+                    name={matchedOnly ? 'checkmark.circle' : 'slider.horizontal.3'}
+                    size="small"
+                    tone={matchedOnly ? 'primary' : 'textSecondary'}
+                  />
+                  <View style={styles.matchToggleCopy}>
+                    <ThemedText style={[
+                      styles.matchToggleText,
+                      { color: matchedOnly ? theme.text : theme.textSecondary },
+                    ]}>
+                      Matched only
+                    </ThemedText>
+                    <ThemedText themeColor="textSecondary" style={styles.filterHint}>
+                      Exact or Rambol matches in loaded Results
+                    </ThemedText>
+                  </View>
+                </Pressable>
+                {isTrash ? (
+                  <ThemedText themeColor="textSecondary" style={styles.filterHint}>
+                    Match filters are not applied while viewing Trash.
+                  </ThemedText>
+                ) : null}
+              </View>
+              {!isTrash ? (
+                <View style={styles.filterSection}>
+                  <View style={styles.tagSectionHeading}>
+                    <ThemedText style={styles.filterSectionTitle}>Tags</ThemedText>
+                    {selectedTagIds.length > 0 ? (
+                      <ThemedText themeColor="textSecondary" style={styles.filterHint}>
+                        {`${selectedTagIds.length} selected`}
+                      </ThemedText>
+                    ) : null}
+                  </View>
+                  {tags.length > 0 ? (
+                    <>
+                      <ThemedText themeColor="textSecondary" style={styles.filterHint}>
+                        Show picks with any selected tag.
+                      </ThemedText>
+                      <TagFilterBar
+                        tags={tags}
+                        selectedIds={selectedTagIds}
+                        onToggle={onToggleTag}
+                        onClear={onClearTagFilters}
+                      />
+                    </>
+                  ) : (
+                    <ThemedText themeColor="textSecondary" style={styles.filterHint}>
+                      No tags yet. Create tags from More Collection actions.
+                    </ThemedText>
+                  )}
+                </View>
+              ) : null}
+            </ScrollView>
           </View>
         </Pressable>
       </Modal>
@@ -233,6 +347,33 @@ export function CollectionToolbar({
         </Pressable>
       </Modal>
     </View>
+  );
+}
+
+function FilterOption({ label, accessibilityLabel, selected, onPress }) {
+  const theme = useTheme();
+  return (
+    <Pressable
+      onPress={onPress}
+      accessibilityRole="radio"
+      accessibilityLabel={accessibilityLabel}
+      accessibilityState={{ selected }}
+      style={({ pressed }) => [
+        styles.filterOption,
+        {
+          borderColor: selected ? theme.primary : theme.border,
+          backgroundColor: selected ? theme.backgroundSelected : 'transparent',
+        },
+        pressed && styles.pressed,
+      ]}>
+      <AppIcon name={selected ? 'checkmark.circle' : 'circle'} size="small" tone={selected ? 'primary' : 'textSecondary'} />
+      <ThemedText style={[
+        styles.filterOptionText,
+        { color: selected ? theme.text : theme.textSecondary },
+      ]}>
+        {label}
+      </ThemedText>
+    </Pressable>
   );
 }
 
@@ -272,16 +413,34 @@ const styles = StyleSheet.create({
   headerTitle: { flex: 1, minWidth: 0 },
   headerTitleText: { fontSize: Typography.size.title, lineHeight: Typography.lineHeight.title, fontWeight: Typography.weight.semibold },
   headerActions: { flexDirection: 'row', alignItems: 'center', gap: Spacing.one },
-  filterRow: { flexDirection: 'row', flexWrap: 'wrap', marginTop: Spacing.one },
-  filterTab: { minHeight: TouchTarget, paddingHorizontal: Spacing.two, borderBottomWidth: 2, alignItems: 'center', justifyContent: 'center' },
-  filterText: { fontSize: Typography.size.body, fontWeight: Typography.weight.semibold },
-  matchControls: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: Spacing.two, minHeight: TouchTarget },
-  matchToggle: { minHeight: 36, flexDirection: 'row', alignItems: 'center', gap: Spacing.one, borderWidth: 1, borderRadius: BorderRadius.full, paddingHorizontal: Spacing.two },
+  filterActions: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: Spacing.one, marginTop: Spacing.one, minHeight: TouchTarget },
+  filtersButton: { minHeight: TouchTarget, flexDirection: 'row', alignItems: 'center', gap: Spacing.one, borderWidth: 1, borderRadius: BorderRadius.full, paddingHorizontal: Spacing.two },
+  filtersButtonText: { fontSize: Typography.size.caption, fontWeight: Typography.weight.semibold },
+  filterCountBadge: { minWidth: 18, height: 18, alignItems: 'center', justifyContent: 'center', paddingHorizontal: Spacing.one, borderRadius: BorderRadius.full },
+  filterCountText: { fontSize: Typography.size.caption - 2, lineHeight: Typography.lineHeight.caption - 4, fontWeight: Typography.weight.semibold, fontVariant: ['tabular-nums'] },
+  activityButton: { minHeight: TouchTarget, justifyContent: 'center', paddingHorizontal: Spacing.two },
+  activityText: { fontSize: Typography.size.caption, fontWeight: Typography.weight.semibold },
+  flexSpacer: { flex: 1 },
+  matchToggle: { minHeight: TouchTarget, flexDirection: 'row', alignItems: 'center', gap: Spacing.two, borderWidth: 1, borderRadius: BorderRadius.md, paddingHorizontal: Spacing.two },
+  matchToggleCopy: { flex: 1, gap: Spacing.half },
   matchToggleText: { fontSize: Typography.size.caption, fontWeight: Typography.weight.semibold },
   sortButton: { minHeight: TouchTarget, flexDirection: 'row', alignItems: 'center', gap: Spacing.one, paddingHorizontal: Spacing.one },
   sortText: { fontSize: Typography.size.caption },
   backdrop: { flex: 1, justifyContent: 'flex-end', backgroundColor: 'rgba(0,0,0,0.5)' },
   menu: { maxHeight: '80%', paddingTop: Spacing.two, paddingHorizontal: Spacing.three, borderTopLeftRadius: BorderRadius.lg, borderTopRightRadius: BorderRadius.lg },
+  filterSheet: { maxHeight: '85%', paddingHorizontal: Spacing.three, paddingTop: Spacing.three, borderTopLeftRadius: BorderRadius.lg, borderTopRightRadius: BorderRadius.lg },
+  filterHeader: { flexDirection: 'row', alignItems: 'center', gap: Spacing.one, paddingBottom: Spacing.two, borderBottomWidth: StyleSheet.hairlineWidth },
+  filterHeading: { flex: 1, gap: Spacing.half },
+  filterTitle: { fontSize: Typography.size.subtitle, fontWeight: Typography.weight.semibold },
+  filterSubtitle: { fontSize: Typography.size.caption },
+  filterContent: { gap: Spacing.four, paddingTop: Spacing.three, paddingBottom: Spacing.three },
+  filterSection: { gap: Spacing.one },
+  filterSectionTitle: { fontSize: Typography.size.body, fontWeight: Typography.weight.semibold },
+  collectionOptions: { flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.one },
+  filterOption: { minHeight: TouchTarget, flexDirection: 'row', alignItems: 'center', gap: Spacing.one, borderWidth: 1, borderRadius: BorderRadius.full, paddingHorizontal: Spacing.two },
+  filterOptionText: { fontSize: Typography.size.caption, fontWeight: Typography.weight.semibold },
+  filterHint: { fontSize: Typography.size.caption, lineHeight: Typography.lineHeight.caption },
+  tagSectionHeading: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: Spacing.two },
   menuTitle: { fontWeight: Typography.weight.semibold, paddingVertical: Spacing.two },
   menuAction: { minHeight: TouchTarget, flexDirection: 'row', alignItems: 'center', gap: Spacing.three, paddingHorizontal: Spacing.one },
   pressed: { opacity: 0.7 },

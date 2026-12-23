@@ -582,7 +582,7 @@ export const useResultsStore = create((set, get) => ({
    * @param {Object} updates
    * @returns {Promise<void>}
    */
-  _reload: async (updates = {}) => {
+  _reload: async (updates = {}, { skipLegacyImport = false } = {}) => {
     if (get().sumFilter) {
       const generation = nextFilterGeneration();
       const [, syncState] = await Promise.all([
@@ -602,6 +602,7 @@ export const useResultsStore = create((set, get) => ({
     const snapshot = await getResultsSnapshot({
       ...resultFilters(state),
       ...(state.searchQuery ? { searchLimit: Math.max(SEARCH_RESULTS_PAGE_SIZE, loadedSearchDates) } : {}),
+      skipLegacyImport,
     });
     if (generation !== filterGeneration) {
       set({

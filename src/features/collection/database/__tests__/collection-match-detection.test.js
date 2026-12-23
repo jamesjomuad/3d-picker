@@ -89,6 +89,22 @@ beforeEach(() => {
 });
 
 describe('collection match detection', () => {
+  it('does not match a new Collection entry against Results already in the database', async () => {
+    await upsertRecords([makeRecord()]);
+
+    const entry = await seedEntry({
+      match: {
+        resultId: 'v2-source-1001',
+        drawDate: '2026-11-27',
+        numbers: '037',
+      },
+    });
+
+    expect(entry.match).toBeUndefined();
+    expect(__dbState.collectionRows.get('item-a').matched_result_id).toBeNull();
+    expect((await getCollectionSnapshot()).entries[0].match).toBeUndefined();
+  });
+
   it('persists a match and queues one toast when a new result is inserted', async () => {
     await seedEntry();
 
@@ -101,7 +117,9 @@ describe('collection match detection', () => {
       resultId: 'v2-source-1001',
       drawDate: '2026-11-27',
       gameCode: '3d_lotto_2pm',
+      numbers: '037',
     });
+    expect(__dbState.collectionRows.get('item-a').matched_result_numbers).toBe('037');
     expect(entries[0].match.at).toEqual(expect.any(String));
 
     const toast = flushMatchNotification();

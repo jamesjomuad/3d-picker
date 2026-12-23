@@ -7,8 +7,8 @@
 export const COLLECTION_TABLE_NAME = 'collection_items';
 export const COLLECTION_METADATA_TABLE_NAME = 'collection_metadata';
 
-/** Column order for full-row backup export and restore. Keep in schema order. */
-export const COLLECTION_TABLE_COLUMNS = Object.freeze([
+/** Base Collection columns kept for compatibility with older backups. */
+export const COLLECTION_BASE_TABLE_COLUMNS = Object.freeze([
   'id',
   'combination',
   'coordinates',
@@ -18,6 +18,24 @@ export const COLLECTION_TABLE_COLUMNS = Object.freeze([
   'created_at',
   'updated_at',
   'source_json',
+]);
+
+export const COLLECTION_MATCH_COLUMNS = Object.freeze([
+  'matched_result_id',
+  'matched_draw_date',
+  'matched_game_code',
+  'matched_at',
+]);
+
+export const COLLECTION_MATCH_SNAPSHOT_COLUMNS = Object.freeze([
+  'matched_result_numbers',
+]);
+
+/** Column order for full-row backup export and restore. Keep in schema order. */
+export const COLLECTION_TABLE_COLUMNS = Object.freeze([
+  ...COLLECTION_BASE_TABLE_COLUMNS,
+  ...COLLECTION_MATCH_COLUMNS,
+  ...COLLECTION_MATCH_SNAPSHOT_COLUMNS,
 ]);
 
 export const COLLECTION_METADATA_TABLE_COLUMNS = Object.freeze([
@@ -70,22 +88,24 @@ export const COLLECTION_SOURCE_MIGRATION_STATEMENTS = Object.freeze([
   ADD_COLLECTION_SOURCE_SQL,
 ]);
 
-/**
- * Match columns live outside COLLECTION_TABLE_COLUMNS so the backup format
- * stays frozen for existing backups. Fresh restores leave them NULL.
- */
-export const COLLECTION_MATCH_COLUMNS = Object.freeze([
-  'matched_result_id',
-  'matched_draw_date',
-  'matched_game_code',
-  'matched_at',
-]);
-
 export const COLLECTION_MATCH_MIGRATION_STATEMENTS = Object.freeze(
   COLLECTION_MATCH_COLUMNS.map(
     (column) => `ALTER TABLE collection_items ADD COLUMN ${column} TEXT;`
   ),
 );
+
+export const COLLECTION_MATCH_SNAPSHOT_MIGRATION_STATEMENTS = Object.freeze([
+  'ALTER TABLE collection_items ADD COLUMN matched_result_numbers TEXT;',
+  `UPDATE collection_items
+      SET matched_result_numbers = (
+        SELECT COALESCE(matchedCorrection.correctedResult, matchedResult.result)
+          FROM results_v2 AS matchedResult
+          LEFT JOIN result_corrections AS matchedCorrection
+            ON matchedCorrection.drawId = matchedResult.id
+         WHERE matchedResult.id = collection_items.matched_result_id
+      )
+    WHERE matched_result_id IS NOT NULL;`,
+]);
 
 /**
  * Trash lives outside COLLECTION_TABLE_COLUMNS so full-row backups keep their

@@ -12,11 +12,10 @@ export default function AppTabs() {
   const scheme = useColorScheme();
   const colors = Colors[scheme === 'dark' ? 'dark' : 'light'];
   const activeEntries = useBasketStore((state) => state.activeEntries);
-  const records = useResultsStore((state) => state.records);
   const loadResults = useResultsStore((state) => state.load);
   const matchedCount = useMemo(
-    () => buildCollectionResultsIndex(activeEntries, records).summary.matchedCount,
-    [activeEntries, records]
+    () => buildCollectionResultsIndex(activeEntries).summary.matchedCount,
+    [activeEntries]
   );
   const contextualSheetVisible = useContextualSheetStore((state) => state.visible);
   const iconColor = scheme === 'dark' ? { selected: colors.primary } : undefined;

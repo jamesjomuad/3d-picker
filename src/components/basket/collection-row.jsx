@@ -58,7 +58,7 @@ const FAVORITE_HIT_SLOP = Math.max(0, (TouchTarget - FAVORITE_ICON_SIZE) / 2);
  * @param {(id: string) => void} [props.onRequestEdit]
  * @param {(id: string) => void} [props.onRequestRemove]
  * @param {(id: string, isFavorite: boolean) => void} [props.onToggleFavorite]
- * @param {Object|null} [props.matchSummary] - match details from loaded Results
+ * @param {Object|null} [props.matchSummary] - details from the persisted match record
  * @param {(digits: string) => void} [props.onShowMatches]
  * @param {boolean} [props.trashed=false] - render Trash actions instead of active ones
  * @param {(id: string) => void} [props.onRestore]
@@ -206,7 +206,7 @@ export const CollectionRow = memo(function CollectionRow({
     ? `Exact · ${matchSummary.exactCount} ${matchSummary.exactCount === 1 ? 'match' : 'matches'} · Rambol · ${matchSummary.rambolCount} ${matchSummary.rambolCount === 1 ? 'match' : 'matches'}`
     : matchType
       ? `${matchType === 'exact' ? 'Exact' : 'Rambol'} · ${matchSummary?.matchCount ?? 1} ${(matchSummary?.matchCount ?? 1) === 1 ? 'match' : 'matches'}`
-      : '';
+      : `${matchSummary?.matchCount ?? 1} saved ${(matchSummary?.matchCount ?? 1) === 1 ? 'match' : 'matches'}`;
   const matchedSuffix = isMatched
     ? `, ${matchCountsLabel}${lastMatchedDate ? `, last matched ${lastMatchedDate}` : ''}`
     : '';
@@ -305,10 +305,15 @@ export const CollectionRow = memo(function CollectionRow({
                       backgroundColor: theme.successSurface,
                       borderColor: theme.success,
                     }
-                  : {
+                  : matchType === 'rambol'
+                    ? {
                       backgroundColor: theme.lotteryBallMuted,
                       borderColor: theme.lotteryBallMutedBorder,
-                    },
+                    }
+                    : {
+                        backgroundColor: theme.backgroundElement,
+                        borderColor: theme.border,
+                      },
               ]}>
               <ThemedText
                 numberOfLines={1}
@@ -318,10 +323,10 @@ export const CollectionRow = memo(function CollectionRow({
                     color:
                       matchType === 'exact'
                         ? theme.success
-                        : theme.lotteryBallMutedText,
+                        : matchType === 'rambol' ? theme.lotteryBallMutedText : theme.textSecondary,
                   },
                 ]}>
-                {matchType === 'exact' ? 'Exact' : 'Rambol'}
+                {matchType === 'exact' ? 'Exact' : matchType === 'rambol' ? 'Rambol' : 'Matched'}
               </ThemedText>
             </View>
           ) : null}

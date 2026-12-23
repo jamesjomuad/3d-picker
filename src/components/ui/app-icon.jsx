@@ -26,6 +26,7 @@ export const SYMBOL_NAMES = {
   collection: { ios: 'list.bullet.rectangle.fill', android: 'list_alt', web: 'list_alt' },
   checkmark: { ios: 'checkmark', android: 'check', web: 'check' },
   'checkmark.circle': { ios: 'checkmark.circle', android: 'check_circle', web: 'check_circle' },
+  circle: { ios: 'circle', android: 'radio_button_unchecked', web: 'radio_button_unchecked' },
   'info.circle': { ios: 'info.circle', android: 'info', web: 'info' },
   'exclamationmark.triangle': { ios: 'exclamationmark.triangle', android: 'warning', web: 'warning' },
   star: { ios: 'star.fill', android: 'star', web: 'star' },

@@ -1154,8 +1154,9 @@ export async function getResultsSnapshot({
   searchQuery = null,
   limit = null,
   searchLimit = SEARCH_RESULTS_PAGE_SIZE,
+  skipLegacyImport = false,
 } = {}) {
-  await importLegacyCacheIfEmpty();
+  if (!skipLegacyImport) await importLegacyCacheIfEmpty();
 
   const metadata = await getSyncMetadata();
   const displayLimit = parseDisplayLimit(

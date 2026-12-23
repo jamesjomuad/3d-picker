@@ -127,7 +127,7 @@ describe('results database initialization', () => {
     expect(sql).toContain('idx_results_game_code');
     expect(sql).toContain('idx_results_slot');
     expect(sql).toContain('CREATE UNIQUE INDEX IF NOT EXISTS idx_results_source_id');
-    expect(__dbState.userVersion).toBe(12);
+    expect(__dbState.userVersion).toBe(13);
     expect(sql).toContain('CREATE TABLE IF NOT EXISTS results_v2');
     expect(sql).toContain('CREATE TABLE IF NOT EXISTS result_corrections');
     expect(sql).toContain('CREATE TABLE IF NOT EXISTS result_manual_entries');
@@ -176,7 +176,7 @@ describe('results database initialization', () => {
     });
     expect(__dbState.rows.has(source.id)).toBe(false);
     expect(__dbState.schemaObjects.has('lotto_results')).toBe(false);
-    expect(__dbState.userVersion).toBe(12);
+    expect(__dbState.userVersion).toBe(13);
   });
 
   it('keeps the legacy table when any record is not present in the v2 table', async () => {
@@ -240,7 +240,7 @@ describe('results database initialization', () => {
     const sql = __database.execAsync.mock.calls.map(([statement]) => statement).join('\n');
     expect(sql).toContain('CREATE TABLE IF NOT EXISTS tags');
     expect(sql).toContain('CREATE TABLE IF NOT EXISTS taggables');
-    expect(__dbState.userVersion).toBe(12);
+    expect(__dbState.userVersion).toBe(13);
   });
 
   it('copies valid legacy rows and recoverable corrections without changing legacy data', async () => {
@@ -315,7 +315,7 @@ describe('results database initialization', () => {
     expect(__dbState.resultsV2.size).toBe(1);
     expect(__dbState.schemaObjects.has('lotto_results')).toBe(false);
     expect(__dbState.rows.size).toBe(0);
-    expect(__dbState.userVersion).toBe(12);
+    expect(__dbState.userVersion).toBe(13);
   });
 });
 
@@ -1115,6 +1115,17 @@ describe('results repository', () => {
     expect(snapshot.gameCodes).toEqual(['3d_lotto_2pm']);
     expect(snapshot.historyCursors).toEqual({ '3d_lotto_2pm': 'legacy-cursor' });
     expect(loadDrawResults).toHaveBeenCalledTimes(1);
+  });
+
+  it('skips legacy-cache import during the Results refresh that follows a backup restore', async () => {
+    await saveCollectionEntries([{ digits: '037', path: [] }]);
+    loadDrawResults.mockResolvedValueOnce({ records: [makeRecord()] });
+
+    await getResultsSnapshot({ skipLegacyImport: true });
+
+    expect(loadDrawResults).not.toHaveBeenCalled();
+    expect(await getRecordCount()).toBe(0);
+    expect((await getCollectionSnapshot()).entries[0].match).toBeUndefined();
   });
 
   it('guards permitted dates and skips unchanged cached rows', async () => {

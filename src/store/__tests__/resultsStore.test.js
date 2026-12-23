@@ -1084,6 +1084,17 @@ describe('useResultsStore month and search filters', () => {
     expect(useResultsStore.getState().isRefreshing).toBe(false);
     expect(useResultsStore.getState().error).toBeNull();
   });
+
+  it('skips legacy Result import while refreshing after a backup restore', async () => {
+    useResultsStore.setState({ isLoaded: true });
+    getResultsSnapshot.mockResolvedValueOnce(snapshot);
+
+    await useResultsStore.getState()._reload({}, { skipLegacyImport: true });
+
+    expect(getResultsSnapshot).toHaveBeenCalledWith(expect.objectContaining({
+      skipLegacyImport: true,
+    }));
+  });
 });
 
 describe('useResultsStore manual corrections', () => {

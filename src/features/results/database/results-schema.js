@@ -9,6 +9,7 @@
 import {
   COLLECTION_MIGRATION_STATEMENTS,
   COLLECTION_MATCH_MIGRATION_STATEMENTS,
+  COLLECTION_MATCH_SNAPSHOT_MIGRATION_STATEMENTS,
   COLLECTION_SOURCE_MIGRATION_STATEMENTS,
   COLLECTION_TRASH_MIGRATION_STATEMENTS,
 } from '../../collection/database/collection-schema';
@@ -16,7 +17,7 @@ import { TAGS_MIGRATION_STATEMENTS } from '../../tags/database/tags-schema';
 import { ACTIVITY_LOG_MIGRATION_STATEMENTS } from '../../../services/activity-log/activity-log-schema';
 
 export const RESULTS_DATABASE_NAME = 'results.db';
-export const RESULTS_SCHEMA_VERSION = 12;
+export const RESULTS_SCHEMA_VERSION = 13;
 export const RESULTS_PAGE_SIZE = 200;
 
 /** Legacy column order for migrations and older backup formats. */
@@ -203,6 +204,7 @@ const MIGRATIONS = Object.freeze({
   10: ['DROP TABLE IF EXISTS lotto_results;'],
   11: [CREATE_RESULT_MANUAL_ENTRIES_TABLE_SQL],
   12: ACTIVITY_LOG_MIGRATION_STATEMENTS,
+  13: COLLECTION_MATCH_SNAPSHOT_MIGRATION_STATEMENTS,
 });
 
 /** Every migration for one schema version. Unknown versions are no-ops. */

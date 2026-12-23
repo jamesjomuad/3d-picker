@@ -52,6 +52,11 @@ const COLLECTION_COLUMNS = [
   'created_at',
   'updated_at',
   'source_json',
+  'matched_result_id',
+  'matched_draw_date',
+  'matched_game_code',
+  'matched_at',
+  'matched_result_numbers',
 ];
 
 const TAG_COLUMNS = [
@@ -89,6 +94,7 @@ const state = {
 };
 
 function getMatchedResultNumbers(row) {
+  if (typeof row.matched_result_numbers === 'string') return row.matched_result_numbers;
   const result = state.resultsV2.get(row.matched_result_id);
   if (!result) return null;
   const correction = state.corrections.get(row.matched_result_id);
@@ -357,7 +363,11 @@ function applyImplementations() {
     if (/FROM collection_items WHERE id = \?/i.test(sql)) {
       const row = state.collectionRows.get(params[0]);
       return row
-        ? { ...row, matched_result_numbers: getMatchedResultNumbers(row) }
+        ? {
+            ...row,
+            matched_result_numbers: getMatchedResultNumbers(row),
+            matched_result_time: state.resultsV2.get(row.matched_result_id)?.slot ?? null,
+          }
         : null;
     }
     if (/FROM collection_items WHERE combination = \?/i.test(sql)) {
@@ -365,7 +375,11 @@ function applyImplementations() {
         (item) => item.combination === params[0]
       );
       return row
-        ? { ...row, matched_result_numbers: getMatchedResultNumbers(row) }
+        ? {
+            ...row,
+            matched_result_numbers: getMatchedResultNumbers(row),
+            matched_result_time: state.resultsV2.get(row.matched_result_id)?.slot ?? null,
+          }
         : null;
     }
     if (/SELECT COUNT\(\*\) AS count FROM activity_logs/i.test(sql)) {
@@ -756,23 +770,31 @@ function applyImplementations() {
         );
       }
 
-      rows.sort(
-        (a, b) =>
-          String(b.added_at ?? '').localeCompare(String(a.added_at ?? '')) ||
-          String(b.id).localeCompare(String(a.id))
-      );
+      if (/ORDER BY id(?:\s|$)/i.test(sql)) {
+        rows.sort((a, b) => String(a.id).localeCompare(String(b.id)));
+      } else {
+        rows.sort(
+          (a, b) =>
+            String(b.added_at ?? '').localeCompare(String(a.added_at ?? '')) ||
+            String(b.id).localeCompare(String(a.id))
+        );
+      }
       return rows.map((row) => ({
         id: row.id,
         combination: row.combination,
         coordinates: row.coordinates,
+        search_text: row.search_text,
         added_at: row.added_at,
         is_favorite: row.is_favorite,
+        created_at: row.created_at,
+        updated_at: row.updated_at,
         source_json: row.source_json,
         matched_result_id: row.matched_result_id ?? null,
         matched_draw_date: row.matched_draw_date ?? null,
         matched_game_code: row.matched_game_code ?? null,
         matched_at: row.matched_at ?? null,
         matched_result_numbers: getMatchedResultNumbers(row),
+        matched_result_time: state.resultsV2.get(row.matched_result_id)?.slot ?? null,
         deleted_at: row.deleted_at ?? null,
       }));
     }
@@ -1131,6 +1153,7 @@ function applyImplementations() {
         const existing = state.collectionRows.get(id);
         if (!existing || existing.deleted_at) return { changes: 0 };
         if ([...state.collectionRows.values()].some((row) => row.id !== id && row.combination === digits)) {
+          if (/NOT EXISTS/i.test(sql)) return { changes: 0 };
           throw new Error('UNIQUE constraint failed: collection_items.combination');
         }
         state.collectionRows.set(id, {
@@ -1145,8 +1168,27 @@ function applyImplementations() {
                 matched_draw_date: null,
                 matched_game_code: null,
                 matched_at: null,
+                matched_result_numbers: null,
               }
             : {}),
+        });
+        return { changes: 1 };
+      }
+
+      const isBulkDigitReplacement =
+        /SET combination = \?, search_text = \?, updated_at = \?/i.test(sql);
+      if (isBulkDigitReplacement) {
+        const [digits, searchText, updatedAt, id] = params;
+        const existing = state.collectionRows.get(id);
+        if (!existing || existing.deleted_at) return { changes: 0 };
+        if ([...state.collectionRows.values()].some((row) => row.id !== id && row.combination === digits)) {
+          throw new Error('UNIQUE constraint failed: collection_items.combination');
+        }
+        state.collectionRows.set(id, {
+          ...existing,
+          combination: digits,
+          search_text: searchText,
+          updated_at: updatedAt,
         });
         return { changes: 1 };
       }
@@ -1208,7 +1250,7 @@ function applyImplementations() {
 
       const isMatchUpdate = /SET matched_result_id = \?/i.test(sql);
       if (isMatchUpdate) {
-        const [resultId, drawDate, gameCode, at, id] = params;
+        const [resultId, drawDate, gameCode, at, resultNumbers, id] = params;
         const existing = state.collectionRows.get(id);
         if (!existing) return { changes: 0 };
         state.collectionRows.set(id, {
@@ -1217,6 +1259,7 @@ function applyImplementations() {
           matched_draw_date: drawDate ?? null,
           matched_game_code: gameCode ?? null,
           matched_at: at ?? null,
+          matched_result_numbers: resultNumbers ?? null,
         });
         return { changes: 1 };
       }
