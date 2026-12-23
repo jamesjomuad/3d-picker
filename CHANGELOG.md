@@ -3,6 +3,20 @@
 All notable changes to 3D Picker are documented in this file.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project adheres to [semantic versioning](https://semver.org/).
 
+## [2.15.0] - 2026-12-23
+
+### Added
+- Collection tracks saved pick matches with daily Exact and Rambol result details.
+- Collection match details show draw dates and outcomes for matching combinations.
+- Manual combination entry includes a unique-permutation picker for Rambol arrangements.
+
+### Improved
+- Collection toolbar consolidates filters and preserves match history across loaded result updates.
+- Collection controls and match indicators are clearer and more compact.
+
+### Fixed
+- Collection match badges only use Results that are loaded and available locally.
+
 ## [2.14.0] - 2026-12-23
 
 ### Added

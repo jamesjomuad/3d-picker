@@ -2,6 +2,16 @@ import { InfoLink, InfoScreen } from '@/components/info/info-screen';
 
 const SECTIONS = [
   {
+    title: 'Version 2.15.0 — December 23, 2026',
+    items: [
+      'Collection tracks saved pick matches and shows daily Exact and Rambol outcomes',
+      'Match detail sheets link each combination to matching saved Results',
+      'Manual combination entry can preview and select unique permutations',
+      'Collection filters consolidate in the toolbar and preserve match history',
+      'Match badges only appear for Results that are loaded locally',
+    ],
+  },
+  {
     title: 'Version 2.14.0 — December 23, 2026',
     items: [
       'Fetch latest Results directly from Lottobalita and recover missing historical draws',
