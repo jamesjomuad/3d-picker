@@ -57,6 +57,17 @@ Open the project with a development build, Android emulator, or Expo Go. The app
 
 Add packages with `npx expo install <package>`, not `npm install <package>`. That resolves SDK-compatible versions.
 
+## Build an Android release APK
+
+From the project root, run the Gradle release task in the generated Android project:
+
+```powershell
+cd android
+.\gradlew.bat assembleRelease
+```
+
+The APK is generated at `android\app\build\outputs\apk\release\app-release.apk`.
+
 Use EAS for cloud builds and over-the-air updates:
 
 ```bash
