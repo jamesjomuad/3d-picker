@@ -90,23 +90,67 @@ beforeEach(() => {
 });
 
 describe('Collection match highlight', () => {
-  it('shows an Exact badge and announces the draw date', () => {
-    const tree = renderRow(matchedEntry);
+  it('ignores persisted match metadata without a live Results summary', () => {
+    const tree = renderRow({
+      ...matchedEntry,
+      match: { ...matchedEntry.match, numbers: '111' },
+    });
 
-    expect(renderedText(tree)).toContain('Exact');
-    expect(renderedText(tree)).toContain('exact match 2026-11-27');
+    expect(renderedText(tree)).not.toContain('Exact');
+    expect(renderedText(tree)).not.toContain('Rambol');
+    expect(renderedText(tree)).not.toContain('matched ');
+
+    act(() => tree.unmount());
+  });
+
+  it('shows an Exact badge and announces the latest loaded draw', () => {
+    let tree;
+    act(() => {
+      tree = TestRenderer.create(
+        <CollectionRow
+          entry={matchedEntry}
+          matchSummary={{
+            isMatched: true,
+            primaryType: 'exact',
+            exactCount: 1,
+            rambolCount: 0,
+            matchCount: 1,
+            latestMatch: { record: { drawDate: '2026-11-27' } },
+          }}
+          width={320}
+          onSelect={jest.fn()}
+        />
+      );
+    });
+
+    expect(renderedText(tree)).toContain('Exact · 1 match');
+    expect(renderedText(tree)).toContain('Last matched: Nov 27, 2026');
 
     act(() => tree.unmount());
   });
 
   it('shows Rambol when the winning digits are in a different order', () => {
-    const tree = renderRow({
-      ...matchedEntry,
-      match: { ...matchedEntry.match, numbers: '470' },
+    let tree;
+    act(() => {
+      tree = TestRenderer.create(
+        <CollectionRow
+          entry={matchedEntry}
+          matchSummary={{
+            isMatched: true,
+            primaryType: 'rambol',
+            exactCount: 0,
+            rambolCount: 1,
+            matchCount: 1,
+            latestMatch: { record: { drawDate: '2026-11-27' } },
+          }}
+          width={320}
+          onSelect={jest.fn()}
+        />
+      );
     });
 
-    expect(renderedText(tree)).toContain('Rambol');
-    expect(renderedText(tree)).toContain('rambol match 2026-11-27');
+    expect(renderedText(tree)).toContain('Rambol · 1 match');
+    expect(renderedText(tree)).toContain('Last matched: Nov 27, 2026');
 
     act(() => tree.unmount());
   });

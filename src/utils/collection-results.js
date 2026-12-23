@@ -55,7 +55,9 @@ export function buildCollectionResultsIndex(entries, results) {
     if (record?.id && seenResultIds.has(record.id)) continue;
     if (record?.id) seenResultIds.add(record.id);
 
-    const combination = formatCombination(record?.result);
+    const combination = typeof record?.result === 'string'
+      ? record.result.trim()
+      : formatCombination(record?.result);
     if (!VALID_COMBINATION.test(combination)) continue;
 
     const key = getCombinationKey(combination);

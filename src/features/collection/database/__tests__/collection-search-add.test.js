@@ -8,6 +8,7 @@ import {
 import { resetResultsDatabaseForTests } from '@/features/results/database/results-database';
 import { loadBasket } from '@/services/basket-storage';
 import { useBasketStore } from '@/store/basketStore';
+import { buildCollectionResultsIndex } from '@/utils/collection-results';
 import { __resetSqliteMock } from '../../../../../test/expo-sqlite-mock';
 
 jest.mock('@/services/basket-storage', () => ({
@@ -45,6 +46,29 @@ it('adds exact strings through the store and reads their defaults after database
       addedAt: expect.any(String),
     });
   }
+});
+
+it('counts only real loaded Results matches after importing mixed combinations', async () => {
+  await useBasketStore.getState().load();
+  expect(await useBasketStore.getState().importCombinations(['247', '007', '259', '123']))
+    .toEqual({ status: 'success', count: 4 });
+
+  const imported = useBasketStore.getState().activeEntries;
+  expect(imported.every((entry) => !entry.match)).toBe(true);
+  const { matchesByDigits, summary } = buildCollectionResultsIndex(imported, [
+    { id: 'exact', drawDate: '2026-12-22', result: '247' },
+    { id: 'rambol-247', drawDate: '2026-12-21', result: '742' },
+    { id: 'rambol-007', drawDate: '2026-12-20', result: '700' },
+  ]);
+
+  expect(summary).toEqual({
+    totalCount: 4,
+    matchedCount: 2,
+    exactCount: 1,
+    rambolCount: 2,
+  });
+  expect(matchesByDigits.get('259').isMatched).toBe(false);
+  expect(matchesByDigits.get('123').isMatched).toBe(false);
 });
 
 it('finds exact active or trashed duplicates outside the visible filter and never inserts twice', async () => {

@@ -22,6 +22,41 @@ const results = [
 ];
 
 describe('buildCollectionResultsIndex', () => {
+  it('matches imported entries against loaded string Results, not imported match metadata', () => {
+    const importedEntries = [
+      { digits: '247', match: { numbers: '111' } },
+      { digits: '007', match: { numbers: '007' } },
+      { digits: '259', match: { numbers: '259' } },
+      { digits: '123' },
+    ];
+    const loadedResults = [
+      { id: 'exact', drawDate: '2026-12-22', result: '247' },
+      { id: 'rambol-247', drawDate: '2026-12-21', result: '742' },
+      { id: 'rambol-007', drawDate: '2026-12-20', result: '700' },
+    ];
+
+    const { matchesByDigits, summary } = buildCollectionResultsIndex(importedEntries, loadedResults);
+
+    expect(summary).toEqual({
+      totalCount: 4,
+      matchedCount: 2,
+      exactCount: 1,
+      rambolCount: 2,
+    });
+    expect(matchesByDigits.get('247')).toMatchObject({
+      primaryType: 'exact',
+      exactCount: 1,
+      rambolCount: 1,
+    });
+    expect(matchesByDigits.get('007')).toMatchObject({
+      primaryType: 'rambol',
+      exactCount: 0,
+      rambolCount: 1,
+    });
+    expect(matchesByDigits.get('259')).toMatchObject({ isMatched: false, matchCount: 0 });
+    expect(matchesByDigits.get('123')).toMatchObject({ isMatched: false, matchCount: 0 });
+  });
+
   it('counts unique combinations and independently counts Exact and Rambol matches', () => {
     const { matchesByDigits, summary } = buildCollectionResultsIndex(collection, results);
 

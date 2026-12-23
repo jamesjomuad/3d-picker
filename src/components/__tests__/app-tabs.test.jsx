@@ -102,8 +102,8 @@ describe('AppTabs', () => {
   it('shows a badge for unique matched combinations and hides it at zero', () => {
     mockBasketState.activeEntries = [{ digits: '247' }, { digits: '247' }];
     mockResultsState.records = [
-      { id: 'exact', drawDate: '2026-12-22', result: ['2', '4', '7'] },
-      { id: 'rambol', drawDate: '2026-12-21', result: ['7', '4', '2'] },
+      { id: 'exact', drawDate: '2026-12-22', result: '247' },
+      { id: 'rambol', drawDate: '2026-12-21', result: '742' },
     ];
     let tree;
     act(() => {

@@ -28,7 +28,6 @@ import {
 import { formatAddedTime } from '@/utils/basket-format';
 import { getPathReference } from '@/utils/cell-reference';
 import { getDigitSum } from '@/utils/digit-sum';
-import { classifyCombinationMatch } from '@/utils/collection-match';
 import { formatCollectionMatchDate } from '@/utils/collection-results';
 import { TagChip } from '@/features/tags/components/tag-chip';
 
@@ -84,13 +83,8 @@ export const CollectionRow = memo(function CollectionRow({
   const { digits } = entry;
   const entryId = entry.id ?? digits;
   const isFavorite = entry.isFavorite === true;
-  const legacyMatch = matchSummary === undefined ? entry.match ?? null : null;
-  const isMatched = matchSummary === undefined
-    ? Boolean(legacyMatch)
-    : matchSummary?.isMatched === true;
-  const matchType = matchSummary === undefined
-    ? classifyCombinationMatch(digits, legacyMatch?.numbers)
-    : matchSummary?.primaryType ?? null;
+  const isMatched = matchSummary?.isMatched === true;
+  const matchType = matchSummary?.primaryType ?? null;
   const rowRef = useRef(null);
   const checked = useCollectionSelectionStore((state) => state.selectedIds.has(entryId));
   const tags = useTagStore((state) => state.assignments[entryId] ?? EMPTY_TAGS);
@@ -213,15 +207,9 @@ export const CollectionRow = memo(function CollectionRow({
     : matchType
       ? `${matchType === 'exact' ? 'Exact' : 'Rambol'} · ${matchSummary?.matchCount ?? 1} ${(matchSummary?.matchCount ?? 1) === 1 ? 'match' : 'matches'}`
       : '';
-  const matchedSuffix = matchSummary !== undefined
-    ? isMatched
-      ? `, ${matchCountsLabel}${lastMatchedDate ? `, last matched ${lastMatchedDate}` : ''}`
-      : ''
-    : matchType
-      ? legacyMatch?.drawDate
-        ? `, ${matchType} match ${legacyMatch.drawDate}`
-        : `, ${matchType} match`
-      : '';
+  const matchedSuffix = isMatched
+    ? `, ${matchCountsLabel}${lastMatchedDate ? `, last matched ${lastMatchedDate}` : ''}`
+    : '';
   const browseLabel = trashed
     ? `Open Trash details for ${digits}, at ${coordinates}, added ${time}${matchedSuffix}`
     : `Open details for ${digits}, at ${coordinates}, added ${time}${matchedSuffix}`;
