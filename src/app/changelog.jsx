@@ -2,6 +2,15 @@ import { InfoLink, InfoScreen } from '@/components/info/info-screen';
 
 const SECTIONS = [
   {
+    title: 'Version 2.14.0 — December 23, 2026',
+    items: [
+      'Fetch latest Results directly from Lottobalita and recover missing historical draws',
+      'Preserve existing Results and manual corrections during synchronization',
+      'Manual Results refresh can fetch outside scheduled Manila refresh windows',
+      'Shorten Android native object paths to support Windows builds',
+    ],
+  },
+  {
     title: 'Version 2.13.0 — December 22, 2026',
     items: [
       'Collection tracks added, removed, restored, edited, favorite and tag activity',

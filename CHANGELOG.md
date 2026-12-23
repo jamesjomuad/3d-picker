@@ -3,6 +3,17 @@
 All notable changes to 3D Picker are documented in this file.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project adheres to [semantic versioning](https://semver.org/).
 
+## [2.14.0] - 2026-12-23
+
+### Added
+- Results sync retrieves the latest Lottobalita draws directly and recovers missing historical records.
+
+### Improved
+- Manual Results refresh can fetch outside scheduled Manila refresh windows.
+
+### Fixed
+- Shortened Android CMake object paths to prevent Windows filename-length build failures.
+
 ## [2.13.0] - 2026-12-22
 
 ### Added
