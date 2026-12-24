@@ -26,6 +26,7 @@ import {
   syncRefresh,
 } from '@/features/results/database/results-sync';
 import { getMonthBounds, normalizeSelectedDays } from '@/utils/results-history';
+import { normalizeCombinationTypes } from '@/utils/results-combination-type';
 import { flushMatchNotification } from '@/store/collectionMatchStore';
 
 /**
@@ -164,6 +165,7 @@ export const useResultsStore = create((set, get) => ({
   sumFilter: null,
   sumCursor: null,
   sumHasMore: false,
+  combinationTypes: [],
 
   /** @type {string[]} IDs of rows matching the active digit search */
   matchingIds: [],
@@ -231,6 +233,7 @@ export const useResultsStore = create((set, get) => ({
         sumFilter: null,
         sumCursor: null,
         sumHasMore: false,
+        combinationTypes: [],
         isLoaded: true,
       });
     } catch (error) {
@@ -259,6 +262,7 @@ export const useResultsStore = create((set, get) => ({
       sumFilter: null,
       sumCursor: null,
       sumHasMore: false,
+      combinationTypes: [],
       matchingIds: [],
       isLoaded: true,
       isRefreshing: false,
@@ -495,13 +499,15 @@ export const useResultsStore = create((set, get) => ({
   },
 
   /** Applies the Results sheet filters together without changing search or API cursors. */
-  applyFilters: async ({ dateFilter, monthFilter, selectedDays, sumFilter }) => {
+  applyFilters: async ({ dateFilter, monthFilter, selectedDays, sumFilter, combinationTypes = [] }) => {
     const generation = nextFilterGeneration();
+    const stateBeforeApply = get();
     set({
       dateFilter,
       monthFilter,
       selectedDays: normalizeSelectedDays(selectedDays),
       sumFilter,
+      combinationTypes: normalizeCombinationTypes(combinationTypes),
       sumCursor: null,
       sumHasMore: false,
       searchCursor: null,
@@ -510,6 +516,17 @@ export const useResultsStore = create((set, get) => ({
       olderError: null,
       emptyOlderPage: false,
     });
+    const hadDatabaseFilters = stateBeforeApply.dateFilter !== FILTER_ALL
+      || stateBeforeApply.monthFilter !== FILTER_ALL
+      || stateBeforeApply.selectedDays.length > 0
+      || Boolean(stateBeforeApply.sumFilter);
+    const hasDatabaseFilters = dateFilter !== FILTER_ALL
+      || monthFilter !== FILTER_ALL
+      || normalizeSelectedDays(selectedDays).length > 0
+      || Boolean(sumFilter)
+      || hadDatabaseFilters
+      || Boolean(stateBeforeApply.searchQuery);
+    if (!hasDatabaseFilters) return;
     try {
       if (sumFilter) {
         await get()._loadSumPage({ generation });
@@ -556,6 +573,7 @@ export const useResultsStore = create((set, get) => ({
       sumFilter: null,
       sumCursor: null,
       sumHasMore: false,
+      combinationTypes: [],
       matchingIds: [],
       error: null,
       olderError: null,

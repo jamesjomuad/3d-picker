@@ -83,6 +83,7 @@ beforeEach(() => {
     sumFilter: null,
     sumCursor: null,
     sumHasMore: false,
+    combinationTypes: [],
     matchingIds: [],
     isLoaded: false,
     isRefreshing: false,
@@ -121,6 +122,25 @@ beforeEach(() => {
   setDisplayLimit.mockResolvedValue(400);
   syncRefresh.mockResolvedValue({ success: true, reason: null });
   syncLoadOlder.mockResolvedValue({ success: true, reason: null });
+});
+
+describe('useResultsStore combination type filters', () => {
+  it('applies combination types to the loaded state without another local snapshot query', async () => {
+    useResultsStore.setState({ records: snapshot.records, isLoaded: true });
+
+    await useResultsStore.getState().applyFilters({
+      dateFilter: 'all',
+      monthFilter: 'all',
+      selectedDays: [],
+      sumFilter: null,
+      combinationTypes: ['zeros', 'doubles'],
+    });
+
+    expect(useResultsStore.getState().combinationTypes).toEqual(['zeros', 'doubles']);
+    expect(useResultsStore.getState().records).toEqual(snapshot.records);
+    expect(getResultsSnapshot).not.toHaveBeenCalled();
+    expect(getSumFilteredPage).not.toHaveBeenCalled();
+  });
 });
 
 describe('useResultsStore sum filters', () => {

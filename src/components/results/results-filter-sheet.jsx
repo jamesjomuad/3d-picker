@@ -8,6 +8,10 @@ import { BorderRadius, Spacing, TouchTarget, Typography } from '@/constants/them
 import { useTheme } from '@/hooks/use-theme';
 import { formatDateFilterLabel, formatMonthLabel } from '@/utils/results-history';
 import { parseSumFilter, SUM_TARGETS } from '@/utils/results-sum-filter';
+import {
+  COMBINATION_TYPE_OPTIONS,
+  normalizeCombinationTypes,
+} from '@/utils/results-combination-type';
 
 const DAYS = Array.from({ length: 31 }, (_, index) => index + 1);
 const COMPACT_BUTTON_HEIGHT = 40;
@@ -18,6 +22,7 @@ const COMPACT_BUTTON_HIT_AREA = {
   left: COMPACT_BUTTON_HIT_SLOP,
   right: COMPACT_BUTTON_HIT_SLOP,
 };
+const EMPTY_COMBINATION_TYPES = Object.freeze([]);
 
 function Choice({ label, selected, onPress, accessibilityLabel }) {
   const theme = useTheme();
@@ -50,12 +55,13 @@ function SelectedChips({ label, values }) {
   );
 }
 
-export function ResultsFilterSheet({ visible, onClose, onApply, monthFilter, selectedDays, dateFilter, sumFilter, months, dates }) {
+export function ResultsFilterSheet({ visible, onClose, onApply, monthFilter, selectedDays, dateFilter, sumFilter, combinationTypes = EMPTY_COMBINATION_TYPES, months, dates }) {
   const theme = useTheme();
   const [draft, setDraft] = useState(() => ({
     monthFilter, selectedDays, dateFilter,
     target: sumFilter?.target ?? SUM_TARGETS.DRAW,
     sum: sumFilter?.label ?? '',
+    combinationTypes: normalizeCombinationTypes(combinationTypes),
   }));
   const [touched, setTouched] = useState(false);
   const wasOpen = useRef(false);
@@ -67,11 +73,12 @@ export function ResultsFilterSheet({ visible, onClose, onApply, monthFilter, sel
         monthFilter, selectedDays, dateFilter,
         target: sumFilter?.target ?? SUM_TARGETS.DRAW,
         sum: sumFilter?.label ?? '',
+        combinationTypes: normalizeCombinationTypes(combinationTypes),
       });
       setTouched(false);
     }
     wasOpen.current = visible;
-  }, [visible, monthFilter, selectedDays, dateFilter, sumFilter]);
+  }, [visible, monthFilter, selectedDays, dateFilter, sumFilter, combinationTypes]);
 
   const update = (changes) => {
     dirty.current = true;
@@ -87,15 +94,16 @@ export function ResultsFilterSheet({ visible, onClose, onApply, monthFilter, sel
       selectedDays: draft.selectedDays,
       dateFilter: draft.dateFilter,
       sumFilter: parsed.values.length ? { target: draft.target, values: parsed.values, label: parsed.label } : null,
+      combinationTypes: draft.combinationTypes,
     });
     onClose();
   };
   const clear = () => {
-    const cleared = { monthFilter: 'all', selectedDays: [], dateFilter: 'all', target: SUM_TARGETS.DRAW, sum: '' };
+    const cleared = { monthFilter: 'all', selectedDays: [], dateFilter: 'all', target: SUM_TARGETS.DRAW, sum: '', combinationTypes: [] };
     setDraft(cleared);
     setTouched(false);
     dirty.current = false;
-    onApply({ monthFilter: 'all', selectedDays: [], dateFilter: 'all', sumFilter: null });
+    onApply({ monthFilter: 'all', selectedDays: [], dateFilter: 'all', sumFilter: null, combinationTypes: [] });
   };
   const parsed = parseSumFilter(draft.sum, draft.target);
   const selectedMonths = draft.monthFilter === 'all'
@@ -133,6 +141,33 @@ export function ResultsFilterSheet({ visible, onClose, onApply, monthFilter, sel
                   dateFilter: 'all',
                   selectedDays: draft.selectedDays.includes(day) ? draft.selectedDays.filter((value) => value !== day) : [...draft.selectedDays, day].sort((a, b) => a - b),
                 })} />)}
+              </View>
+            </ScrollView>
+          </View>
+          <View style={[styles.section, { borderColor: theme.border }]}>
+            <Text style={[styles.heading, { color: theme.text }]}>Combination Type</Text>
+            {draft.combinationTypes.length
+              ? <SelectedChips
+                  label="combination type"
+                  values={COMBINATION_TYPE_OPTIONS
+                    .filter(({ value }) => draft.combinationTypes.includes(value))
+                    .map(({ label }) => label)}
+                />
+              : <Text style={{ color: theme.textSecondary }}>All combinations</Text>}
+            <ScrollView horizontal showsHorizontalScrollIndicator={false} keyboardShouldPersistTaps="handled">
+              <View style={styles.choices}>
+                {COMBINATION_TYPE_OPTIONS.map(({ value, label }) => (
+                  <Choice
+                    key={value}
+                    label={label}
+                    selected={draft.combinationTypes.includes(value)}
+                    onPress={() => update({
+                      combinationTypes: draft.combinationTypes.includes(value)
+                        ? draft.combinationTypes.filter((type) => type !== value)
+                        : [...draft.combinationTypes, value],
+                    })}
+                  />
+                ))}
               </View>
             </ScrollView>
           </View>

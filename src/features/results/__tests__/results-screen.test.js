@@ -195,6 +195,7 @@ function makeState(overrides = {}) {
     searchHasMore: false,
     sumFilter: null,
     sumHasMore: false,
+    combinationTypes: [],
     matchingIds: [],
     isLoaded: true,
     isRefreshing: false,
@@ -1021,6 +1022,7 @@ describe('Results screen SQLite integration', () => {
     expect(mockState.applyFilters).toHaveBeenCalledWith({
       monthFilter: ['2026-11'], selectedDays: [15], dateFilter: 'all',
       sumFilter: { target: 'daily', values: [44, 45, 46], label: '44–46' },
+      combinationTypes: [],
     });
     expect(mockState.setSearchQuery).not.toHaveBeenCalled();
     expect(mockState.refresh).not.toHaveBeenCalled();
@@ -1040,6 +1042,7 @@ describe('Results screen SQLite integration', () => {
     act(() => findPressableByLabel(root, 'Clear all').props.onPress());
     expect(mockState.applyFilters).toHaveBeenCalledWith({
       monthFilter: 'all', selectedDays: [], dateFilter: 'all', sumFilter: null,
+      combinationTypes: [],
     });
     expect(mockState.setSearchQuery).not.toHaveBeenCalled();
     expect(findPressableByLabel(root, 'Dismiss Filters')).toBeDefined();

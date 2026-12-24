@@ -24,13 +24,14 @@ export const LotteryBall = memo(function LotteryBall({
 
   if (!DIGIT_PATTERN.test(value)) return null;
 
-  const isRambol = !muted && highlightType === 'rambol';
+  const isMatch = !muted
+    && (highlightType === 'rambol' || highlightType === 'combination');
   const backgroundColor = muted
     ? theme.lotteryBallMuted
-    : isRambol ? theme.match : theme.lotteryBall;
+    : isMatch ? theme.match : theme.lotteryBall;
   const borderColor = muted
     ? theme.lotteryBallMutedBorder
-    : isRambol ? theme.primary : theme.lotteryBallBorder;
+    : isMatch ? theme.primary : theme.lotteryBallBorder;
 
   return (
     <View

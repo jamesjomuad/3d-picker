@@ -16,6 +16,7 @@ import {
   calculateDailyTotal,
 } from '@/utils/results-history';
 import { getDigitSum } from '@/utils/digit-sum';
+import { matchesCombinationTypes } from '@/utils/results-combination-type';
 
 const DRAW_STATE_LABELS = {
   [DRAW_DISPLAY_STATES.PENDING]: 'PENDING',
@@ -65,10 +66,14 @@ function getRecordHighlightType({
   searchMatchTypes,
   isSearching,
   isDrawSumFilter,
+  combinationTypes,
 }) {
   if (!record) return null;
-  if (isSearching) return searchMatchTypes?.get(record.id) ?? 'muted';
+  if (isSearching && !searchMatchTypes?.has(record.id)) return 'muted';
   if (isDrawSumFilter && !matchingRecordIds?.has(record.id)) return 'muted';
+  if (!matchesCombinationTypes(record.result, combinationTypes)) return 'muted';
+  if (isSearching) return searchMatchTypes?.get(record.id) ?? 'muted';
+  if (combinationTypes?.length > 0) return 'combination';
   return null;
 }
 
@@ -88,10 +93,11 @@ function areRowPropsEqual(prev, next) {
     || prev.hideDerivedStatus !== next.hideDerivedStatus
     || prev.isSearching !== next.isSearching
     || prev.isDrawSumFilter !== next.isDrawSumFilter
+    || JSON.stringify(prev.combinationTypes) !== JSON.stringify(next.combinationTypes)
   ) {
     return false;
   }
-  if (!next.isSearching && !next.isDrawSumFilter) return true;
+  if (!next.isSearching && !next.isDrawSumFilter && !(next.combinationTypes?.length)) return true;
   const a = getRowHighlightTypes(prev.group, prev);
   const b = getRowHighlightTypes(next.group, next);
   return a.every((value, index) => value === b[index]);
@@ -106,6 +112,7 @@ export const ResultsHistoryRow = memo(function ResultsHistoryRow({
   searchMatchTypes = null,
   isSearching = false,
   isDrawSumFilter = false,
+  combinationTypes = [],
 }) {
   const theme = useTheme();
   const fullDate = formatDrawDate(group.date);
@@ -145,6 +152,7 @@ export const ResultsHistoryRow = memo(function ResultsHistoryRow({
             searchMatchTypes,
             isSearching,
             isDrawSumFilter,
+            combinationTypes,
           })
           : null;
         const isMuted = highlightType === 'muted';

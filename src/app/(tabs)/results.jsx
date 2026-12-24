@@ -47,6 +47,9 @@ import {
   parseResultsHighlightSearch,
 } from '@/utils/results-highlight-search';
 import { SUM_TARGETS } from '@/utils/results-sum-filter';
+import {
+  matchesCombinationTypes,
+} from '@/utils/results-combination-type';
 
 const FILTER_ALL = 'all';
 
@@ -66,6 +69,7 @@ export default function ResultsScreen() {
   const monthFilter = useResultsStore((state) => state.monthFilter);
   const selectedDays = useResultsStore((state) => state.selectedDays);
   const sumFilter = useResultsStore((state) => state.sumFilter);
+  const combinationTypes = useResultsStore((state) => state.combinationTypes);
   const sumHasMore = useResultsStore((state) => state.sumHasMore);
   const matchingIds = useResultsStore((state) => state.matchingIds);
   const isLoaded = useResultsStore((state) => state.isLoaded);
@@ -120,6 +124,7 @@ export default function ResultsScreen() {
     || monthFilter !== FILTER_ALL
     || selectedDays.length > 0
     || sumFilter
+    || combinationTypes.length > 0
   );
   const isUnfilteredHistory = !hasActiveFilter;
   const hideDerivedStatus = dateFilter !== FILTER_ALL
@@ -129,7 +134,8 @@ export default function ResultsScreen() {
   const activeFilterCount = Number(dateFilter !== FILTER_ALL)
     + Number(monthFilter !== FILTER_ALL)
     + Number(selectedDays.length > 0)
-    + Number(Boolean(sumFilter));
+    + Number(Boolean(sumFilter))
+    + combinationTypes.length;
 
   useEffect(() => {
     load();
@@ -161,7 +167,8 @@ export default function ResultsScreen() {
     [searchDraft]
   );
   const hasSearchTerms = parsedSearch.validTerms.length > 0;
-  const isMatchingDatesOnly = hasSearchTerms && showMatchingDatesOnly;
+  const hasCombinationFilter = combinationTypes.length > 0;
+  const isMatchingDatesOnly = (hasSearchTerms || hasCombinationFilter) && showMatchingDatesOnly;
   const searchValidationMessage = parsedSearch.invalidTerms.length
     ? 'Each entry must be exactly three digits (for example: 123, 456).'
     : null;
@@ -174,11 +181,26 @@ export default function ResultsScreen() {
     if (!isMatchingDatesOnly) return groupedRows;
 
     return groupedRows.filter((group) =>
-      Object.values(group.sessions).some(
-        (record) => record && searchMatchTypes.has(record.id)
-      )
+      Object.values(group.sessions).some((record) => {
+        if (!record) return false;
+        if (hasSearchTerms && !searchMatchTypes.has(record.id)) return false;
+        if (sumFilter?.target === SUM_TARGETS.DRAW
+          && !matchingRecordIds.has(record.id)) return false;
+        if (hasCombinationFilter
+          && !matchesCombinationTypes(record.result, combinationTypes)) return false;
+        return true;
+      })
     );
-  }, [groupedRows, isMatchingDatesOnly, searchMatchTypes]);
+  }, [
+    groupedRows,
+    isMatchingDatesOnly,
+    hasSearchTerms,
+    searchMatchTypes,
+    sumFilter,
+    matchingRecordIds,
+    hasCombinationFilter,
+    combinationTypes,
+  ]);
   const hasLocalMore = sumFilter ? sumHasMore : records.length < totalCount;
 
   const handleRefresh = useCallback(() => {
@@ -217,31 +239,32 @@ export default function ResultsScreen() {
 
   const handleSearchChange = useCallback((value) => {
     setSearchDraft(value);
-    if (!parseResultsHighlightSearch(value).validTerms.length) {
+    if (!parseResultsHighlightSearch(value).validTerms.length && combinationTypes.length === 0) {
       setShowMatchingDatesOnly(false);
     }
-  }, []);
+  }, [combinationTypes.length]);
 
   const handleClearSearch = useCallback(() => {
     setSearchDraft('');
-    setShowMatchingDatesOnly(false);
-  }, []);
+    if (combinationTypes.length === 0) setShowMatchingDatesOnly(false);
+  }, [combinationTypes.length]);
 
   const handleToggleMatchingDates = useCallback(() => {
-    if (!hasSearchTerms) return;
+    if (!hasSearchTerms && combinationTypes.length === 0) return;
     suppressAutomaticPaging.current = true;
     setShowMatchingDatesOnly((current) => !current);
-  }, [hasSearchTerms]);
+  }, [hasSearchTerms, combinationTypes.length]);
 
   const handleApplyFilters = useCallback((filters) => {
     const unchanged = filters.dateFilter === dateFilter
       && JSON.stringify(filters.monthFilter) === JSON.stringify(monthFilter)
       && JSON.stringify(filters.selectedDays) === JSON.stringify(selectedDays)
-      && JSON.stringify(filters.sumFilter) === JSON.stringify(sumFilter);
+      && JSON.stringify(filters.sumFilter) === JSON.stringify(sumFilter)
+      && JSON.stringify(filters.combinationTypes) === JSON.stringify(combinationTypes);
     if (unchanged) return;
     suppressAutomaticPaging.current = true;
     applyFilters(filters);
-  }, [applyFilters, dateFilter, monthFilter, selectedDays, sumFilter]);
+  }, [applyFilters, dateFilter, monthFilter, selectedDays, sumFilter, combinationTypes]);
 
   const handleClearFilters = useCallback(() => {
     suppressAutomaticPaging.current = true;
@@ -450,6 +473,7 @@ export default function ResultsScreen() {
         searchMatchTypes={searchMatchTypes}
         isSearching={hasSearchTerms}
         isDrawSumFilter={sumFilter?.target === SUM_TARGETS.DRAW}
+        combinationTypes={combinationTypes}
       />
     ),
     [
@@ -460,6 +484,7 @@ export default function ResultsScreen() {
       matchingRecordIds,
       searchMatchTypes,
       sumFilter,
+      combinationTypes,
     ]
   );
 
@@ -606,12 +631,12 @@ export default function ResultsScreen() {
             accessibilityLabel={isMatchingDatesOnly
               ? 'Show all dates'
               : 'Show dates with matches only'}
-            accessibilityHint="When enabled, dates without a search match are removed. Other draws on matching dates remain visible."
+            accessibilityHint="When enabled, dates without a match are removed. Other draws on matching dates remain visible."
             accessibilityState={{
               checked: isMatchingDatesOnly,
-              disabled: !hasSearchTerms,
+              disabled: !hasSearchTerms && !hasCombinationFilter,
             }}
-            disabled={!hasSearchTerms}
+            disabled={!hasSearchTerms && !hasCombinationFilter}
             onPress={handleToggleMatchingDates}
             style={({ pressed }) => [
               styles.searchToggle,
@@ -620,9 +645,9 @@ export default function ResultsScreen() {
                   ? theme.backgroundSelected
                   : theme.backgroundElement,
                 borderColor: isMatchingDatesOnly ? theme.primary : theme.border,
-                opacity: !hasSearchTerms ? Interaction.disabledOpacity : 1,
+                opacity: !hasSearchTerms && !hasCombinationFilter ? Interaction.disabledOpacity : 1,
               },
-              pressed && hasSearchTerms && styles.pressed,
+              pressed && (hasSearchTerms || hasCombinationFilter) && styles.pressed,
             ]}>
             <AppIcon
               name={isMatchingDatesOnly ? 'eye.slash' : 'eye'}
@@ -755,6 +780,7 @@ export default function ResultsScreen() {
         selectedDays={selectedDays}
         dateFilter={dateFilter}
         sumFilter={sumFilter}
+        combinationTypes={combinationTypes}
         months={drawMonths}
         dates={dateWindow.dates}
       />
