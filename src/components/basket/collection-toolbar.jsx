@@ -26,12 +26,15 @@ const SORT_OPTIONS = [
   { value: 'mostFrequentlyMatched', label: 'Most frequently matched' },
 ];
 
+const SUM_OPTIONS = Array.from({ length: 28 }, (_, sum) => sum);
+
 export function CollectionToolbar({
   contentPadding, contentWidth, filter, query, selectionMode, selectedCount,
   totalCount, favoriteCount, trashCount, visibleCount, isTrash,
   allVisibleSelected, onCancelSelection, onSelectAll, onOpenManual, onOpenImport,
   onStartSelection, onShare, onClearAll, onFilterChange, onClearAllFilters, onQueryChange, onClearQuery,
   tags = [], selectedTagIds = [], onToggleTag, onClearTagFilters, onManageTags,
+  selectedSums = [], onToggleSum, onClearSumFilters,
   onOpenActivityLog,
   summary,
   matchedOnly = false,
@@ -49,7 +52,8 @@ export function CollectionToolbar({
   const selectedSort = SORT_OPTIONS.find((option) => option.value === sortBy) ?? SORT_OPTIONS[0];
   const activeFilterCount = (filter === 'all' ? 0 : 1)
     + (matchedOnly ? 1 : 0)
-    + selectedTagIds.length;
+    + selectedTagIds.length
+    + selectedSums.length;
 
   function toggleSearch() {
     if (showSearch) {
@@ -299,6 +303,59 @@ export function CollectionToolbar({
                   </ThemedText>
                 ) : null}
               </View>
+              <View style={styles.filterSection}>
+                <View style={styles.tagSectionHeading}>
+                  <ThemedText style={styles.filterSectionTitle}>Sum</ThemedText>
+                  {selectedSums.length > 0 ? (
+                    <View style={styles.sumSectionActions}>
+                      <ThemedText themeColor="textSecondary" style={styles.filterHint}>
+                        {`${selectedSums.length} selected`}
+                      </ThemedText>
+                      <Pressable
+                        onPress={onClearSumFilters}
+                        accessibilityRole="button"
+                        accessibilityLabel="Clear sum filters"
+                        style={styles.clearSumButton}>
+                        <ThemedText themeColor="textSecondary" style={styles.clearSumText}>
+                          Clear
+                        </ThemedText>
+                      </Pressable>
+                    </View>
+                  ) : null}
+                </View>
+                <ThemedText themeColor="textSecondary" style={styles.filterHint}>
+                  Show picks whose three digits total a selected value.
+                </ThemedText>
+                <View style={styles.sumGrid}>
+                  {SUM_OPTIONS.map((sum) => {
+                    const selected = selectedSums.includes(sum);
+                    return (
+                      <Pressable
+                        key={sum}
+                        testID={`collection-sum-filter-${sum}`}
+                        onPress={() => onToggleSum?.(sum)}
+                        accessibilityRole="checkbox"
+                        accessibilityLabel={`Sum ${sum}`}
+                        accessibilityState={{ checked: selected }}
+                        style={({ pressed }) => [
+                          styles.sumOption,
+                          {
+                            borderColor: selected ? theme.primary : theme.border,
+                            backgroundColor: selected ? theme.backgroundSelected : 'transparent',
+                          },
+                          pressed && styles.pressed,
+                        ]}>
+                        <ThemedText style={[
+                          styles.sumOptionText,
+                          { color: selected ? theme.text : theme.textSecondary },
+                        ]}>
+                          {sum}
+                        </ThemedText>
+                      </Pressable>
+                    );
+                  })}
+                </View>
+              </View>
               {!isTrash ? (
                 <View style={styles.filterSection}>
                   <View style={styles.tagSectionHeading}>
@@ -443,6 +500,12 @@ const styles = StyleSheet.create({
   collectionOptions: { flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.one },
   filterOption: { minHeight: TouchTarget, flexDirection: 'row', alignItems: 'center', gap: Spacing.one, borderWidth: 1, borderRadius: BorderRadius.full, paddingHorizontal: Spacing.two },
   filterOptionText: { fontSize: Typography.size.caption, fontWeight: Typography.weight.semibold },
+  sumSectionActions: { flexDirection: 'row', alignItems: 'center', gap: Spacing.one },
+  clearSumButton: { minHeight: TouchTarget, justifyContent: 'center', paddingHorizontal: Spacing.one },
+  clearSumText: { fontSize: Typography.size.caption, fontWeight: Typography.weight.semibold },
+  sumGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.one },
+  sumOption: { width: TouchTarget, height: TouchTarget, alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderRadius: BorderRadius.md },
+  sumOptionText: { fontSize: Typography.size.caption, fontWeight: Typography.weight.semibold, fontVariant: ['tabular-nums'] },
   filterHint: { fontSize: Typography.size.caption, lineHeight: Typography.lineHeight.caption },
   tagSectionHeading: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: Spacing.two },
   menuTitle: { fontWeight: Typography.weight.semibold, paddingVertical: Spacing.two },

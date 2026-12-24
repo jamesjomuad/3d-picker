@@ -3,6 +3,10 @@ import { getDigitSum } from '../digit-sum';
 describe('getDigitSum', () => {
   it('calculates sum for string combinations', () => {
     expect(getDigitSum('123')).toBe(6);
+    expect(getDigitSum('247')).toBe(13);
+    expect(getDigitSum('158')).toBe(14);
+    expect(getDigitSum('009')).toBe(9);
+    expect(getDigitSum('555')).toBe(15);
     expect(getDigitSum('007')).toBe(7);
     expect(getDigitSum('000')).toBe(0);
     expect(getDigitSum('999')).toBe(27);

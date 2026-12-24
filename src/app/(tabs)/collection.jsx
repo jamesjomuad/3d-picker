@@ -39,6 +39,7 @@ import { normalizeCollectionSearchQuery } from '@/utils/basket-search';
 import { areAllVisibleSelected } from '@/utils/basket-selection';
 import { searchCombinations } from '@/utils/combination-search';
 import { buildCollectionResultsIndex, sortCollectionEntries } from '@/utils/collection-results';
+import { getDigitSum } from '@/utils/digit-sum';
 import { parseCombinationDigits } from '@/utils/manual-combination';
 import { assignResultColors, buildSearchHighlights } from '@/utils/search-highlight-utils';
 
@@ -155,6 +156,7 @@ export default function CollectionScreen() {
   // filter or search changes while the sheet is open.
   const [selectedId, setSelectedId] = useState(null);
   const [matchedOnly, setMatchedOnly] = useState(false);
+  const [selectedSums, setSelectedSums] = useState([]);
   const [sortBy, setSortBy] = useState('default');
   const [matchDetailsDigits, setMatchDetailsDigits] = useState(null);
   const [showBulkRemoveDialog, setShowBulkRemoveDialog] = useState(false);
@@ -198,26 +200,35 @@ export default function CollectionScreen() {
     () => buildCollectionResultsIndex(activeEntries),
     [activeEntries]
   );
+  const allCollectionEntries = useMemo(
+    () => [...activeEntries, ...trashedEntries],
+    [activeEntries, trashedEntries]
+  );
+  const digitSumsByEntryId = useMemo(
+    () => new Map(allCollectionEntries.map((entry) => [entry.id, getDigitSum(entry.digits)])),
+    [allCollectionEntries]
+  );
   const entries = useMemo(() => {
     if (filter === 'trash' || selectedTagIds.length === 0) return collectionEntries;
     if (tagFilterEntityIds?.key !== tagFilterKey) return [];
     return collectionEntries.filter((entry) => tagFilterEntityIds.ids.has(entry.id));
   }, [collectionEntries, filter, selectedTagIds.length, tagFilterEntityIds, tagFilterKey]);
+  const sumFilteredEntries = useMemo(
+    () => selectedSums.length === 0
+      ? entries
+      : entries.filter((entry) => selectedSums.includes(digitSumsByEntryId.get(entry.id))),
+    [digitSumsByEntryId, entries, selectedSums]
+  );
   const visibleEntries = useMemo(
     () => (matchedOnly && filter !== 'trash'
-      ? entries.filter((entry) => matchesByDigits.get(entry.digits)?.isMatched)
-      : entries),
-    [entries, filter, matchedOnly, matchesByDigits]
+      ? sumFilteredEntries.filter((entry) => matchesByDigits.get(entry.digits)?.isMatched)
+      : sumFilteredEntries),
+    [filter, matchedOnly, matchesByDigits, sumFilteredEntries]
   );
   const collectionEntityIds = useMemo(
     () => [...activeEntries, ...trashedEntries].map((entry) => entry.id),
     [activeEntries, trashedEntries]
   );
-  const allCollectionEntries = useMemo(
-    () => [...activeEntries, ...trashedEntries],
-    [activeEntries, trashedEntries]
-  );
-
   const groupedSections = getCachedSections(visibleEntries, new Date());
   const sections = useMemo(
     () => splitBasketSections(groupedSections.map((section) => ({
@@ -614,8 +625,21 @@ export default function CollectionScreen() {
     cancelTagFilterClear();
     clearFilterTags();
     setMatchedOnly(false);
+    setSelectedSums([]);
     handleFilterChange('all');
   }, [cancelTagFilterClear, clearFilterTags, handleFilterChange]);
+
+  const handleToggleSum = useCallback((sum) => {
+    setSelectedSums((current) => (
+      current.includes(sum)
+        ? current.filter((selectedSum) => selectedSum !== sum)
+        : [...current, sum].sort((a, b) => a - b)
+    ));
+  }, []);
+
+  const handleClearSumFilters = useCallback(() => {
+    setSelectedSums([]);
+  }, []);
 
   const handleQueryChange = useCallback(
     (nextQuery) => {
@@ -1314,6 +1338,7 @@ export default function CollectionScreen() {
       isTrash={isTrash}
       hasFavoritesFilter={hasFavoritesFilter}
       hasTagFilter={selectedTagIds.length > 0 && !isTrash}
+      hasSumFilter={selectedSums.length > 0}
       hasCollectionItems={totalCount > 0}
       isMatchedOnly={matchedOnly && !isTrash}
       searchSuggestion={sections.length === 0 ? searchSuggestion : null}
@@ -1321,6 +1346,8 @@ export default function CollectionScreen() {
       onClearQuery={handleClearQuery}
       onClearMatchedOnly={() => setMatchedOnly(false)}
       onClearTagFilters={handleClearTagFilters}
+      onClearSumFilters={handleClearSumFilters}
+      onClearAllFilters={handleClearAllFilters}
       onShowAll={() => handleFilterChange('all')}
       onGoToPicker={() => router.navigate('/')}
     />
@@ -1373,6 +1400,9 @@ export default function CollectionScreen() {
         selectedTagIds={selectedTagIds}
         onToggleTag={handleToggleFilterTag}
         onClearTagFilters={handleClearTagFilters}
+        selectedSums={selectedSums}
+        onToggleSum={handleToggleSum}
+        onClearSumFilters={handleClearSumFilters}
         onManageTags={handleManageTags}
         onOpenActivityLog={handleOpenActivityLog}
         summary={isLoaded ? collectionSummary : null}

@@ -17,6 +17,7 @@ export function CollectionEmptyState({
   isTrash,
   hasFavoritesFilter,
   hasTagFilter = false,
+  hasSumFilter = false,
   hasCollectionItems = true,
   isMatchedOnly = false,
   searchSuggestion = null,
@@ -26,6 +27,8 @@ export function CollectionEmptyState({
   onShowAll,
   onGoToPicker,
   onClearTagFilters,
+  onClearSumFilters,
+  onClearAllFilters,
 }) {
   const theme = useTheme();
 
@@ -59,7 +62,37 @@ export function CollectionEmptyState({
 
   return (
     <View style={[styles.container, { width }]}>
-      {hasTagFilter && isMatchedOnly ? (
+      {hasSumFilter && (hasTagFilter || isMatchedOnly) ? (
+        <>
+          <ThemedText themeColor="textSecondary" style={styles.text}>
+            No picks match the selected filters.
+          </ThemedText>
+          <Button size="sm" onPress={onClearAllFilters} icon="xmark.circle">
+            Clear all filters
+          </Button>
+        </>
+      ) : hasSumFilter && hasQuery ? (
+        <>
+          <ThemedText themeColor="textSecondary" style={styles.text}>
+            {`No ${isTrash ? 'trashed ' : ''}picks match the selected sums and that search.`}
+          </ThemedText>
+          <Button size="sm" onPress={onClearSumFilters} icon="xmark.circle">
+            Clear sum filters
+          </Button>
+          <Button size="sm" variant="ghost" onPress={onClearQuery} icon="magnifyingglass">
+            Clear search
+          </Button>
+        </>
+      ) : hasSumFilter ? (
+        <>
+          <ThemedText themeColor="textSecondary" style={styles.text}>
+            No picks match the selected sums.
+          </ThemedText>
+          <Button size="sm" onPress={onClearSumFilters} icon="xmark.circle">
+            Clear sum filters
+          </Button>
+        </>
+      ) : hasTagFilter && isMatchedOnly ? (
         <>
           <ThemedText themeColor="textSecondary" style={styles.text}>
             {`No combinations match the selected tags${hasQuery ? ' and search' : ''} and Matched Only in the currently loaded Results.`}

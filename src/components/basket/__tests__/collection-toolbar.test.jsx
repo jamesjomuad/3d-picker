@@ -34,6 +34,7 @@ function props(overrides = {}) {
     matchedOnly: false, onMatchedOnlyChange: jest.fn(),
     sortBy: 'default', onSortChange: jest.fn(),
     onManageTags: jest.fn(), onToggleTag: jest.fn(), onClearTagFilters: jest.fn(),
+    selectedSums: [], onToggleSum: jest.fn(), onClearSumFilters: jest.fn(),
     onOpenActivityLog: jest.fn(),
     ...overrides,
   };
@@ -144,24 +145,49 @@ describe('CollectionToolbar action hierarchy', () => {
         { id: 'tag-2', name: 'Triples', color: '#445566' },
       ],
       selectedTagIds: ['tag-1'],
+      selectedSums: [13, 15],
     });
     let tree;
     act(() => { tree = TestRenderer.create(<CollectionToolbar {...handlers} />); });
 
-    expect(tree.root.findByProps({ accessibilityLabel: 'Filters, 3 active' })).toBeTruthy();
-    act(() => tree.root.findByProps({ accessibilityLabel: 'Filters, 3 active' }).props.onPress());
+    expect(tree.root.findByProps({ accessibilityLabel: 'Filters, 5 active' })).toBeTruthy();
+    act(() => tree.root.findByProps({ accessibilityLabel: 'Filters, 5 active' }).props.onPress());
     expect(tree.root.findByProps({ accessibilityLabel: 'Show matched combinations only' }).props.accessibilityState.checked)
       .toBe(true);
     expect(tree.root.findByProps({ accessibilityLabel: 'Deselect Doubles tag' })).toBeTruthy();
+    expect(tree.root.findByProps({ accessibilityLabel: 'Sum 13' }).props.accessibilityState.checked).toBe(true);
+    expect(tree.root.findByProps({ accessibilityLabel: 'Sum 15' }).props.accessibilityState.checked).toBe(true);
 
     const closeSheet = tree.root.findByProps({ testID: 'collection-filter-interface' }).props.onRequestClose;
     act(() => closeSheet());
-    expect(tree.root.findByProps({ accessibilityLabel: 'Filters, 3 active' })).toBeTruthy();
+    expect(tree.root.findByProps({ accessibilityLabel: 'Filters, 5 active' })).toBeTruthy();
 
-    act(() => tree.root.findByProps({ accessibilityLabel: 'Filters, 3 active' }).props.onPress());
+    act(() => tree.root.findByProps({ accessibilityLabel: 'Filters, 5 active' }).props.onPress());
+    expect(tree.root.findByProps({ accessibilityLabel: 'Sum 13' }).props.accessibilityState.checked).toBe(true);
     act(() => tree.root.findByProps({ children: 'Clear all' }).props.onPress());
     expect(handlers.onClearAllFilters).toHaveBeenCalledTimes(1);
 
+    act(() => tree.unmount());
+  });
+
+  it('renders every sum option and exposes individual and clear actions', () => {
+    const handlers = props();
+    let tree;
+    act(() => { tree = TestRenderer.create(<CollectionToolbar {...handlers} />); });
+
+    act(() => tree.root.findByProps({ accessibilityLabel: 'Filters' }).props.onPress());
+    const sumOptions = tree.root.findAll((node) =>
+      typeof node.props.testID === 'string'
+      && node.props.testID.startsWith('collection-sum-filter-'));
+    expect(new Set(sumOptions.map((node) => node.props.testID)).size).toBe(28);
+    act(() => tree.root.findByProps({ accessibilityLabel: 'Sum 0' }).props.onPress());
+    act(() => tree.root.findByProps({ accessibilityLabel: 'Sum 27' }).props.onPress());
+    expect(handlers.onToggleSum).toHaveBeenNthCalledWith(1, 0);
+    expect(handlers.onToggleSum).toHaveBeenNthCalledWith(2, 27);
+
+    act(() => tree.update(<CollectionToolbar {...handlers} selectedSums={[0, 27]} />));
+    act(() => tree.root.findByProps({ accessibilityLabel: 'Clear sum filters' }).props.onPress());
+    expect(handlers.onClearSumFilters).toHaveBeenCalledTimes(1);
     act(() => tree.unmount());
   });
 
