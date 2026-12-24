@@ -2,8 +2,21 @@ import React, { act } from 'react';
 import TestRenderer from 'react-test-renderer';
 import DraggableFlatList from 'react-native-draggable-flatlist/src';
 import { Text, View } from 'react-native';
+import {
+  useAnimatedReaction,
+  useAnimatedStyle,
+  useDerivedValue,
+} from 'react-native-reanimated';
 
-jest.mock('react-native-reanimated', () => require('react-native-reanimated/mock'));
+jest.mock('react-native-reanimated', () => {
+  const reanimated = require('react-native-reanimated/mock');
+  return {
+    ...reanimated,
+    useAnimatedReaction: jest.fn(reanimated.useAnimatedReaction),
+    useAnimatedStyle: jest.fn(reanimated.useAnimatedStyle),
+    useDerivedValue: jest.fn(reanimated.useDerivedValue),
+  };
+});
 jest.mock('react-native-gesture-handler', () => {
   const { FlatList } = jest.requireActual('react-native');
   const createGesture = () => {
@@ -45,6 +58,30 @@ const renderItem = ({ item }) => (
 );
 
 describe('DraggableFlatList React Native compatibility', () => {
+  it('does not pass web-only dependency arrays to native Reanimated hooks', () => {
+    const renderList = (data) => (
+      <DraggableFlatList
+        data={data}
+        keyExtractor={keyExtractor}
+        renderItem={renderItem}
+      />
+    );
+    let tree;
+
+    act(() => {
+      tree = TestRenderer.create(renderList(entries));
+    });
+
+    expect(useAnimatedReaction.mock.calls.length).toBeGreaterThan(0);
+    expect(useAnimatedReaction.mock.calls.every((call) => call[2] === undefined)).toBe(true);
+    expect(useAnimatedStyle.mock.calls.length).toBeGreaterThan(0);
+    expect(useAnimatedStyle.mock.calls.every((call) => call[1] === undefined)).toBe(true);
+    expect(useDerivedValue.mock.calls.length).toBeGreaterThan(0);
+    expect(useDerivedValue.mock.calls.every((call) => call[1] === undefined)).toBe(true);
+
+    act(() => tree.unmount());
+  });
+
   it('defers data resets without accessing the removed InteractionManager API', () => {
     const frameCallbacks = [];
     const requestFrame = jest
