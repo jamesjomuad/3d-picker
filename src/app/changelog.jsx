@@ -2,6 +2,15 @@ import { InfoLink, InfoScreen } from '@/components/info/info-screen';
 
 const SECTIONS = [
   {
+    title: 'Version 2.16.0 — December 24, 2026',
+    items: [
+      'Filter Results by Zeros, Doubles, and Eskalera combination types',
+      'Combine combination type filters with date and sum filters',
+      'Highlight matching Results and optionally hide dates without matches',
+      'Remove drag-and-drop ordering from Collection',
+    ],
+  },
+  {
     title: 'Version 2.15.0 — December 23, 2026',
     items: [
       'Collection tracks saved pick matches and shows daily Exact and Rambol outcomes',

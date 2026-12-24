@@ -3,6 +3,15 @@
 All notable changes to 3D Picker are documented in this file.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project adheres to [semantic versioning](https://semver.org/).
 
+## [2.16.0] - 2026-12-24
+
+### Added
+- Results can be filtered by Zeros, Doubles, and Eskalera combination types.
+- Combination type filters highlight matching loaded Results and combine with existing filters.
+
+### Improved
+- Removed Collection drag-and-drop ordering.
+
 ## [2.15.0] - 2026-12-23
 
 ### Added
