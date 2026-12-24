@@ -117,14 +117,30 @@ describe('ManualCombinationDialog', () => {
   it('blocks empty, incomplete, and invalid digit input with a clear message', () => {
     const tree = renderDialog();
     expect(findSave(tree).props.disabled).toBe(true);
+    expect(tree.root.findAll((item) => item.props.accessibilityLabel?.startsWith('Sum '))).toHaveLength(0);
 
     act(() => findInput(tree, 'Combination digits').props.onChangeText('12'));
     expect(findSave(tree).props.disabled).toBe(true);
     expect(textContent(tree)).toContain('Enter exactly three digits (000–999).');
+    expect(tree.root.findAll((item) => item.props.accessibilityLabel?.startsWith('Sum '))).toHaveLength(0);
 
     act(() => findInput(tree, 'Combination digits').props.onChangeText('12a'));
     expect(findSave(tree).props.disabled).toBe(true);
     expect(textContent(tree)).toContain('Enter exactly three digits (000–999).');
+    expect(tree.root.findAll((item) => item.props.accessibilityLabel?.startsWith('Sum '))).toHaveLength(0);
+  });
+
+  it.each([
+    ['247', 13],
+    ['009', 9],
+    ['555', 15],
+    ['000', 0],
+  ])('shows the live sum for %s', (digits, sum) => {
+    const tree = renderDialog();
+
+    act(() => findInput(tree, 'Combination digits').props.onChangeText(digits));
+
+    expect(tree.root.findByProps({ accessibilityLabel: `Sum ${sum}` })).toBeDefined();
   });
 
   it('submits leading zeros as a string with an empty path', () => {
@@ -200,6 +216,7 @@ describe('ManualCombinationDialog', () => {
     expect(textContent(tree)).toContain('3 possible · 0 selected · 0 already in Collection');
     expect(textContent(tree)).toContain('Added 2 combinations');
     expect(findInput(tree, 'Combination digits').props.value).toBe('007');
+    expect(tree.root.findByProps({ accessibilityLabel: 'Sum 7' })).toBeDefined();
     expect(findSave(tree).props.disabled).toBe(false);
   });
 
@@ -274,6 +291,7 @@ describe('CombinationFormDialog edit form', () => {
 
     expect(textContent(tree)).toContain('Edit Combination');
     expect(findInput(tree, 'Combination digits').props.value).toBe('007');
+    expect(tree.root.findByProps({ accessibilityLabel: 'Sum 7' })).toBeDefined();
     expect(tree.root.findAllByProps({ accessibilityLabel: 'Coordinates' })).toHaveLength(0);
     expect(findOption(tree, '007').props.accessibilityRole).toBe('radio');
     expect(findOption(tree, '007').props.accessibilityState).toMatchObject({
@@ -316,6 +334,7 @@ describe('CombinationFormDialog edit form', () => {
 
     act(() => findOption(tree, '070').props.onPress());
     expect(findInput(tree, 'Combination digits').props.value).toBe('070');
+    expect(tree.root.findByProps({ accessibilityLabel: 'Sum 7' })).toBeDefined();
     act(() => findSave(tree).props.onPress());
 
     expect(onSubmit).toHaveBeenCalledWith({ digits: '070', path: [] });

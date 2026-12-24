@@ -1,9 +1,12 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Keyboard } from 'react-native';
+import { Keyboard, StyleSheet, Text, View } from 'react-native';
 
 import { PossibleCombinationsPicker } from '@/components/basket/possible-combinations-picker';
 import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import { Input } from '@/components/ui/input';
+import { BorderRadius, Spacing, Typography } from '@/constants/theme';
+import { useTheme } from '@/hooks/use-theme';
+import { getDigitSum } from '@/utils/digit-sum';
 import { parseCombinationDigits, validateManualCombination } from '@/utils/manual-combination';
 
 /**
@@ -26,6 +29,7 @@ export function CombinationFormDialog({
   existingEntries = [],
   onSubmitMany,
 }) {
+  const theme = useTheme();
   const initialDigits = initialEntry?.digits ?? '';
   const [digits, setDigits] = useState(initialDigits);
   const [touched, setTouched] = useState(false);
@@ -39,6 +43,10 @@ export function CombinationFormDialog({
   const validation = useMemo(
     () => validateManualCombination({ digits }),
     [digits]
+  );
+  const digitSum = useMemo(
+    () => (validation.valid ? getDigitSum(validation.digits) : null),
+    [validation]
   );
   const handleDigitsChange = useCallback(
     (text) => {
@@ -83,6 +91,18 @@ export function CombinationFormDialog({
         autoCorrect={false}
         accessibilityLabel="Combination digits"
       />
+      {digitSum !== null ? (
+        <View
+          accessible
+          accessibilityLabel={`Sum ${digitSum}`}
+          style={[
+            styles.sum,
+            { backgroundColor: theme.backgroundElement },
+          ]}>
+          <Text style={[styles.sumLabel, { color: theme.textSecondary }]}>Sum</Text>
+          <Text style={[styles.sumValue, { color: theme.text }]}>{digitSum}</Text>
+        </View>
+      ) : null}
       {selectionMode && validation.valid ? (
         <PossibleCombinationsPicker
           key={`${selectionMode}-${validation.digits}`}
@@ -100,6 +120,28 @@ export function CombinationFormDialog({
     </ConfirmDialog>
   );
 }
+
+const styles = StyleSheet.create({
+  sum: {
+    alignSelf: 'flex-start',
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.one,
+    paddingHorizontal: Spacing.two,
+    paddingVertical: Spacing.one,
+    borderRadius: BorderRadius.sm,
+  },
+  sumLabel: {
+    fontSize: Typography.size.caption,
+    lineHeight: Typography.lineHeight.caption,
+  },
+  sumValue: {
+    fontSize: Typography.size.caption,
+    lineHeight: Typography.lineHeight.caption,
+    fontWeight: Typography.weight.semibold,
+    fontVariant: ['tabular-nums'],
+  },
+});
 
 /** Compact dialog for adding one combination by hand. */
 export function ManualCombinationDialog(props) {
