@@ -29,7 +29,6 @@
     "react": "19.3.0",
     "react-dom": "19.3.0",
     "react-native": "0.88.2",
-    "react-native-draggable-flatlist": "^4.0.3",
     "react-native-gesture-handler": "~3.3.0",
     "react-native-reanimated": "4.7.1",
     "react-native-safe-area-context": "~5.11.1",
@@ -46,9 +45,9 @@
     "eslint-import-resolver-alias": "^1.1.2",
     "jest": "^30.5.2",
     "jest-expo": "~58.0.17",
+    "patch-package": "^8.0.0",
     "react-test-renderer": "19.3.0",
-    "typescript": "~6.0.3",
-    "patch-package": "^8.0.0"
+    "typescript": "~6.0.3"
   },
   "scripts": {
     "start": "expo start",

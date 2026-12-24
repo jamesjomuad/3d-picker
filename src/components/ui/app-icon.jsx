@@ -49,7 +49,6 @@ export const SYMBOL_NAMES = {
   'list.bullet': { ios: 'list.bullet', android: 'list', web: 'list' },
   'slider.horizontal.3': { ios: 'slider.horizontal.3', android: 'tune', web: 'tune' },
   sort: { ios: 'arrow.up.arrow.down', android: 'sort', web: 'sort' },
-  'drag.handle': { ios: 'line.3.horizontal', android: 'drag_indicator', web: 'drag_indicator' },
   tag: { ios: 'tag.fill', android: 'sell', web: 'sell' },
   house: { ios: 'house.fill', android: 'home', web: 'home' },
 };

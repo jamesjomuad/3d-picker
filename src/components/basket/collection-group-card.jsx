@@ -27,8 +27,6 @@ import { useTheme } from '@/hooks/use-theme';
  * @param {boolean} [props.trashed=false]
  * @param {(id: string) => void} [props.onRestore]
  * @param {(id: string) => void} [props.onRequestPermanentDelete]
- * @param {() => void} [props.drag]
- * @param {boolean} [props.isDragging=false]
  */
 export const CollectionGroupCard = memo(function CollectionGroupCard({
   section,
@@ -45,8 +43,6 @@ export const CollectionGroupCard = memo(function CollectionGroupCard({
   trashed = false,
   onRestore,
   onRequestPermanentDelete,
-  drag,
-  isDragging = false,
 }) {
   const theme = useTheme();
   const rowWidth = width == null ? undefined : Math.max(0, width - 2);
@@ -88,8 +84,6 @@ export const CollectionGroupCard = memo(function CollectionGroupCard({
             trashed={trashed}
             onRestore={onRestore}
             onRequestPermanentDelete={onRequestPermanentDelete}
-            drag={drag}
-            isDragging={isDragging}
           />
         ))}
       </View>

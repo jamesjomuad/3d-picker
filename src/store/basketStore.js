@@ -29,7 +29,6 @@ import {
   loadCollectionOrderPreferences,
   saveCollectionOrderPreferences,
 } from '@/services/collection-order-storage';
-import { reorderVisibleBasketEntries } from '@/utils/basket-ordering';
 
 const entryViewCache = new WeakMap();
 
@@ -278,7 +277,6 @@ export const useBasketStore = create((set, get) => {
     collectionTab: 'all',
 
     sortBy: 'default',
-    orderByGroup: {},
 
     /** @type {string} In-memory Collection search query */
     query: '',
@@ -342,33 +340,12 @@ export const useBasketStore = create((set, get) => {
       if (state.sortBy === sortBy) return { status: 'success' };
 
       try {
-        const preferences = { sortBy, orderByGroup: state.orderByGroup };
+        const preferences = { sortBy };
         await saveCollectionOrderPreferences(preferences);
         set(preferences);
         return { status: 'success' };
       } catch (error) {
         console.error('Failed to save Collection sort preference:', error);
-        return { status: 'error', error };
-      }
-    },
-
-    reorderVisibleEntries: async (currentVisibleIds, reorderedVisibleIds) => {
-      const state = get();
-      const orderByGroup = reorderVisibleBasketEntries({
-        allEntries: state.activeEntries,
-        currentVisibleIds,
-        reorderedVisibleIds,
-        orderByGroup: state.orderByGroup,
-      });
-      if (!orderByGroup) return { status: 'invalid' };
-
-      try {
-        const preferences = { sortBy: state.sortBy, orderByGroup };
-        await saveCollectionOrderPreferences(preferences);
-        set(preferences);
-        return { status: 'success' };
-      } catch (error) {
-        console.error('Failed to save Collection item order:', error);
         return { status: 'error', error };
       }
     },
@@ -695,7 +672,6 @@ export const useBasketStore = create((set, get) => {
         collectionTab: 'all',
         query: '',
         sortBy: 'default',
-        orderByGroup: {},
         totalCount: 0,
         favoriteCount: 0,
         trashCount: 0,

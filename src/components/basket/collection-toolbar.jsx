@@ -24,7 +24,6 @@ const SORT_OPTIONS = [
   { value: 'recentlyAdded', label: 'Recently added' },
   { value: 'recentlyMatched', label: 'Recently matched' },
   { value: 'mostFrequentlyMatched', label: 'Most frequently matched' },
-  { value: 'manual', label: 'Manual Order' },
 ];
 
 export function CollectionToolbar({
@@ -167,10 +166,7 @@ export function CollectionToolbar({
               accessibilityLabel={`Sort: ${selectedSort.label}`}
               accessibilityHint="Opens Collection sorting options"
               style={({ pressed }) => [styles.sortButton, pressed && styles.pressed]}>
-              <AppIcon name="sort" size="small" tone={sortBy === 'manual' ? 'primary' : 'textSecondary'} />
-              {sortBy === 'manual' ? (
-                <ThemedText style={[styles.sortText, { color: theme.primary }]}>Manual</ThemedText>
-              ) : null}
+              <AppIcon name="sort" size="small" tone="textSecondary" />
             </Pressable>
             <Pressable
               onPress={() => setFilterOpen(true)}
@@ -428,7 +424,6 @@ export function CollectionToolbar({
                 key={value}
                 label={label}
                 selected={sortBy === value}
-                disabled={isTrash && value === 'manual'}
                 onPress={() => chooseSort(value)}
               />
             ))}
@@ -492,7 +487,6 @@ const styles = StyleSheet.create({
   collectionTabCount: { fontSize: Typography.size.caption, fontVariant: ['tabular-nums'] },
   filterActions: { flexDirection: 'row', alignItems: 'center', gap: Spacing.half, minHeight: TouchTarget },
   sortButton: { minHeight: TouchTarget, minWidth: TouchTarget, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: Spacing.half, paddingHorizontal: Spacing.one },
-  sortText: { fontSize: Typography.size.caption, fontWeight: Typography.weight.semibold },
   filtersButton: { minHeight: TouchTarget - Spacing.three, flexDirection: 'row', alignItems: 'center', gap: Spacing.half, borderWidth: 1, borderRadius: BorderRadius.md, paddingHorizontal: Spacing.one },
   filtersButtonText: { fontSize: Typography.size.caption, fontWeight: Typography.weight.semibold },
   filterCountBadge: { minWidth: 18, height: 18, alignItems: 'center', justifyContent: 'center', paddingHorizontal: Spacing.one, borderRadius: BorderRadius.full },

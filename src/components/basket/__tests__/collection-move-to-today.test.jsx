@@ -30,10 +30,6 @@ jest.mock('@/features/tags', () => ({
   deleteTaggableAssignmentsForEntity: jest.fn(),
 }));
 jest.mock('expo-router', () => ({ router: { push: jest.fn() } }));
-jest.mock('react-native-draggable-flatlist', () => {
-  const { FlatList } = require('react-native');
-  return { __esModule: true, default: FlatList };
-});
 jest.mock('@/components/basket/basket-entry-sheet', () => ({ BasketEntrySheet: () => null }));
 jest.mock('@/components/basket/collection-empty-state', () => ({ CollectionEmptyState: () => null }));
 jest.mock('@/components/basket/collection-group-card', () => ({ CollectionGroupCard: () => null }));
@@ -284,7 +280,7 @@ it('clears active filters without leaving the selected Collection tab', async ()
   expect(tree.root.findByType(CollectionToolbar).props.selectedSums).toEqual([]);
 });
 
-it('keeps restored tag-filter results in a virtualized draggable list', async () => {
+it('keeps restored tag-filter results in a virtualized list', async () => {
   await act(async () => {});
   const entries = Array.from({ length: 200 }, (_, index) => ({
     id: `item-${index}`, digits: String(index), path: [], addedAt: '2026-01-01T12:00:00.000Z',
@@ -299,7 +295,6 @@ it('keeps restored tag-filter results in a virtualized draggable list', async ()
   const list = tree.root.findByType(FlatList).props;
   expect(list.data).toHaveLength(200);
   expect(list.data[0].section.groupEntries).toHaveLength(200);
-  expect(list.containerStyle).toMatchObject({ flex: 1 });
   expect(list.initialNumToRender).toBe(4);
 });
 

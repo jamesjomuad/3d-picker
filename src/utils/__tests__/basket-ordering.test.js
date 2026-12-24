@@ -1,7 +1,5 @@
 import {
   flattenBasketSections,
-  orderBasketEntries,
-  reorderVisibleBasketEntries,
 } from '@/utils/basket-ordering';
 import { groupBasketEntries } from '@/utils/basket-grouping';
 
@@ -14,69 +12,7 @@ const makeEntry = (id, addedAt, extra = {}) => ({
   ...extra,
 });
 
-describe('Collection manual ordering', () => {
-  it('keeps date groups fixed and puts new entries before saved manual positions', () => {
-    const entries = [
-      makeEntry('today-new', stamp(24, 18)),
-      makeEntry('today-old', stamp(24, 8)),
-      makeEntry('yesterday', stamp(23, 12)),
-    ];
-    const orderByGroup = {
-      [groupBasketEntries(entries)[0].key]: ['today-old'],
-    };
-
-    expect(orderBasketEntries(entries, orderByGroup).map((entry) => entry.id)).toEqual([
-      'today-new',
-      'today-old',
-      'yesterday',
-    ]);
-    expect(orderBasketEntries(entries, orderByGroup)[0].addedAt).toBe(stamp(24, 18));
-  });
-
-  it('reorders visible slots without moving hidden entries', () => {
-    const hidden = makeEntry('hidden', stamp(24, 12), { isFavorite: true });
-    const entries = [
-      makeEntry('first', stamp(24, 18), { match: { resultId: 'match-1' } }),
-      hidden,
-      makeEntry('last', stamp(24, 8)),
-      makeEntry('other-day', stamp(23, 12)),
-    ];
-
-    const nextOrder = reorderVisibleBasketEntries({
-      allEntries: entries,
-      currentVisibleIds: ['first', 'last'],
-      reorderedVisibleIds: ['last', 'first'],
-      orderByGroup: {},
-    });
-
-    expect(nextOrder[groupBasketEntries(entries)[0].key]).toEqual([
-      'last',
-      'hidden',
-      'first',
-    ]);
-    expect(hidden.isFavorite).toBe(true);
-    expect(entries[0].match).toEqual({ resultId: 'match-1' });
-  });
-
-  it('rejects cross-date moves and invalid visible lists', () => {
-    const entries = [
-      makeEntry('today', stamp(24, 12)),
-      makeEntry('yesterday', stamp(23, 12)),
-    ];
-    expect(reorderVisibleBasketEntries({
-      allEntries: entries,
-      currentVisibleIds: ['today', 'yesterday'],
-      reorderedVisibleIds: ['yesterday', 'today'],
-      orderByGroup: {},
-    })).toBeNull();
-    expect(reorderVisibleBasketEntries({
-      allEntries: entries,
-      currentVisibleIds: ['today'],
-      reorderedVisibleIds: ['today', 'today'],
-      orderByGroup: {},
-    })).toBeNull();
-  });
-
+describe('Collection section flattening', () => {
   it('flattens grouped sections into virtualized rows with group boundaries', () => {
     const entries = [
       makeEntry('first', stamp(24, 18)),

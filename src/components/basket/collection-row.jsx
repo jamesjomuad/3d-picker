@@ -34,8 +34,6 @@ import { TagChip } from '@/features/tags/components/tag-chip';
 const CHECKBOX_SIZE = 22;
 const FAVORITE_ICON_SIZE = IconSize.small;
 const FAVORITE_HIT_SLOP = Math.max(0, (TouchTarget - FAVORITE_ICON_SIZE) / 2);
-const DRAG_HANDLE_WIDTH = IconSize.small + Spacing.two;
-const DRAG_HANDLE_HIT_SLOP = Math.max(0, (TouchTarget - DRAG_HANDLE_WIDTH) / 2);
 
 /**
  * One saved pick inside a date group card.
@@ -65,8 +63,6 @@ const DRAG_HANDLE_HIT_SLOP = Math.max(0, (TouchTarget - DRAG_HANDLE_WIDTH) / 2);
  * @param {boolean} [props.trashed=false] - render Trash actions instead of active ones
  * @param {(id: string) => void} [props.onRestore]
  * @param {(id: string) => void} [props.onRequestPermanentDelete]
- * @param {() => void} [props.drag]
- * @param {boolean} [props.isDragging=false]
  */
 export const CollectionRow = memo(function CollectionRow({
   entry,
@@ -82,8 +78,6 @@ export const CollectionRow = memo(function CollectionRow({
   trashed = false,
   onRestore,
   onRequestPermanentDelete,
-  drag,
-  isDragging = false,
 }) {
   const theme = useTheme();
   const { digits } = entry;
@@ -184,7 +178,7 @@ export const CollectionRow = memo(function CollectionRow({
     ]
   );
 
-  const highlighted = selected || checked || isDragging;
+  const highlighted = selected || checked;
   const surfaceStyle = useMemo(
     () => [
       {
@@ -269,7 +263,7 @@ export const CollectionRow = memo(function CollectionRow({
         {
           width,
           borderTopColor: theme.border,
-          paddingLeft: drag ? Spacing.one : Spacing.three + Spacing.half,
+          paddingLeft: Spacing.three + Spacing.half,
         },
         showDivider && styles.divider,
         highlighted && {
@@ -294,35 +288,6 @@ export const CollectionRow = memo(function CollectionRow({
           style={checked ? styles.checkVisible : styles.checkHidden}
         />
       </Animated.View>
-      {drag ? (
-        <Pressable
-          onPress={(event) => event?.stopPropagation?.()}
-          onPressIn={(event) => event?.stopPropagation?.()}
-          onLongPress={(event) => {
-            event?.stopPropagation?.();
-            drag();
-          }}
-          delayLongPress={150}
-          hitSlop={{
-            left: DRAG_HANDLE_HIT_SLOP,
-            right: DRAG_HANDLE_HIT_SLOP,
-            top: Spacing.two,
-            bottom: TouchTarget - Typography.lineHeight.subtitle - Spacing.two,
-          }}
-          accessibilityRole="button"
-          accessibilityLabel={`Reorder ${digits}`}
-          accessibilityHint="Press and hold, then drag to change the order"
-          style={({ pressed }) => [
-            styles.dragHandle,
-            pressed && styles.favoritePressed,
-          ]}>
-          <AppIcon
-            name="drag.handle"
-            size="small"
-            tone={isDragging ? 'primary' : 'textSecondary'}
-          />
-        </Pressable>
-      ) : null}
       <View style={styles.primary}>
         <View style={styles.digitsLine}>
           <ThemedText numberOfLines={1} style={styles.digits}>
@@ -603,12 +568,5 @@ const styles = StyleSheet.create({
   },
   favoritePressed: {
     opacity: Interaction.pressedOpacity,
-  },
-  dragHandle: {
-    width: DRAG_HANDLE_WIDTH,
-    height: Typography.lineHeight.subtitle,
-    flexShrink: 0,
-    alignItems: 'center',
-    justifyContent: 'center',
   },
 });

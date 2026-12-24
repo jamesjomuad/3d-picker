@@ -5,21 +5,7 @@ import { COLLECTION_SORT_OPTIONS } from '@/utils/basket-ordering';
 const STORAGE_KEY = 'collection-order-v1';
 
 export function createDefaultCollectionOrderPreferences() {
-  return { sortBy: 'default', orderByGroup: {} };
-}
-
-function normalizeOrderByGroup(value) {
-  if (!value || typeof value !== 'object' || Array.isArray(value)) return {};
-
-  return Object.fromEntries(
-    Object.entries(value)
-      .filter(([key, ids]) => (
-        typeof key === 'string'
-        && Array.isArray(ids)
-        && ids.every((id) => typeof id === 'string' && id.length > 0)
-      ))
-      .map(([key, ids]) => [key, [...new Set(ids)]])
-  );
+  return { sortBy: 'default' };
 }
 
 export async function loadCollectionOrderPreferences() {
@@ -40,7 +26,6 @@ export async function loadCollectionOrderPreferences() {
 
   return {
     sortBy: COLLECTION_SORT_OPTIONS.includes(parsed.sortBy) ? parsed.sortBy : 'default',
-    orderByGroup: normalizeOrderByGroup(parsed.orderByGroup),
   };
 }
 
@@ -51,6 +36,5 @@ export async function saveCollectionOrderPreferences(preferences) {
   await AsyncStorage.setItem(STORAGE_KEY, JSON.stringify({
     version: 1,
     sortBy: preferences.sortBy,
-    orderByGroup: normalizeOrderByGroup(preferences.orderByGroup),
   }));
 }

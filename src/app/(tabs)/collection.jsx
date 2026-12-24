@@ -1,8 +1,7 @@
 import * as Clipboard from 'expo-clipboard';
 import { router } from 'expo-router';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, Alert, Share, StyleSheet, View } from 'react-native';
-import DraggableFlatList from 'react-native-draggable-flatlist';
+import { ActivityIndicator, Alert, FlatList, Share, StyleSheet, View } from 'react-native';
 
 import { BasketEntrySheet } from '@/components/basket/basket-entry-sheet';
 import { CollectionEmptyState } from '@/components/basket/collection-empty-state';
@@ -36,10 +35,7 @@ import { useLibraryStore } from '@/store/libraryStore';
 import { usePendingSearchStore } from '@/store/pendingSearchStore';
 import { buildBasketCopyText, buildBasketShareText, buildSelectedBasketShareText } from '@/utils/basket-format';
 import { groupBasketEntries } from '@/utils/basket-grouping';
-import {
-  flattenBasketSections,
-  orderBasketEntries,
-} from '@/utils/basket-ordering';
+import { flattenBasketSections } from '@/utils/basket-ordering';
 import { normalizeCollectionSearchQuery } from '@/utils/basket-search';
 import { areAllVisibleSelected } from '@/utils/basket-selection';
 import { searchCombinations } from '@/utils/combination-search';
@@ -80,8 +76,7 @@ function getCachedSections(entries, now) {
  * Sharing, searching, clearing and switching tabs never touch Fun Pick's
  * generation, search or tab state.
  *
- * The list virtualises rows while keeping date groups expanded. Drag ordering
- * is stored separately from Collection records and never changes saved data.
+ * The list virtualises rows while keeping date groups expanded.
  *
  * Tapping a row opens its detail sheet; the sheet's Plot action and embedded
  * board preview add the pick's digits to the Picker search, just like Results.
@@ -119,14 +114,12 @@ export default function CollectionScreen() {
   const favoriteCount = useBasketStore((state) => state.favoriteCount);
   const trashCount = useBasketStore((state) => state.trashCount);
   const sortBy = useBasketStore((state) => state.sortBy);
-  const orderByGroup = useBasketStore((state) => state.orderByGroup);
   const load = useBasketStore((state) => state.load);
   const reload = useBasketStore((state) => state.reload);
   const getAllEntries = useBasketStore((state) => state.getAllEntries);
   const setCollectionTab = useBasketStore((state) => state.setCollectionTab);
   const setQuery = useBasketStore((state) => state.setQuery);
   const setSortBy = useBasketStore((state) => state.setSortBy);
-  const reorderVisibleEntries = useBasketStore((state) => state.reorderVisibleEntries);
   const remove = useBasketStore((state) => state.remove);
   const removeMany = useBasketStore((state) => state.removeMany);
   const moveToToday = useBasketStore((state) => state.moveToToday);
@@ -217,11 +210,8 @@ export default function CollectionScreen() {
   );
   const effectiveSort = collectionTab === 'trash' ? 'default' : sortBy;
   const sortedCollectionEntries = useMemo(() => {
-    if (effectiveSort === 'manual') {
-      return orderBasketEntries(collectionEntries, orderByGroup);
-    }
     return sortCollectionEntries(collectionEntries, matchesByDigits, effectiveSort);
-  }, [collectionEntries, effectiveSort, matchesByDigits, orderByGroup]);
+  }, [collectionEntries, effectiveSort, matchesByDigits]);
   const entries = useMemo(() => {
     if (collectionTab === 'trash' || selectedTagIds.length === 0) return sortedCollectionEntries;
     if (tagFilterEntityIds?.key !== tagFilterKey) return [];
@@ -404,18 +394,6 @@ export default function CollectionScreen() {
       showMutationError('The Collection sort preference could not be saved.');
     }
   }, [setSortBy, showMutationError]);
-
-  const handleDragEnd = useCallback(async ({ data, from, to }) => {
-    if (from === to || sections[from]?.groupKey !== sections[to]?.groupKey) return;
-
-    const result = await reorderVisibleEntries(
-      visibleIds,
-      data.map((item) => item.entry.id)
-    );
-    if (result?.status !== 'success') {
-      showMutationError('The Collection order could not be saved. Please try again.');
-    }
-  }, [reorderVisibleEntries, sections, showMutationError, visibleIds]);
 
   const handleOpenManual = useCallback(() => {
     closeOpenSwipes();
@@ -1290,7 +1268,7 @@ export default function CollectionScreen() {
   }, [selectedEntry]);
 
   const renderItem = useCallback(
-    ({ item, drag, isActive }) => (
+    ({ item }) => (
       <CollectionGroupCard
         section={item.section}
         width={contentWidth}
@@ -1306,8 +1284,6 @@ export default function CollectionScreen() {
         trashed={isTrash}
         onRestore={handleRestore}
         onRequestPermanentDelete={handleRequestPermanentDelete}
-        drag={!isTrash && !selectionMode && effectiveSort === 'manual' ? drag : undefined}
-        isDragging={isActive}
       />
     ),
     [
@@ -1321,8 +1297,6 @@ export default function CollectionScreen() {
       handleRequestRemove,
       handleToggleFavorite,
       isTrash,
-      selectionMode,
-      effectiveSort,
       handleRestore,
       handleRequestPermanentDelete,
     ]
@@ -1433,19 +1407,14 @@ export default function CollectionScreen() {
         onSortChange={handleSortChange}
       />
       <View style={styles.list}>
-        <DraggableFlatList
+        <FlatList
           ref={listRef}
           style={styles.list}
-          containerStyle={styles.list}
           contentContainerStyle={[styles.contentContainer, listPadding]}
           data={sections}
           initialNumToRender={4}
           keyExtractor={keyExtractor}
           renderItem={renderItem}
-          onDragEnd={handleDragEnd}
-          autoscrollThreshold={72}
-          autoscrollSpeed={70}
-          activationDistance={8}
           ListHeaderComponent={(
             <View style={{ width: contentWidth }}>
               {sections.length > 0 ? searchSuggestion : null}
@@ -1454,7 +1423,7 @@ export default function CollectionScreen() {
           ListEmptyComponent={emptyState}
           ListFooterComponent={footer}
           keyboardShouldPersistTaps="handled"
-          onScrollOffsetChange={handleListScrollOffset}
+          onScroll={(event) => handleListScrollOffset(event.nativeEvent.contentOffset.y)}
           scrollEventThrottle={16}
           onScrollBeginDrag={closeOpenSwipes}
         />

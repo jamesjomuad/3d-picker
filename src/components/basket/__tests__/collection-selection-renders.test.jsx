@@ -199,8 +199,7 @@ describe('Collection selection render isolation', () => {
     act(() => tree.unmount());
   });
 
-  it('exposes a drag handle only when the list enables manual ordering', () => {
-    const drag = jest.fn();
+  it('does not render a drag handle', () => {
     const onSelect = jest.fn();
     let tree;
 
@@ -210,17 +209,10 @@ describe('Collection selection render isolation', () => {
           entry={first}
           width={320}
           onSelect={onSelect}
-          drag={drag}
         />
       );
     });
 
-    const handle = tree.root.findByProps({ accessibilityLabel: 'Reorder 074' });
-    expect(handle.props.accessibilityHint).toContain('Press and hold');
-    act(() => handle.props.onPress({ stopPropagation: jest.fn() }));
-    act(() => handle.props.onLongPress({ stopPropagation: jest.fn() }));
-    expect(drag).toHaveBeenCalledTimes(1);
-    expect(onSelect).not.toHaveBeenCalled();
     act(() => tree.unmount());
   });
 

@@ -12,11 +12,8 @@ describe('Collection order storage', () => {
     await AsyncStorage.removeItem(KEY);
   });
 
-  it('persists sort selection and per-date manual order across reloads', async () => {
-    const preferences = {
-      sortBy: 'manual',
-      orderByGroup: { 'date:2026-12-24': ['item-2', 'item-1'] },
-    };
+  it('persists sort selection across reloads', async () => {
+    const preferences = { sortBy: 'recentlyAdded' };
     await saveCollectionOrderPreferences(preferences);
 
     await expect(loadCollectionOrderPreferences()).resolves.toEqual(preferences);
@@ -26,19 +23,16 @@ describe('Collection order storage', () => {
     await AsyncStorage.setItem(KEY, JSON.stringify({
       version: 1,
       sortBy: 'unsupported',
-      orderByGroup: { 'date:invalid': ['valid-id', 7, 'valid-id'] },
     }));
 
     await expect(loadCollectionOrderPreferences()).resolves.toEqual({
       sortBy: 'default',
-      orderByGroup: {},
     });
   });
 
   it('rejects unsupported sort values rather than persisting them', async () => {
     await expect(saveCollectionOrderPreferences({
       sortBy: 'unsupported',
-      orderByGroup: {},
     })).rejects.toThrow('Invalid Collection sort preference.');
   });
 });

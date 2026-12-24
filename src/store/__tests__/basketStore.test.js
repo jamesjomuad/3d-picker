@@ -28,7 +28,7 @@ import { groupBasketEntries } from '@/utils/basket-grouping';
 
 let mockStored = [];
 let mockCollectionUpdateListener;
-let mockOrderPreferences = { sortBy: 'default', orderByGroup: {} };
+let mockOrderPreferences = { sortBy: 'default' };
 
 jest.mock('@/features/collection/database/collection-repository', () => ({
   clearCollection: jest.fn(async () => 0),
@@ -97,7 +97,7 @@ const combination = (digits) => ({
 });
 
 function resetStore() {
-  mockOrderPreferences = { sortBy: 'default', orderByGroup: {} };
+  mockOrderPreferences = { sortBy: 'default' };
   useBasketStore.setState({
     entries: [],
     activeEntries: [],
@@ -108,7 +108,6 @@ function resetStore() {
     loadError: null,
     collectionTab: 'all',
     sortBy: 'default',
-    orderByGroup: {},
     query: '',
     totalCount: 0,
     favoriteCount: 0,
@@ -140,79 +139,6 @@ describe('basketStore', () => {
     useBasketStore.getState().setCollectionTab('all');
     expect(useBasketStore.getState().entries).toEqual([entry]);
     expect(getCollectionSnapshot).toHaveBeenCalledTimes(1);
-  });
-
-  it('persists manual order while keeping filtered-out rows in their original slots', async () => {
-    mockStored = [
-      {
-        id: 'first',
-        digits: '123',
-        path: [],
-        addedAt: '2026-12-24T10:00:00.000Z',
-        match: { resultId: 'result-1' },
-      },
-      {
-        id: 'hidden',
-        digits: '456',
-        path: [],
-        addedAt: '2026-12-24T09:00:00.000Z',
-        isFavorite: true,
-      },
-      {
-        id: 'last',
-        digits: '789',
-        path: [],
-        addedAt: '2026-12-24T08:00:00.000Z',
-      },
-      {
-        id: 'other-date',
-        digits: '001',
-        path: [],
-        addedAt: '2026-12-23T12:00:00.000Z',
-      },
-    ];
-    await useBasketStore.getState().load();
-    const groupKey = groupBasketEntries(mockStored)[0].key;
-
-    expect(await useBasketStore.getState().setSortBy('manual')).toEqual({ status: 'success' });
-    expect(await useBasketStore.getState().reorderVisibleEntries(
-      ['first', 'last'],
-      ['last', 'first']
-    )).toEqual({ status: 'success' });
-
-    expect(useBasketStore.getState().sortBy).toBe('manual');
-    expect(useBasketStore.getState().orderByGroup[groupKey]).toEqual([
-      'last',
-      'hidden',
-      'first',
-    ]);
-    expect(useBasketStore.getState().activeEntries).toMatchObject([
-      { id: 'first', addedAt: '2026-12-24T10:00:00.000Z', match: { resultId: 'result-1' } },
-      { id: 'hidden', isFavorite: true },
-      { id: 'last' },
-      { id: 'other-date' },
-    ]);
-
-    useBasketStore.setState({ isLoaded: false });
-    await useBasketStore.getState().load();
-    expect(useBasketStore.getState()).toMatchObject({
-      sortBy: 'manual',
-      orderByGroup: { [groupKey]: ['last', 'hidden', 'first'] },
-    });
-  });
-
-  it('rejects manual moves across date groups without writing the order', async () => {
-    mockStored = [
-      { id: 'today', digits: '123', path: [], addedAt: '2026-12-24T12:00:00.000Z' },
-      { id: 'yesterday', digits: '456', path: [], addedAt: '2026-12-23T12:00:00.000Z' },
-    ];
-    await useBasketStore.getState().load();
-
-    expect(await useBasketStore.getState().reorderVisibleEntries(
-      ['today', 'yesterday'],
-      ['yesterday', 'today']
-    )).toEqual({ status: 'invalid' });
-    expect(useBasketStore.getState().orderByGroup).toEqual({});
   });
 
   it('updates loaded filtered views after replacement without reloading or changing counts', async () => {
