@@ -1,6 +1,7 @@
 import {
   buildCollectionResultsIndex,
   formatCollectionMatchDate,
+  sortCollectionEntries,
 } from '@/utils/collection-results';
 
 const results = [
@@ -126,5 +127,29 @@ describe('formatCollectionMatchDate', () => {
   it('formats valid draw dates and preserves unavailable values', () => {
     expect(formatCollectionMatchDate('2026-12-22')).toBe('Dec 22, 2026');
     expect(formatCollectionMatchDate(null)).toBe('Date unavailable');
+  });
+
+  describe('sortCollectionEntries', () => {
+    const entries = [
+      { digits: '111', addedAt: '2026-12-20T10:00:00.000Z' },
+      { digits: '222', addedAt: '2026-12-22T10:00:00.000Z' },
+      { digits: '333', addedAt: '2026-12-21T10:00:00.000Z' },
+    ];
+    const latestMatch = (drawDate) => ({ record: { drawDate, drawTime: '14:00', id: drawDate } });
+    const matches = new Map([
+      ['111', { matchCount: 3, latestMatch: latestMatch('2026-12-23') }],
+      ['222', { matchCount: 1, latestMatch: latestMatch('2026-12-20') }],
+      ['333', { matchCount: 0, latestMatch: null }],
+    ]);
+
+    it('preserves the default order and retains the previous sort choices', () => {
+      expect(sortCollectionEntries(entries, matches, 'default')).toBe(entries);
+      expect(sortCollectionEntries(entries, matches, 'recentlyAdded').map((entry) => entry.digits))
+        .toEqual(['222', '333', '111']);
+      expect(sortCollectionEntries(entries, matches, 'recentlyMatched').map((entry) => entry.digits))
+        .toEqual(['111', '222', '333']);
+      expect(sortCollectionEntries(entries, matches, 'mostFrequentlyMatched').map((entry) => entry.digits))
+        .toEqual(['111', '222', '333']);
+    });
   });
 });

@@ -31,6 +31,8 @@ function props(overrides = {}) {
     onClearAll: jest.fn(), onCollectionTabChange: jest.fn(), onClearAllFilters: jest.fn(),
     onQueryChange: jest.fn(),
     onClearQuery: jest.fn(),
+    sortBy: 'default',
+    onSortChange: jest.fn(),
     matchedOnly: false, onMatchedOnlyChange: jest.fn(),
     onManageTags: jest.fn(), onToggleTag: jest.fn(), onClearTagFilters: jest.fn(),
     selectedSums: [], onToggleSum: jest.fn(), onClearSumFilters: jest.fn(),
@@ -132,7 +134,7 @@ describe('CollectionToolbar action hierarchy', () => {
     act(() => tree.unmount());
   });
 
-  it('toggles Matched Only and has no Collection sort control', () => {
+  it('toggles Matched Only and offers manual ordering with the existing sort modes', () => {
     const handlers = props();
     let tree;
     act(() => { tree = TestRenderer.create(<CollectionToolbar {...handlers} />); });
@@ -142,10 +144,31 @@ describe('CollectionToolbar action hierarchy', () => {
     act(() => toggle.props.onPress());
     expect(handlers.onMatchedOnlyChange).toHaveBeenCalledWith(true);
 
-    expect(tree.root.findAll((node) =>
-      typeof node.props.accessibilityLabel === 'string'
-      && node.props.accessibilityLabel.startsWith('Sort:'))).toHaveLength(0);
+    act(() => tree.root.findByProps({ accessibilityLabel: 'Sort: Default' }).props.onPress());
+    for (const label of [
+      'Sort by default',
+      'Sort by recently added',
+      'Sort by recently matched',
+      'Sort by most frequently matched',
+      'Sort by manual order',
+    ]) {
+      expect(tree.root.findByProps({ accessibilityLabel: label })).toBeTruthy();
+    }
+    act(() => tree.root.findByProps({ accessibilityLabel: 'Sort by manual order' }).props.onPress());
+    expect(handlers.onSortChange).toHaveBeenCalledWith('manual');
 
+    act(() => tree.unmount());
+  });
+
+  it('disables manual ordering in Trash', () => {
+    const handlers = props({ isTrash: true });
+    let tree;
+    act(() => { tree = TestRenderer.create(<CollectionToolbar {...handlers} />); });
+
+    act(() => tree.root.findByProps({ accessibilityLabel: 'Sort: Default' }).props.onPress());
+    const manual = tree.root.findByProps({ accessibilityLabel: 'Sort by manual order' });
+    expect(manual.props.disabled).toBe(true);
+    expect(manual.props.accessibilityState.disabled).toBe(true);
     act(() => tree.unmount());
   });
 

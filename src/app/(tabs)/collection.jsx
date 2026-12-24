@@ -1,7 +1,8 @@
 import * as Clipboard from 'expo-clipboard';
 import { router } from 'expo-router';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, Alert, FlatList, Share, StyleSheet, View } from 'react-native';
+import { ActivityIndicator, Alert, Share, StyleSheet, View } from 'react-native';
+import DraggableFlatList from 'react-native-draggable-flatlist';
 
 import { BasketEntrySheet } from '@/components/basket/basket-entry-sheet';
 import { CollectionEmptyState } from '@/components/basket/collection-empty-state';
@@ -34,11 +35,15 @@ import { useContextualSheetStore } from '@/store/contextualSheetStore';
 import { useLibraryStore } from '@/store/libraryStore';
 import { usePendingSearchStore } from '@/store/pendingSearchStore';
 import { buildBasketCopyText, buildBasketShareText, buildSelectedBasketShareText } from '@/utils/basket-format';
-import { groupBasketEntries, splitBasketSections } from '@/utils/basket-grouping';
+import { groupBasketEntries } from '@/utils/basket-grouping';
+import {
+  flattenBasketSections,
+  orderBasketEntries,
+} from '@/utils/basket-ordering';
 import { normalizeCollectionSearchQuery } from '@/utils/basket-search';
 import { areAllVisibleSelected } from '@/utils/basket-selection';
 import { searchCombinations } from '@/utils/combination-search';
-import { buildCollectionResultsIndex } from '@/utils/collection-results';
+import { buildCollectionResultsIndex, sortCollectionEntries } from '@/utils/collection-results';
 import { getDigitSum } from '@/utils/digit-sum';
 import { parseCombinationDigits } from '@/utils/manual-combination';
 import { assignResultColors, buildSearchHighlights } from '@/utils/search-highlight-utils';
@@ -75,9 +80,8 @@ function getCachedSections(entries, now) {
  * Sharing, searching, clearing and switching tabs never touch Fun Pick's
  * generation, search or tab state.
  *
- * The list virtualises bounded blocks within each date group so a large group
- * does not mount every row at once. Each group remains an expanded card with
- * one header outside it; there is no collapse control.
+ * The list virtualises rows while keeping date groups expanded. Drag ordering
+ * is stored separately from Collection records and never changes saved data.
  *
  * Tapping a row opens its detail sheet; the sheet's Plot action and embedded
  * board preview add the pick's digits to the Picker search, just like Results.
@@ -114,11 +118,15 @@ export default function CollectionScreen() {
   const totalCount = useBasketStore((state) => state.totalCount);
   const favoriteCount = useBasketStore((state) => state.favoriteCount);
   const trashCount = useBasketStore((state) => state.trashCount);
+  const sortBy = useBasketStore((state) => state.sortBy);
+  const orderByGroup = useBasketStore((state) => state.orderByGroup);
   const load = useBasketStore((state) => state.load);
   const reload = useBasketStore((state) => state.reload);
   const getAllEntries = useBasketStore((state) => state.getAllEntries);
   const setCollectionTab = useBasketStore((state) => state.setCollectionTab);
   const setQuery = useBasketStore((state) => state.setQuery);
+  const setSortBy = useBasketStore((state) => state.setSortBy);
+  const reorderVisibleEntries = useBasketStore((state) => state.reorderVisibleEntries);
   const remove = useBasketStore((state) => state.remove);
   const removeMany = useBasketStore((state) => state.removeMany);
   const moveToToday = useBasketStore((state) => state.moveToToday);
@@ -207,11 +215,18 @@ export default function CollectionScreen() {
     () => new Map(allCollectionEntries.map((entry) => [entry.id, getDigitSum(entry.digits)])),
     [allCollectionEntries]
   );
+  const effectiveSort = collectionTab === 'trash' ? 'default' : sortBy;
+  const sortedCollectionEntries = useMemo(() => {
+    if (effectiveSort === 'manual') {
+      return orderBasketEntries(collectionEntries, orderByGroup);
+    }
+    return sortCollectionEntries(collectionEntries, matchesByDigits, effectiveSort);
+  }, [collectionEntries, effectiveSort, matchesByDigits, orderByGroup]);
   const entries = useMemo(() => {
-    if (collectionTab === 'trash' || selectedTagIds.length === 0) return collectionEntries;
+    if (collectionTab === 'trash' || selectedTagIds.length === 0) return sortedCollectionEntries;
     if (tagFilterEntityIds?.key !== tagFilterKey) return [];
-    return collectionEntries.filter((entry) => tagFilterEntityIds.ids.has(entry.id));
-  }, [collectionEntries, collectionTab, selectedTagIds.length, tagFilterEntityIds, tagFilterKey]);
+    return sortedCollectionEntries.filter((entry) => tagFilterEntityIds.ids.has(entry.id));
+  }, [collectionTab, selectedTagIds.length, sortedCollectionEntries, tagFilterEntityIds, tagFilterKey]);
   const sumFilteredEntries = useMemo(
     () => selectedSums.length === 0
       ? entries
@@ -230,7 +245,7 @@ export default function CollectionScreen() {
   );
   const groupedSections = getCachedSections(visibleEntries, new Date());
   const sections = useMemo(
-    () => splitBasketSections(groupedSections),
+    () => flattenBasketSections(groupedSections),
     [groupedSections]
   );
   const visibleIds = useMemo(() => visibleEntries.map((entry) => entry.id), [visibleEntries]);
@@ -371,10 +386,8 @@ export default function CollectionScreen() {
 
   const closeOpenSwipes = useCallback(() => closeAllSwipeActions(), []);
 
-  const handleListScroll = useCallback((event) => {
-    if (pendingScrollRestoreRef.current !== null) return;
-    const offset = event?.nativeEvent?.contentOffset?.y;
-    if (!Number.isFinite(offset)) return;
+  const handleListScrollOffset = useCallback((offset) => {
+    if (pendingScrollRestoreRef.current !== null || !Number.isFinite(offset)) return;
     scrollOffsetRef.current = offset;
     scrollOffsetsByCollectionTabRef.current[activeCollectionTabRef.current] = offset;
   }, []);
@@ -385,6 +398,24 @@ export default function CollectionScreen() {
     (message) => Alert.alert('Collection update failed', message),
     []
   );
+  const handleSortChange = useCallback(async (nextSort) => {
+    const result = await setSortBy(nextSort);
+    if (result?.status !== 'success') {
+      showMutationError('The Collection sort preference could not be saved.');
+    }
+  }, [setSortBy, showMutationError]);
+
+  const handleDragEnd = useCallback(async ({ data, from, to }) => {
+    if (from === to || sections[from]?.groupKey !== sections[to]?.groupKey) return;
+
+    const result = await reorderVisibleEntries(
+      visibleIds,
+      data.map((item) => item.entry.id)
+    );
+    if (result?.status !== 'success') {
+      showMutationError('The Collection order could not be saved. Please try again.');
+    }
+  }, [reorderVisibleEntries, sections, showMutationError, visibleIds]);
 
   const handleOpenManual = useCallback(() => {
     closeOpenSwipes();
@@ -1259,12 +1290,12 @@ export default function CollectionScreen() {
   }, [selectedEntry]);
 
   const renderItem = useCallback(
-    ({ item }) => (
+    ({ item, drag, isActive }) => (
       <CollectionGroupCard
-        section={item}
+        section={item.section}
         width={contentWidth}
         matchIndex={matchesByDigits}
-        isFirst={item.index === 0 && item.blockIndex === 0}
+      isFirst={item.section.index === 0 && item.section.blockIndex === 0}
         selectedId={selectedId}
         onSelect={handleSelect}
         onShowMatches={handleShowMatches}
@@ -1275,6 +1306,8 @@ export default function CollectionScreen() {
         trashed={isTrash}
         onRestore={handleRestore}
         onRequestPermanentDelete={handleRequestPermanentDelete}
+        drag={!isTrash && !selectionMode && effectiveSort === 'manual' ? drag : undefined}
+        isDragging={isActive}
       />
     ),
     [
@@ -1288,6 +1321,8 @@ export default function CollectionScreen() {
       handleRequestRemove,
       handleToggleFavorite,
       isTrash,
+      selectionMode,
+      effectiveSort,
       handleRestore,
       handleRequestPermanentDelete,
     ]
@@ -1394,16 +1429,23 @@ export default function CollectionScreen() {
         summary={isLoaded ? collectionSummary : null}
         matchedOnly={matchedOnly}
         onMatchedOnlyChange={setMatchedOnly}
+        sortBy={isTrash ? 'default' : sortBy}
+        onSortChange={handleSortChange}
       />
       <View style={styles.list}>
-        <FlatList
+        <DraggableFlatList
           ref={listRef}
           style={styles.list}
+          containerStyle={styles.list}
           contentContainerStyle={[styles.contentContainer, listPadding]}
           data={sections}
           initialNumToRender={4}
           keyExtractor={keyExtractor}
           renderItem={renderItem}
+          onDragEnd={handleDragEnd}
+          autoscrollThreshold={72}
+          autoscrollSpeed={70}
+          activationDistance={8}
           ListHeaderComponent={(
             <View style={{ width: contentWidth }}>
               {sections.length > 0 ? searchSuggestion : null}
@@ -1412,7 +1454,7 @@ export default function CollectionScreen() {
           ListEmptyComponent={emptyState}
           ListFooterComponent={footer}
           keyboardShouldPersistTaps="handled"
-          onScroll={handleListScroll}
+          onScrollOffsetChange={handleListScrollOffset}
           scrollEventThrottle={16}
           onScrollBeginDrag={closeOpenSwipes}
         />

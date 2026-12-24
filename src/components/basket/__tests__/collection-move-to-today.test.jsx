@@ -30,6 +30,10 @@ jest.mock('@/features/tags', () => ({
   deleteTaggableAssignmentsForEntity: jest.fn(),
 }));
 jest.mock('expo-router', () => ({ router: { push: jest.fn() } }));
+jest.mock('react-native-draggable-flatlist', () => {
+  const { FlatList } = require('react-native');
+  return { __esModule: true, default: FlatList };
+});
 jest.mock('@/components/basket/basket-entry-sheet', () => ({ BasketEntrySheet: () => null }));
 jest.mock('@/components/basket/collection-empty-state', () => ({ CollectionEmptyState: () => null }));
 jest.mock('@/components/basket/collection-group-card', () => ({ CollectionGroupCard: () => null }));
@@ -75,7 +79,7 @@ let move;
 
 function visibleEntryIds() {
   return tree.root.findByType(FlatList).props.data
-    .flatMap((section) => section.data.map((entry) => entry.id));
+    .map((item) => item.entry.id);
 }
 
 function dialog() {
@@ -171,7 +175,7 @@ it('refreshes an active tag filter after assignment changes without blanking the
     useTagStore.getState().toggleFilterTag('tag');
   });
   const visibleIds = () => tree.root.findByType(FlatList).props.data
-    .flatMap((section) => section.data.map((entry) => entry.id));
+    .map((item) => item.entry.id);
   expect(visibleIds()).toEqual(['one']);
 
   let resolveFilter;
@@ -215,7 +219,7 @@ it('combines multiple Tags with the Favorites tab, Matched Only, and search', as
 
   expect(mockWithAnyTags).toHaveBeenLastCalledWith('collection_item', ['tag', 'tag-two']);
   const visibleIds = tree.root.findByType(FlatList).props.data
-    .flatMap((section) => section.data.map((entry) => entry.id));
+    .map((item) => item.entry.id);
   expect(visibleIds).toEqual(['one']);
 });
 
@@ -280,7 +284,7 @@ it('clears active filters without leaving the selected Collection tab', async ()
   expect(tree.root.findByType(CollectionToolbar).props.selectedSums).toEqual([]);
 });
 
-it('keeps restored tag-filter results in bounded virtualized blocks', async () => {
+it('keeps restored tag-filter results in a virtualized draggable list', async () => {
   await act(async () => {});
   const entries = Array.from({ length: 200 }, (_, index) => ({
     id: `item-${index}`, digits: String(index), path: [], addedAt: '2026-01-01T12:00:00.000Z',
@@ -290,12 +294,12 @@ it('keeps restored tag-filter results in bounded virtualized blocks', async () =
     useBasketStore.setState({ entries, activeEntries: entries, totalCount: entries.length });
     useTagStore.getState().toggleFilterTag('tag');
   });
-  expect(tree.root.findByType(FlatList).props.data.flatMap((block) => block.data)).toHaveLength(1);
+  expect(tree.root.findByType(FlatList).props.data).toHaveLength(1);
   act(() => useTagStore.getState().clearFilterTags());
   const list = tree.root.findByType(FlatList).props;
-  expect(list.data.flatMap((block) => block.data)).toHaveLength(200);
-  expect(list.data.every((block) => block.data.length <= 8)).toBe(true);
-  expect(list.data[0].groupEntries).toHaveLength(200);
+  expect(list.data).toHaveLength(200);
+  expect(list.data[0].section.groupEntries).toHaveLength(200);
+  expect(list.containerStyle).toMatchObject({ flex: 1 });
   expect(list.initialNumToRender).toBe(4);
 });
 
@@ -312,7 +316,7 @@ it('shows a loader before clearing the tag filter and hides it after the list up
     expect(useTagStore.getState().selectedFilterIds).toEqual(['tag']);
     act(() => frames.flush());
     expect(useTagStore.getState().selectedFilterIds).toEqual([]);
-    expect(tree.root.findByType(FlatList).props.data.flatMap((block) => block.data)).toHaveLength(2);
+    expect(tree.root.findByType(FlatList).props.data).toHaveLength(2);
     act(() => frames.flush());
     expect(tree.root.findAllByProps({ accessibilityLabel: 'Updating Collection' })).toHaveLength(0);
   } finally {

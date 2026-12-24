@@ -25,6 +25,11 @@ import {
   filterBasketEntries,
   normalizeCollectionSearchQuery,
 } from '@/utils/basket-search';
+import {
+  loadCollectionOrderPreferences,
+  saveCollectionOrderPreferences,
+} from '@/services/collection-order-storage';
+import { reorderVisibleBasketEntries } from '@/utils/basket-ordering';
 
 const entryViewCache = new WeakMap();
 
@@ -210,14 +215,19 @@ export const useBasketStore = create((set, get) => {
     const promise = (async () => {
       try {
         let snapshot;
+        let orderPreferences;
         do {
           changedWhileLoading = false;
-          snapshot = await getCollectionSnapshot({ includeTrashed: true });
+          [snapshot, orderPreferences] = await Promise.all([
+            getCollectionSnapshot({ includeTrashed: true }),
+            loadCollectionOrderPreferences(),
+          ]);
         } while (changedWhileLoading);
 
         const state = get();
         set({
           ...snapshotState(snapshot, state.collectionTab, state.query),
+          ...orderPreferences,
           snapshotVersion: state.snapshotVersion + 1,
           isLoaded: true,
           isLoading: false,
@@ -266,6 +276,9 @@ export const useBasketStore = create((set, get) => {
 
     /** @type {'all' | 'favorites' | 'trash'} Current Collection tab */
     collectionTab: 'all',
+
+    sortBy: 'default',
+    orderByGroup: {},
 
     /** @type {string} In-memory Collection search query */
     query: '',
@@ -322,6 +335,42 @@ export const useBasketStore = create((set, get) => {
           nextQuery
         ),
       });
+    },
+
+    setSortBy: async (sortBy) => {
+      const state = get();
+      if (state.sortBy === sortBy) return { status: 'success' };
+
+      try {
+        const preferences = { sortBy, orderByGroup: state.orderByGroup };
+        await saveCollectionOrderPreferences(preferences);
+        set(preferences);
+        return { status: 'success' };
+      } catch (error) {
+        console.error('Failed to save Collection sort preference:', error);
+        return { status: 'error', error };
+      }
+    },
+
+    reorderVisibleEntries: async (currentVisibleIds, reorderedVisibleIds) => {
+      const state = get();
+      const orderByGroup = reorderVisibleBasketEntries({
+        allEntries: state.activeEntries,
+        currentVisibleIds,
+        reorderedVisibleIds,
+        orderByGroup: state.orderByGroup,
+      });
+      if (!orderByGroup) return { status: 'invalid' };
+
+      try {
+        const preferences = { sortBy: state.sortBy, orderByGroup };
+        await saveCollectionOrderPreferences(preferences);
+        set(preferences);
+        return { status: 'success' };
+      } catch (error) {
+        console.error('Failed to save Collection item order:', error);
+        return { status: 'error', error };
+      }
     },
 
     /**
@@ -645,6 +694,8 @@ export const useBasketStore = create((set, get) => {
         snapshotVersion: state.snapshotVersion + 1,
         collectionTab: 'all',
         query: '',
+        sortBy: 'default',
+        orderByGroup: {},
         totalCount: 0,
         favoriteCount: 0,
         trashCount: 0,
