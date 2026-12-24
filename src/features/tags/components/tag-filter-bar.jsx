@@ -1,7 +1,7 @@
 import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
 
 import { ThemedText } from '@/components/themed-text';
-import { Spacing, Typography } from '@/constants/theme';
+import { BorderRadius, Spacing, Typography } from '@/constants/theme';
 import { TagChip } from '@/features/tags/components/tag-chip';
 
 export function TagFilterBar({
@@ -25,6 +25,7 @@ export function TagFilterBar({
             key={tag.id}
             tag={tag}
             selected={selectedIds.includes(tag.id)}
+            borderRadius={BorderRadius.md}
             onPress={() => onToggle(tag.id)}
           />
         ))}

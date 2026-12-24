@@ -38,7 +38,7 @@ import { groupBasketEntries, splitBasketSections } from '@/utils/basket-grouping
 import { normalizeCollectionSearchQuery } from '@/utils/basket-search';
 import { areAllVisibleSelected } from '@/utils/basket-selection';
 import { searchCombinations } from '@/utils/combination-search';
-import { buildCollectionResultsIndex, sortCollectionEntries } from '@/utils/collection-results';
+import { buildCollectionResultsIndex } from '@/utils/collection-results';
 import { getDigitSum } from '@/utils/digit-sum';
 import { parseCombinationDigits } from '@/utils/manual-combination';
 import { assignResultColors, buildSearchHighlights } from '@/utils/search-highlight-utils';
@@ -62,8 +62,8 @@ function getCachedSections(entries, now) {
  * The dedicated collection view for picks saved from Fun Pick or entered by
  * hand. Picks sit in permanently expanded groups by the local date they were
  * added, newest date first and newest pick first inside a day. A fixed search
- * field and the All/Favorites/Trash tabs filter the loaded Zustand dataset by
- * exact digit multiset; they never edit the persisted basket.
+ * field searches the loaded Zustand dataset by exact digit multiset, while
+ * the All/Favorites/Trash tabs choose which saved entries are displayed.
  *
  * Removing a pick moves it to Trash instead of deleting it. Trash keeps the
  * original saved date, coordinates, favorite state and match metadata until
@@ -73,7 +73,7 @@ function getCachedSections(entries, now) {
  * Collection actions read and write the basket store; match summaries and
  * indicators reflect persisted matches from the Results workflow.
  * Sharing, searching, clearing and switching tabs never touch Fun Pick's
- * generation, search or filter state.
+ * generation, search or tab state.
  *
  * The list virtualises bounded blocks within each date group so a large group
  * does not mount every row at once. Each group remains an expanded card with
@@ -99,9 +99,9 @@ export default function CollectionScreen() {
   const activeEntries = useBasketStore((state) => state.activeEntries);
   const trashedEntries = useBasketStore((state) => state.trashedEntries);
   const selectableEntries = useBasketStore((state) =>
-    state.filter === 'trash'
+    state.collectionTab === 'trash'
       ? state.trashedEntries
-      : state.filter === 'favorites'
+      : state.collectionTab === 'favorites'
         ? state.favoriteEntries
         : state.activeEntries
   );
@@ -109,7 +109,7 @@ export default function CollectionScreen() {
   const snapshotVersion = useBasketStore((state) => state.snapshotVersion);
   const isLoading = useBasketStore((state) => state.isLoading);
   const loadError = useBasketStore((state) => state.loadError);
-  const filter = useBasketStore((state) => state.filter);
+  const collectionTab = useBasketStore((state) => state.collectionTab);
   const query = useBasketStore((state) => state.query);
   const totalCount = useBasketStore((state) => state.totalCount);
   const favoriteCount = useBasketStore((state) => state.favoriteCount);
@@ -117,7 +117,7 @@ export default function CollectionScreen() {
   const load = useBasketStore((state) => state.load);
   const reload = useBasketStore((state) => state.reload);
   const getAllEntries = useBasketStore((state) => state.getAllEntries);
-  const setFilter = useBasketStore((state) => state.setFilter);
+  const setCollectionTab = useBasketStore((state) => state.setCollectionTab);
   const setQuery = useBasketStore((state) => state.setQuery);
   const remove = useBasketStore((state) => state.remove);
   const removeMany = useBasketStore((state) => state.removeMany);
@@ -152,12 +152,11 @@ export default function CollectionScreen() {
   const [showEmptyTrashDialog, setShowEmptyTrashDialog] = useState(false);
   const [pendingRemoveId, setPendingRemoveId] = useState(null);
   const [pendingPermanentDeleteId, setPendingPermanentDeleteId] = useState(null);
-  // Stable entry IDs keep the sheet attached to its row even when the active
-  // filter or search changes while the sheet is open.
+  // Stable entry IDs keep the sheet attached to its row when the Collection
+  // tab or search changes while the sheet is open.
   const [selectedId, setSelectedId] = useState(null);
   const [matchedOnly, setMatchedOnly] = useState(false);
   const [selectedSums, setSelectedSums] = useState([]);
-  const [sortBy, setSortBy] = useState('default');
   const [matchDetailsDigits, setMatchDetailsDigits] = useState(null);
   const [showBulkRemoveDialog, setShowBulkRemoveDialog] = useState(false);
   const [showBulkDeleteDialog, setShowBulkDeleteDialog] = useState(false);
@@ -189,9 +188,9 @@ export default function CollectionScreen() {
   const movingRef = useRef(false);
   const copyFeedbackTimerRef = useRef(null);
   const listRef = useRef(null);
-  const activeFilterRef = useRef(filter);
+  const activeCollectionTabRef = useRef(collectionTab);
   const scrollOffsetRef = useRef(0);
-  const scrollOffsetsByFilterRef = useRef({ all: 0, favorites: 0, trash: 0 });
+  const scrollOffsetsByCollectionTabRef = useRef({ all: 0, favorites: 0, trash: 0 });
   const pendingScrollRestoreRef = useRef(null);
   const clearTagFrameRef = useRef(null);
 
@@ -209,10 +208,10 @@ export default function CollectionScreen() {
     [allCollectionEntries]
   );
   const entries = useMemo(() => {
-    if (filter === 'trash' || selectedTagIds.length === 0) return collectionEntries;
+    if (collectionTab === 'trash' || selectedTagIds.length === 0) return collectionEntries;
     if (tagFilterEntityIds?.key !== tagFilterKey) return [];
     return collectionEntries.filter((entry) => tagFilterEntityIds.ids.has(entry.id));
-  }, [collectionEntries, filter, selectedTagIds.length, tagFilterEntityIds, tagFilterKey]);
+  }, [collectionEntries, collectionTab, selectedTagIds.length, tagFilterEntityIds, tagFilterKey]);
   const sumFilteredEntries = useMemo(
     () => selectedSums.length === 0
       ? entries
@@ -220,10 +219,10 @@ export default function CollectionScreen() {
     [digitSumsByEntryId, entries, selectedSums]
   );
   const visibleEntries = useMemo(
-    () => (matchedOnly && filter !== 'trash'
+    () => (matchedOnly && collectionTab !== 'trash'
       ? sumFilteredEntries.filter((entry) => matchesByDigits.get(entry.digits)?.isMatched)
       : sumFilteredEntries),
-    [filter, matchedOnly, matchesByDigits, sumFilteredEntries]
+    [collectionTab, matchedOnly, matchesByDigits, sumFilteredEntries]
   );
   const collectionEntityIds = useMemo(
     () => [...activeEntries, ...trashedEntries].map((entry) => entry.id),
@@ -231,15 +230,8 @@ export default function CollectionScreen() {
   );
   const groupedSections = getCachedSections(visibleEntries, new Date());
   const sections = useMemo(
-    () => splitBasketSections(groupedSections.map((section) => ({
-      ...section,
-      data: sortCollectionEntries(
-        section.data,
-        matchesByDigits,
-        filter === 'trash' ? 'default' : sortBy
-      ),
-    }))),
-    [filter, groupedSections, matchesByDigits, sortBy]
+    () => splitBasketSections(groupedSections),
+    [groupedSections]
   );
   const visibleIds = useMemo(() => visibleEntries.map((entry) => entry.id), [visibleEntries]);
   const selectableIds = useMemo(
@@ -265,8 +257,8 @@ export default function CollectionScreen() {
   );
   const matchDetails = matchDetailsDigits ? matchesByDigits.get(matchDetailsDigits) : null;
   useEffect(() => {
-    if (filter === 'trash' || !matchDetails?.isMatched) setMatchDetailsDigits(null);
-  }, [filter, matchDetails]);
+    if (collectionTab === 'trash' || !matchDetails?.isMatched) setMatchDetailsDigits(null);
+  }, [collectionTab, matchDetails]);
   const selectedEntryTags = useTagStore(
     (state) => (selectedId ? state.assignments[selectedId] ?? EMPTY_TAGS : EMPTY_TAGS)
   );
@@ -282,7 +274,7 @@ export default function CollectionScreen() {
     () => entries.find((entry) => entry.id === pendingPermanentDeleteId) ?? null,
     [entries, pendingPermanentDeleteId]
   );
-  const isTrash = filter === 'trash';
+  const isTrash = collectionTab === 'trash';
   const activeGrid = activeBoard?.grid;
   const plotPreview = useMemo(() => {
     if (isTrash || !selectedEntry || !activeGrid) return null;
@@ -317,7 +309,7 @@ export default function CollectionScreen() {
 
   useEffect(() => {
     let active = true;
-    if (filter === 'trash' || selectedTagIds.length === 0) {
+    if (collectionTab === 'trash' || selectedTagIds.length === 0) {
       setTagFilterEntityIds(null);
       return () => {
         active = false;
@@ -340,7 +332,7 @@ export default function CollectionScreen() {
     return () => {
       active = false;
     };
-  }, [activeEntries, assignmentVersion, filter, selectedTagIds, tagFilterKey]);
+  }, [activeEntries, assignmentVersion, collectionTab, selectedTagIds, tagFilterKey]);
 
   useEffect(() => {
     if (!isClearingTagFilter || selectedTagIds.length > 0) return;
@@ -353,12 +345,12 @@ export default function CollectionScreen() {
   }, []);
 
   useEffect(() => {
-    if (pendingScrollRestoreRef.current !== filter) return;
-    const offset = scrollOffsetsByFilterRef.current[filter] ?? 0;
+    if (pendingScrollRestoreRef.current !== collectionTab) return;
+    const offset = scrollOffsetsByCollectionTabRef.current[collectionTab] ?? 0;
     listRef.current?.scrollToOffset({ offset, animated: false });
     scrollOffsetRef.current = offset;
     pendingScrollRestoreRef.current = null;
-  }, [filter]);
+  }, [collectionTab]);
 
   useEffect(() => {
     loadLibrary();
@@ -384,7 +376,7 @@ export default function CollectionScreen() {
     const offset = event?.nativeEvent?.contentOffset?.y;
     if (!Number.isFinite(offset)) return;
     scrollOffsetRef.current = offset;
-    scrollOffsetsByFilterRef.current[activeFilterRef.current] = offset;
+    scrollOffsetsByCollectionTabRef.current[activeCollectionTabRef.current] = offset;
   }, []);
 
   const showToast = useCallback((message) => setToast({ id: Date.now(), message }), []);
@@ -595,15 +587,15 @@ export default function CollectionScreen() {
     }
   }, [cancelTagFilterClear, handleClearTagFilters, toggleFilterTag]);
 
-  const handleFilterChange = useCallback(
-    (nextFilter) => {
+  const handleCollectionTabChange = useCallback(
+    (nextTab) => {
       cancelTagFilterClear();
       closeOpenSwipes();
-      const currentFilter = activeFilterRef.current;
-      if (currentFilter !== nextFilter) {
-        scrollOffsetsByFilterRef.current[currentFilter] = scrollOffsetRef.current;
-        activeFilterRef.current = nextFilter;
-        pendingScrollRestoreRef.current = nextFilter;
+      const currentTab = activeCollectionTabRef.current;
+      if (currentTab !== nextTab) {
+        scrollOffsetsByCollectionTabRef.current[currentTab] = scrollOffsetRef.current;
+        activeCollectionTabRef.current = nextTab;
+        pendingScrollRestoreRef.current = nextTab;
       }
       // Selection and open confirmations belong to the tab they were started
       // on. The search query is intentionally kept across tabs.
@@ -615,10 +607,10 @@ export default function CollectionScreen() {
       setShowBulkDeleteDialog(false);
       setPendingMoveIds(null);
       setShowFindReplace(false);
-      if (nextFilter === 'trash') clearFilterTags();
-      setFilter(nextFilter);
+      if (nextTab === 'trash') clearFilterTags();
+      setCollectionTab(nextTab);
     },
-    [cancelTagFilterClear, clearFilterTags, closeOpenSwipes, setFilter]
+    [cancelTagFilterClear, clearFilterTags, closeOpenSwipes, setCollectionTab]
   );
 
   const handleClearAllFilters = useCallback(() => {
@@ -626,8 +618,7 @@ export default function CollectionScreen() {
     clearFilterTags();
     setMatchedOnly(false);
     setSelectedSums([]);
-    handleFilterChange('all');
-  }, [cancelTagFilterClear, clearFilterTags, handleFilterChange]);
+  }, [cancelTagFilterClear, clearFilterTags]);
 
   const handleToggleSum = useCallback((sum) => {
     setSelectedSums((current) => (
@@ -749,7 +740,7 @@ export default function CollectionScreen() {
   }, [allVisibleSelected, visibleIds]);
 
   // Each date-group header passes only its visible entries, so a group toggle
-  // never selects entries hidden by the active search or filter.
+  // never selects entries hidden by the active search or tab.
   const handleToggleGroup = useCallback((ids) => {
     useCollectionSelectionStore.getState().toggleGroup(ids);
   }, []);
@@ -764,7 +755,7 @@ export default function CollectionScreen() {
     void (async () => {
       try {
         // Read the full saved set so selected entries hidden by the active
-        // search or filter are still shared, in Collection display order.
+        // search or tab are still shared, in Collection display order.
         const allEntries = await getAllEntries();
         const selectedEntries = allEntries.filter((entry) => selectedIds.has(entry.id));
         if (selectedEntries.length === 0) return;
@@ -792,7 +783,7 @@ export default function CollectionScreen() {
     void (async () => {
       try {
         // Full saved set keeps selection order stable even when a search or
-        // filter hides some selected entries.
+        // tab hides some selected entries.
         const allEntries = await getAllEntries();
         const selectedEntries = allEntries.filter((entry) => selectedIds.has(entry.id));
         if (selectedEntries.length === 0) return;
@@ -1013,10 +1004,6 @@ export default function CollectionScreen() {
 
   const handleManageTags = useCallback(() => {
     router.push('/tags');
-  }, []);
-
-  const handleOpenActivityLog = useCallback(() => {
-    router.push('/activity-log');
   }, []);
 
   const handleViewEntryActivity = useCallback((entry) => {
@@ -1312,7 +1299,7 @@ export default function CollectionScreen() {
   };
 
   const hasQuery = query.trim().length > 0;
-  const hasFavoritesFilter = filter === 'favorites';
+  const hasFavoritesTab = collectionTab === 'favorites';
   const searchedDigits = parseCombinationDigits(searchInput);
   const searchSuggestion = isLoaded
     && !selectionMode
@@ -1336,7 +1323,7 @@ export default function CollectionScreen() {
       width={contentWidth}
       hasQuery={hasQuery}
       isTrash={isTrash}
-      hasFavoritesFilter={hasFavoritesFilter}
+      hasFavoritesTab={hasFavoritesTab}
       hasTagFilter={selectedTagIds.length > 0 && !isTrash}
       hasSumFilter={selectedSums.length > 0}
       hasCollectionItems={totalCount > 0}
@@ -1348,7 +1335,7 @@ export default function CollectionScreen() {
       onClearTagFilters={handleClearTagFilters}
       onClearSumFilters={handleClearSumFilters}
       onClearAllFilters={handleClearAllFilters}
-      onShowAll={() => handleFilterChange('all')}
+      onShowAll={() => handleCollectionTabChange('all')}
       onGoToPicker={() => router.navigate('/')}
     />
   );
@@ -1375,7 +1362,7 @@ export default function CollectionScreen() {
       <CollectionToolbar
         contentPadding={contentPadding}
         contentWidth={contentWidth}
-        filter={filter}
+        collectionTab={collectionTab}
         query={searchInput}
         selectionMode={selectionMode}
         selectedCount={selectedCount}
@@ -1392,7 +1379,7 @@ export default function CollectionScreen() {
         onStartSelection={handleStartSelection}
         onShare={handleShare}
         onClearAll={() => setShowClearDialog(true)}
-        onFilterChange={handleFilterChange}
+        onCollectionTabChange={handleCollectionTabChange}
         onClearAllFilters={handleClearAllFilters}
         onQueryChange={handleQueryChange}
         onClearQuery={handleClearQuery}
@@ -1404,12 +1391,9 @@ export default function CollectionScreen() {
         onToggleSum={handleToggleSum}
         onClearSumFilters={handleClearSumFilters}
         onManageTags={handleManageTags}
-        onOpenActivityLog={handleOpenActivityLog}
         summary={isLoaded ? collectionSummary : null}
         matchedOnly={matchedOnly}
         onMatchedOnlyChange={setMatchedOnly}
-        sortBy={sortBy}
-        onSortChange={setSortBy}
       />
       <View style={styles.list}>
         <FlatList

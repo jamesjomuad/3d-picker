@@ -97,7 +97,7 @@ function resetStore() {
     isLoaded: false,
     isLoading: false,
     loadError: null,
-    filter: 'all',
+    collectionTab: 'all',
     query: '',
     totalCount: 0,
     favoriteCount: 0,
@@ -118,7 +118,7 @@ describe('basketStore', () => {
 
   it('applies successful imports to loaded views and counts without reloading', async () => {
     await useBasketStore.getState().load();
-    useBasketStore.getState().setFilter('favorites');
+    useBasketStore.getState().setCollectionTab('favorites');
     const entry = { id: 'new', digits: '007', path: [], isFavorite: false, addedAt: new Date().toISOString() };
     importCollectionCombinations.mockResolvedValueOnce([entry]);
 
@@ -126,7 +126,7 @@ describe('basketStore', () => {
     expect(useBasketStore.getState()).toMatchObject({
       activeEntries: [entry], entries: [], totalCount: 1, favoriteCount: 0, trashCount: 0,
     });
-    useBasketStore.getState().setFilter('all');
+    useBasketStore.getState().setCollectionTab('all');
     expect(useBasketStore.getState().entries).toEqual([entry]);
     expect(getCollectionSnapshot).toHaveBeenCalledTimes(1);
   });
@@ -137,7 +137,7 @@ describe('basketStore', () => {
       { id: 'trash', digits: '999', path: [], deletedAt: '2026-01-02T00:00:00.000Z' },
     ];
     await useBasketStore.getState().load();
-    useBasketStore.getState().setFilter('favorites');
+    useBasketStore.getState().setCollectionTab('favorites');
     useBasketStore.getState().setQuery('042');
     const changed = { ...mockStored[0], digits: '042' };
     replaceCollectionDigits.mockResolvedValueOnce({ entries: [changed], conflictCount: 2, unavailableCount: 0 });
@@ -146,7 +146,7 @@ describe('basketStore', () => {
     expect(useBasketStore.getState()).toMatchObject({
       entries: [changed], activeEntries: [changed], favoriteEntries: [changed],
       trashedEntries: [mockStored[1]], totalCount: 1, favoriteCount: 1, trashCount: 1,
-      filter: 'favorites', query: '042',
+      collectionTab: 'favorites', query: '042',
     });
     expect(getCollectionSnapshot).toHaveBeenCalledTimes(1);
   });
@@ -188,7 +188,7 @@ describe('basketStore', () => {
     expect(groupBasketEntries(state.entries, now)).toMatchObject([{ title: 'Today', count: 3 }]);
     expect(state.trashedEntries[0]).toEqual(mockStored[3]);
     expect(getCollectionSnapshot).toHaveBeenCalledTimes(1);
-    state.setFilter('favorites');
+    state.setCollectionTab('favorites');
     state.setQuery('007');
     expect(useBasketStore.getState().entries.map((entry) => entry.id)).toEqual(['one']);
   });
@@ -464,13 +464,13 @@ describe('basketStore', () => {
     expect(result).toEqual({ status: 'duplicate', entry: stored });
   });
 
-  it('keeps the active filter and query after a manual add', async () => {
-    useBasketStore.setState({ isLoaded: true, filter: 'favorites', query: '007' });
+  it('keeps the active Collection tab and query after a manual add', async () => {
+    useBasketStore.setState({ isLoaded: true, collectionTab: 'favorites', query: '007' });
 
     await useBasketStore.getState().add({ digits: '007', path: [] });
 
     expect(getCollectionSnapshot).not.toHaveBeenCalled();
-    expect(useBasketStore.getState()).toMatchObject({ filter: 'favorites', query: '007' });
+    expect(useBasketStore.getState()).toMatchObject({ collectionTab: 'favorites', query: '007' });
   });
 
   it('reports a SQLite failure without clearing the loaded view', async () => {
@@ -552,7 +552,7 @@ describe('basketStore', () => {
     expect(useBasketStore.getState().entries[0].isFavorite).toBe(false);
   });
 
-  it('filters All, Favorites, Trash, and search from the loaded dataset', async () => {
+  it('switches All, Favorites, and Trash tabs and searches the loaded dataset', async () => {
     mockStored = [
       { id: 'active-fav', ...combination('074'), isFavorite: true },
       { id: 'active-other', ...combination('638'), isFavorite: false },
@@ -565,16 +565,16 @@ describe('basketStore', () => {
     ];
     await useBasketStore.getState().load();
 
-    await useBasketStore.getState().setFilter('favorites');
+    await useBasketStore.getState().setCollectionTab('favorites');
     expect(useBasketStore.getState().entries.map((entry) => entry.id)).toEqual(['active-fav']);
     useBasketStore.getState().setQuery('470');
     expect(useBasketStore.getState().entries.map((entry) => entry.id)).toEqual(['active-fav']);
 
-    useBasketStore.getState().setFilter('trash');
+    useBasketStore.getState().setCollectionTab('trash');
     expect(useBasketStore.getState().entries).toEqual([]);
     useBasketStore.getState().setQuery('129');
     expect(useBasketStore.getState().entries.map((entry) => entry.id)).toEqual(['trash']);
-    useBasketStore.getState().setFilter('all');
+    useBasketStore.getState().setCollectionTab('all');
     expect(useBasketStore.getState().entries).toEqual([]);
     useBasketStore.getState().setQuery('');
     expect(useBasketStore.getState().entries.map((entry) => entry.id)).toEqual([
@@ -603,16 +603,16 @@ describe('basketStore', () => {
       'one', 'two', 'mismatch',
     ]);
 
-    useBasketStore.getState().setFilter('favorites');
+    useBasketStore.getState().setCollectionTab('favorites');
     expect(useBasketStore.getState().entries.map((entry) => entry.id)).toEqual(['mismatch']);
-    useBasketStore.getState().setFilter('trash');
+    useBasketStore.getState().setCollectionTab('trash');
     expect(useBasketStore.getState().entries).toEqual([]);
     useBasketStore.getState().setQuery('');
     expect(useBasketStore.getState().entries).toEqual([]);
     expect(getCollectionSnapshot).toHaveBeenCalledTimes(1);
   });
 
-  it('reuses large tab views without querying SQLite when switching repeatedly', async () => {
+  it('reuses large Collection tab views without querying SQLite when switching repeatedly', async () => {
     mockStored = Array.from({ length: 5000 }, (_, index) => ({
       id: `entry-${index}`,
       digits: String(index % 1000).padStart(3, '0'),
@@ -626,17 +626,17 @@ describe('basketStore', () => {
 
     await useBasketStore.getState().load();
     const allView = useBasketStore.getState().entries;
-    useBasketStore.getState().setFilter('favorites');
+    useBasketStore.getState().setCollectionTab('favorites');
     const favoritesView = useBasketStore.getState().entries;
-    useBasketStore.getState().setFilter('trash');
+    useBasketStore.getState().setCollectionTab('trash');
     const trashView = useBasketStore.getState().entries;
 
     for (let index = 0; index < 10; index += 1) {
-      useBasketStore.getState().setFilter('all');
+      useBasketStore.getState().setCollectionTab('all');
       expect(useBasketStore.getState().entries).toBe(allView);
-      useBasketStore.getState().setFilter('favorites');
+      useBasketStore.getState().setCollectionTab('favorites');
       expect(useBasketStore.getState().entries).toBe(favoritesView);
-      useBasketStore.getState().setFilter('trash');
+      useBasketStore.getState().setCollectionTab('trash');
       expect(useBasketStore.getState().entries).toBe(trashView);
     }
 
@@ -673,7 +673,7 @@ describe('basketStore', () => {
     ];
 
     await useBasketStore.getState().load();
-    useBasketStore.getState().setFilter('trash');
+    useBasketStore.getState().setCollectionTab('trash');
 
     expect(getCollectionSnapshot).toHaveBeenCalledWith({ includeTrashed: true });
     expect(useBasketStore.getState()).toMatchObject({
@@ -761,7 +761,7 @@ describe('basketStore', () => {
       favoriteEntries: [original, untouched],
       trashedEntries: [],
       isLoaded: true,
-      filter: 'favorites',
+      collectionTab: 'favorites',
       query: '007',
       totalCount: 2,
       favoriteCount: 2,
@@ -775,7 +775,7 @@ describe('basketStore', () => {
     expect(getCollectionSnapshot).not.toHaveBeenCalled();
     expect(useBasketStore.getState()).toMatchObject({
       entries: [updated, untouched],
-      filter: 'favorites',
+      collectionTab: 'favorites',
       query: '007',
       totalCount: 2,
       favoriteCount: 2,
@@ -802,7 +802,7 @@ describe('basketStore', () => {
       favoriteEntries: [],
       trashedEntries: [],
       isLoaded: true,
-      filter: 'all',
+      collectionTab: 'all',
       query: '007',
       totalCount: 2,
       favoriteCount: 0,
@@ -832,7 +832,7 @@ describe('basketStore', () => {
       favoriteEntries: [],
       trashedEntries: [],
       isLoaded: true,
-      filter: 'all',
+      collectionTab: 'all',
       query: '',
       totalCount: 1,
       favoriteCount: 0,

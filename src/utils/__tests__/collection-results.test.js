@@ -1,7 +1,6 @@
 import {
   buildCollectionResultsIndex,
   formatCollectionMatchDate,
-  sortCollectionEntries,
 } from '@/utils/collection-results';
 
 const results = [
@@ -121,27 +120,6 @@ describe('buildCollectionResultsIndex', () => {
     });
   });
 
-  it('sorts by recency or frequency without mutating input order', () => {
-    const entries = [
-      { digits: '247', addedAt: '2026-12-20T10:00:00.000Z' },
-      { digits: '259', addedAt: '2026-12-22T10:00:00.000Z' },
-      { digits: '007', addedAt: '2026-12-23T10:00:00.000Z' },
-    ];
-    const { matchesByDigits } = buildCollectionResultsIndex(entries.map((entry) => ({
-      ...entry,
-      match: entry.digits === '247'
-        ? { resultId: 'r247', drawDate: '2026-12-21', numbers: '247' }
-        : entry.digits === '007'
-          ? { resultId: 'r007', drawDate: '2026-12-22', numbers: '700' }
-          : undefined,
-    })), results);
-
-    expect(sortCollectionEntries(entries, matchesByDigits, 'recentlyMatched').map((entry) => entry.digits))
-      .toEqual(['007', '247', '259']);
-    expect(sortCollectionEntries(entries, matchesByDigits, 'mostFrequentlyMatched').map((entry) => entry.digits))
-      .toEqual(['007', '247', '259']);
-    expect(entries.map((entry) => entry.digits)).toEqual(['247', '259', '007']);
-  });
 });
 
 describe('formatCollectionMatchDate', () => {

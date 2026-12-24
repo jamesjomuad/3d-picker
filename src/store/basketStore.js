@@ -28,10 +28,10 @@ import {
 
 const entryViewCache = new WeakMap();
 
-function getVisibleEntries(activeEntries, favoriteEntries, trashedEntries, filter, query) {
-  const source = filter === 'trash'
+function getVisibleEntries(activeEntries, favoriteEntries, trashedEntries, collectionTab, query) {
+  const source = collectionTab === 'trash'
     ? trashedEntries
-    : filter === 'favorites'
+    : collectionTab === 'favorites'
       ? favoriteEntries
       : activeEntries;
   const cached = entryViewCache.get(source);
@@ -103,7 +103,7 @@ function updateEntryList(current, updates, removedIds, includeEntry) {
   return changed ? next : current;
 }
 
-function snapshotState(snapshot, filter, query) {
+function snapshotState(snapshot, collectionTab, query) {
   const entries = Array.isArray(snapshot?.entries) ? snapshot.entries : [];
   const activeEntries = entries.filter((entry) => !entry.deletedAt);
   const favoriteEntries = activeEntries.filter((entry) => entry.isFavorite);
@@ -117,7 +117,7 @@ function snapshotState(snapshot, filter, query) {
       activeEntries,
       favoriteEntries,
       trashedEntries,
-      filter,
+      collectionTab,
       query
     ),
     totalCount: activeEntries.length,
@@ -195,7 +195,7 @@ export const useBasketStore = create((set, get) => {
         activeEntries,
         favoriteEntries,
         trashedEntries,
-        state.filter,
+        state.collectionTab,
         state.query
       ),
       totalCount: activeEntries.length,
@@ -217,7 +217,7 @@ export const useBasketStore = create((set, get) => {
 
         const state = get();
         set({
-          ...snapshotState(snapshot, state.filter, state.query),
+          ...snapshotState(snapshot, state.collectionTab, state.query),
           snapshotVersion: state.snapshotVersion + 1,
           isLoaded: true,
           isLoading: false,
@@ -264,8 +264,8 @@ export const useBasketStore = create((set, get) => {
     /** @type {Error|null} Most recent load error, if any */
     loadError: null,
 
-    /** @type {'all' | 'favorites' | 'trash'} Current Collection view */
-    filter: 'all',
+    /** @type {'all' | 'favorites' | 'trash'} Current Collection tab */
+    collectionTab: 'all',
 
     /** @type {string} In-memory Collection search query */
     query: '',
@@ -289,19 +289,19 @@ export const useBasketStore = create((set, get) => {
       return get().activeEntries;
     },
 
-    setFilter: (filter) => {
-      const nextFilter =
-        filter === 'favorites' || filter === 'trash' ? filter : 'all';
+    setCollectionTab: (collectionTab) => {
+      const nextTab =
+        collectionTab === 'favorites' || collectionTab === 'trash' ? collectionTab : 'all';
       const state = get();
-      if (state.filter === nextFilter) return;
+      if (state.collectionTab === nextTab) return;
 
       set({
-        filter: nextFilter,
+        collectionTab: nextTab,
         entries: getVisibleEntries(
           state.activeEntries,
           state.favoriteEntries,
           state.trashedEntries,
-          nextFilter,
+          nextTab,
           state.query
         ),
       });
@@ -318,7 +318,7 @@ export const useBasketStore = create((set, get) => {
           state.activeEntries,
           state.favoriteEntries,
           state.trashedEntries,
-          state.filter,
+          state.collectionTab,
           nextQuery
         ),
       });
@@ -643,7 +643,7 @@ export const useBasketStore = create((set, get) => {
         favoriteEntries: [],
         trashedEntries: [],
         snapshotVersion: state.snapshotVersion + 1,
-        filter: 'all',
+        collectionTab: 'all',
         query: '',
         totalCount: 0,
         favoriteCount: 0,
@@ -680,7 +680,7 @@ export const useBasketStore = create((set, get) => {
         const snapshot = await replaceCollectionEntries(entries);
         const state = get();
         set({
-          ...snapshotState(snapshot, state.filter, state.query),
+          ...snapshotState(snapshot, state.collectionTab, state.query),
           snapshotVersion: state.snapshotVersion + 1,
           isLoaded: true,
           isLoading: false,

@@ -15,7 +15,7 @@ export function CollectionEmptyState({
   width,
   hasQuery,
   isTrash,
-  hasFavoritesFilter,
+  hasFavoritesTab,
   hasTagFilter = false,
   hasSumFilter = false,
   hasCollectionItems = true,
@@ -127,7 +127,7 @@ export function CollectionEmptyState({
             </Button>
           ) : null}
         </>
-      ) : !isTrash && !hasFavoritesFilter && !hasCollectionItems ? (
+      ) : !isTrash && !hasFavoritesTab && !hasCollectionItems ? (
         <>
           <ThemedText themeColor="textSecondary" style={styles.text}>
             The basket is empty. Generate combinations in Fun Pick and tap Add on the
@@ -156,7 +156,7 @@ export function CollectionEmptyState({
             Show all picks
           </Button>
         </>
-      ) : hasFavoritesFilter ? (
+      ) : hasFavoritesTab ? (
         <>
           <ThemedText themeColor="textSecondary" style={styles.text}>
             No favorites yet. Tap a star on any saved pick to keep it here.

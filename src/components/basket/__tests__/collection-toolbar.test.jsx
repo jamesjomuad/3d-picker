@@ -23,19 +23,17 @@ function props(overrides = {}) {
   return {
     contentPadding: { paddingTop: 0, paddingLeft: 0, paddingRight: 0 },
     contentWidth: 320,
-    filter: 'all', query: '', selectionMode: false, selectedCount: 0,
+    collectionTab: 'all', query: '', selectionMode: false, selectedCount: 0,
     totalCount: 2, favoriteCount: 1, trashCount: 1, visibleCount: 2,
     isTrash: false, allVisibleSelected: false,
     onCancelSelection: jest.fn(), onSelectAll: jest.fn(), onOpenManual: jest.fn(),
     onOpenImport: jest.fn(), onStartSelection: jest.fn(), onShare: jest.fn(),
-    onClearAll: jest.fn(), onFilterChange: jest.fn(), onClearAllFilters: jest.fn(),
+    onClearAll: jest.fn(), onCollectionTabChange: jest.fn(), onClearAllFilters: jest.fn(),
     onQueryChange: jest.fn(),
     onClearQuery: jest.fn(),
     matchedOnly: false, onMatchedOnlyChange: jest.fn(),
-    sortBy: 'default', onSortChange: jest.fn(),
     onManageTags: jest.fn(), onToggleTag: jest.fn(), onClearTagFilters: jest.fn(),
     selectedSums: [], onToggleSum: jest.fn(), onClearSumFilters: jest.fn(),
-    onOpenActivityLog: jest.fn(),
     ...overrides,
   };
 }
@@ -51,18 +49,33 @@ describe('CollectionToolbar action hierarchy', () => {
     act(() => tree.root.findByProps({ accessibilityLabel: 'Close search and clear query' }).props.onPress());
     expect(handlers.onClearQuery).toHaveBeenCalledTimes(1);
     expect(tree.root.findByProps({ accessibilityLabel: 'Filters' })).toBeTruthy();
-    expect(tree.root.findByProps({ accessibilityLabel: 'Open Collection Activities' })).toBeTruthy();
-    act(() => tree.root.findByProps({ accessibilityLabel: 'Filters' }).props.onPress());
-    expect(tree.root.findByProps({ accessibilityLabel: 'Show all saved picks, 2' })).toBeTruthy();
-    expect(tree.root.findByProps({ accessibilityLabel: 'Show favorite picks only, 1' })).toBeTruthy();
-    expect(tree.root.findByProps({ accessibilityLabel: 'Show deleted picks in Trash, 1' })).toBeTruthy();
-    act(() => tree.root.findByProps({ accessibilityLabel: 'Show favorite picks only, 1' }).props.onPress());
-    expect(handlers.onFilterChange).toHaveBeenCalledWith('favorites');
-    act(() => tree.root.findAllByProps({ accessibilityLabel: 'Open Collection Activities' })[0].props.onPress());
-    expect(handlers.onOpenActivityLog).toHaveBeenCalledTimes(1);
-    act(() => tree.root.findByProps({ accessibilityLabel: 'Show deleted picks in Trash, 1' }).props.onPress());
-    expect(handlers.onFilterChange).toHaveBeenCalledWith('trash');
+    const tabMenuRow = tree.root.findByProps({ testID: 'collection-tab-menu-row' });
+    expect(tabMenuRow.findByProps({ testID: 'collection-tab-all' })).toBeTruthy();
+    expect(tabMenuRow.findByProps({ accessibilityLabel: 'Filters' })).toBeTruthy();
+    expect(tabMenuRow.findAllByProps({ accessibilityLabel: 'Open Collection Activities' })).toHaveLength(0);
 
+    const allTab = tree.root.findByProps({ testID: 'collection-tab-all' });
+    const favoritesTab = tree.root.findByProps({ testID: 'collection-tab-favorites' });
+    const trashTab = tree.root.findByProps({ testID: 'collection-tab-trash' });
+    expect(allTab.props.accessibilityState.selected).toBe(true);
+    expect(favoritesTab.props.accessibilityState.selected).toBe(false);
+    expect(trashTab.props.accessibilityState.selected).toBe(false);
+    act(() => favoritesTab.props.onPress());
+    expect(handlers.onCollectionTabChange).toHaveBeenCalledWith('favorites');
+    act(() => tree.update(<CollectionToolbar {...handlers} collectionTab="favorites" />));
+    expect(tree.root.findByProps({ testID: 'collection-tab-favorites' }).props.accessibilityState.selected)
+      .toBe(true);
+    act(() => tree.root.findByProps({ testID: 'collection-tab-trash' }).props.onPress());
+    expect(handlers.onCollectionTabChange).toHaveBeenLastCalledWith('trash');
+    act(() => tree.update(<CollectionToolbar {...handlers} collectionTab="trash" />));
+    expect(tree.root.findByProps({ testID: 'collection-tab-trash' }).props.accessibilityState.selected)
+      .toBe(true);
+    act(() => tree.update(<CollectionToolbar {...handlers} collectionTab="all" />));
+
+    act(() => tree.root.findByProps({ accessibilityLabel: 'Filters' }).props.onPress());
+    expect(tree.root.findAllByProps({ accessibilityLabel: 'Show all saved picks, 2' })).toHaveLength(0);
+    expect(tree.root.findAllByProps({ accessibilityLabel: 'Show favorite picks only, 1' })).toHaveLength(0);
+    expect(tree.root.findAllByProps({ accessibilityLabel: 'Show deleted picks in Trash, 1' })).toHaveLength(0);
     act(() => tree.root.findByProps({ accessibilityLabel: 'More Collection actions' }).props.onPress());
     act(() => tree.root.findByProps({ accessibilityLabel: 'Import combinations' }).props.onPress());
     expect(handlers.onOpenImport).toHaveBeenCalledTimes(1);
@@ -90,7 +103,7 @@ describe('CollectionToolbar action hierarchy', () => {
     expect(handlers.onCancelSelection).toHaveBeenCalledTimes(1);
     act(() => tree.update(<CollectionToolbar {...handlers} allVisibleSelected />));
     expect(tree.root.findAllByType(Button).find((node) => node.props.children === 'Deselect All')).toBeTruthy();
-    act(() => tree.update(<CollectionToolbar {...props({ totalCount: 0, visibleCount: 0, isTrash: true, filter: 'trash' })} />));
+    act(() => tree.update(<CollectionToolbar {...props({ totalCount: 0, visibleCount: 0, isTrash: true, collectionTab: 'trash' })} />));
     expect(tree.root.findByProps({ accessibilityLabel: 'Select combinations' }).props.disabled).toBe(true);
     act(() => tree.root.findByProps({ accessibilityLabel: 'More Collection actions' }).props.onPress());
     expect(tree.root.findAllByProps({ accessibilityLabel: 'Share Collection' })).toHaveLength(0);
@@ -119,7 +132,7 @@ describe('CollectionToolbar action hierarchy', () => {
     act(() => tree.unmount());
   });
 
-  it('toggles Matched Only and selects a sort order', () => {
+  it('toggles Matched Only and has no Collection sort control', () => {
     const handlers = props();
     let tree;
     act(() => { tree = TestRenderer.create(<CollectionToolbar {...handlers} />); });
@@ -129,16 +142,16 @@ describe('CollectionToolbar action hierarchy', () => {
     act(() => toggle.props.onPress());
     expect(handlers.onMatchedOnlyChange).toHaveBeenCalledWith(true);
 
-    act(() => tree.root.findByProps({ accessibilityLabel: 'Sort: Default' }).props.onPress());
-    act(() => tree.root.findByProps({ accessibilityLabel: 'Sort by recently matched' }).props.onPress());
-    expect(handlers.onSortChange).toHaveBeenCalledWith('recentlyMatched');
+    expect(tree.root.findAll((node) =>
+      typeof node.props.accessibilityLabel === 'string'
+      && node.props.accessibilityLabel.startsWith('Sort:'))).toHaveLength(0);
 
     act(() => tree.unmount());
   });
 
   it('preserves selected filters on close and counts tags in the active indicator', () => {
     const handlers = props({
-      filter: 'favorites',
+      collectionTab: 'favorites',
       matchedOnly: true,
       tags: [
         { id: 'tag-1', name: 'Doubles', color: '#D9A441' },
@@ -150,8 +163,8 @@ describe('CollectionToolbar action hierarchy', () => {
     let tree;
     act(() => { tree = TestRenderer.create(<CollectionToolbar {...handlers} />); });
 
-    expect(tree.root.findByProps({ accessibilityLabel: 'Filters, 5 active' })).toBeTruthy();
-    act(() => tree.root.findByProps({ accessibilityLabel: 'Filters, 5 active' }).props.onPress());
+    expect(tree.root.findByProps({ accessibilityLabel: 'Filters, 4 active' })).toBeTruthy();
+    act(() => tree.root.findByProps({ accessibilityLabel: 'Filters, 4 active' }).props.onPress());
     expect(tree.root.findByProps({ accessibilityLabel: 'Show matched combinations only' }).props.accessibilityState.checked)
       .toBe(true);
     expect(tree.root.findByProps({ accessibilityLabel: 'Deselect Doubles tag' })).toBeTruthy();
@@ -160,12 +173,13 @@ describe('CollectionToolbar action hierarchy', () => {
 
     const closeSheet = tree.root.findByProps({ testID: 'collection-filter-interface' }).props.onRequestClose;
     act(() => closeSheet());
-    expect(tree.root.findByProps({ accessibilityLabel: 'Filters, 5 active' })).toBeTruthy();
+    expect(tree.root.findByProps({ accessibilityLabel: 'Filters, 4 active' })).toBeTruthy();
 
-    act(() => tree.root.findByProps({ accessibilityLabel: 'Filters, 5 active' }).props.onPress());
+    act(() => tree.root.findByProps({ accessibilityLabel: 'Filters, 4 active' }).props.onPress());
     expect(tree.root.findByProps({ accessibilityLabel: 'Sum 13' }).props.accessibilityState.checked).toBe(true);
     act(() => tree.root.findByProps({ children: 'Clear all' }).props.onPress());
     expect(handlers.onClearAllFilters).toHaveBeenCalledTimes(1);
+    expect(handlers.onCollectionTabChange).not.toHaveBeenCalled();
 
     act(() => tree.unmount());
   });
@@ -176,9 +190,13 @@ describe('CollectionToolbar action hierarchy', () => {
     act(() => { tree = TestRenderer.create(<CollectionToolbar {...handlers} />); });
 
     act(() => tree.root.findByProps({ accessibilityLabel: 'Filters' }).props.onPress());
+    const sumGrid = tree.root.findByProps({ testID: 'collection-sum-filter-grid' });
+    expect(sumGrid.props.horizontal).toBe(true);
+    expect(sumGrid.props.contentContainerStyle).toMatchObject({ flexDirection: 'row' });
+    expect(sumGrid.props.contentContainerStyle.flexWrap).toBeUndefined();
     const sumOptions = tree.root.findAll((node) =>
       typeof node.props.testID === 'string'
-      && node.props.testID.startsWith('collection-sum-filter-'));
+      && /^collection-sum-filter-\d+$/.test(node.props.testID));
     expect(new Set(sumOptions.map((node) => node.props.testID)).size).toBe(28);
     act(() => tree.root.findByProps({ accessibilityLabel: 'Sum 0' }).props.onPress());
     act(() => tree.root.findByProps({ accessibilityLabel: 'Sum 27' }).props.onPress());

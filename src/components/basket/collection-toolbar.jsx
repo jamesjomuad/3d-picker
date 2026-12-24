@@ -13,45 +13,31 @@ import { TagFilterBar } from '@/features/tags/components/tag-filter-bar';
 
 import { CollectionSearchField } from './collection-search-field';
 
-const COLLECTION_FILTERS = [
-  { value: 'all', title: 'All', labelText: 'Show all saved picks' },
-  { value: 'favorites', title: 'Favorites', labelText: 'Show favorite picks only' },
-  { value: 'trash', title: 'Trash', labelText: 'Show deleted picks in Trash' },
-];
-
-const SORT_OPTIONS = [
-  { value: 'default', label: 'Default' },
-  { value: 'recentlyAdded', label: 'Recently added' },
-  { value: 'recentlyMatched', label: 'Recently matched' },
-  { value: 'mostFrequentlyMatched', label: 'Most frequently matched' },
-];
-
 const SUM_OPTIONS = Array.from({ length: 28 }, (_, sum) => sum);
+const COLLECTION_TABS = [
+  { value: 'all', label: 'All' },
+  { value: 'favorites', label: 'Favorites' },
+  { value: 'trash', label: 'Trash' },
+];
 
 export function CollectionToolbar({
-  contentPadding, contentWidth, filter, query, selectionMode, selectedCount,
+  contentPadding, contentWidth, collectionTab, query, selectionMode, selectedCount,
   totalCount, favoriteCount, trashCount, visibleCount, isTrash,
   allVisibleSelected, onCancelSelection, onSelectAll, onOpenManual, onOpenImport,
-  onStartSelection, onShare, onClearAll, onFilterChange, onClearAllFilters, onQueryChange, onClearQuery,
+  onStartSelection, onShare, onClearAll, onCollectionTabChange, onClearAllFilters, onQueryChange, onClearQuery,
   tags = [], selectedTagIds = [], onToggleTag, onClearTagFilters, onManageTags,
   selectedSums = [], onToggleSum, onClearSumFilters,
-  onOpenActivityLog,
   summary,
   matchedOnly = false,
   onMatchedOnlyChange,
-  sortBy = 'default',
-  onSortChange,
 }) {
   const theme = useTheme();
   const insets = useSafeAreaInsets();
   const [searchOpen, setSearchOpen] = useState(false);
   const [moreOpen, setMoreOpen] = useState(false);
   const [filterOpen, setFilterOpen] = useState(false);
-  const [sortOpen, setSortOpen] = useState(false);
   const showSearch = searchOpen || query.length > 0;
-  const selectedSort = SORT_OPTIONS.find((option) => option.value === sortBy) ?? SORT_OPTIONS[0];
-  const activeFilterCount = (filter === 'all' ? 0 : 1)
-    + (matchedOnly ? 1 : 0)
+  const activeFilterCount = (matchedOnly ? 1 : 0)
     + selectedTagIds.length
     + selectedSums.length;
 
@@ -67,11 +53,6 @@ export function CollectionToolbar({
   function chooseAction(action) {
     setMoreOpen(false);
     action();
-  }
-
-  function chooseSort(value) {
-    setSortOpen(false);
-    onSortChange?.(value);
   }
 
   return (
@@ -123,6 +104,81 @@ export function CollectionToolbar({
             </View>
           )}
         </View>
+        <View
+          testID="collection-tab-menu-row"
+          style={[styles.collectionTabs, { borderBottomColor: theme.border }]}>
+          <View style={styles.collectionTabList} accessibilityRole="tablist">
+            {COLLECTION_TABS.map(({ value, label }) => {
+              const count = value === 'all'
+                ? totalCount
+                : value === 'favorites' ? favoriteCount : trashCount;
+              const selected = collectionTab === value;
+              return (
+                <Pressable
+                  key={value}
+                  testID={`collection-tab-${value}`}
+                  onPress={() => onCollectionTabChange(value)}
+                  accessibilityRole="tab"
+                  accessibilityLabel={`${label} tab, ${count} ${count === 1 ? 'pick' : 'picks'}`}
+                  accessibilityState={{ selected }}
+                  style={({ pressed }) => [
+                    styles.collectionTab,
+                    { borderBottomColor: selected ? theme.primary : 'transparent' },
+                    pressed && styles.pressed,
+                  ]}>
+                  <ThemedText
+                    numberOfLines={1}
+                    style={[
+                      styles.collectionTabText,
+                      { color: selected ? theme.primary : theme.textSecondary },
+                    ]}>
+                    {label}
+                  </ThemedText>
+                  <ThemedText style={[
+                    styles.collectionTabCount,
+                    { color: selected ? theme.primary : theme.textSecondary },
+                  ]}>
+                    {count}
+                  </ThemedText>
+                </Pressable>
+              );
+            })}
+          </View>
+          <View style={styles.filterActions}>
+            <Pressable
+              onPress={() => setFilterOpen(true)}
+              hitSlop={{ top: Spacing.two, bottom: Spacing.two }}
+              accessibilityRole="button"
+              accessibilityLabel={activeFilterCount > 0
+                ? `Filters, ${activeFilterCount} active`
+                : 'Filters'}
+              accessibilityHint="Opens Collection filters"
+              accessibilityState={{ selected: activeFilterCount > 0 }}
+              style={({ pressed }) => [
+                styles.filtersButton,
+                {
+                  borderColor: activeFilterCount > 0 ? theme.primary : theme.border,
+                  backgroundColor: activeFilterCount > 0 ? theme.backgroundSelected : theme.backgroundElement,
+                },
+                pressed && styles.pressed,
+              ]}>
+              <AppIcon name="slider.horizontal.3" size="small" tone={activeFilterCount > 0 ? 'primary' : 'textSecondary'} />
+              <ThemedText style={[
+                styles.filtersButtonText,
+                { color: activeFilterCount > 0 ? theme.text : theme.textSecondary },
+              ]}>
+                Filters
+              </ThemedText>
+              {activeFilterCount > 0 ? (
+                <View style={[styles.filterCountBadge, { backgroundColor: theme.primary }]}>
+                  <ThemedText style={[styles.filterCountText, { color: theme.primaryText }]}>
+                    {activeFilterCount}
+                  </ThemedText>
+                </View>
+              ) : null}
+            </Pressable>
+          </View>
+        </View>
         {showSearch && (
           <CollectionSearchField
             value={query}
@@ -131,57 +187,6 @@ export function CollectionToolbar({
             autoFocus={searchOpen}
           />
         )}
-        <View style={styles.filterActions}>
-          <Pressable
-            onPress={() => setFilterOpen(true)}
-            hitSlop={{ top: Spacing.one, bottom: Spacing.one }}
-            accessibilityRole="button"
-            accessibilityLabel={activeFilterCount > 0
-              ? `Filters, ${activeFilterCount} active`
-              : 'Filters'}
-            accessibilityState={{ selected: activeFilterCount > 0 }}
-            style={({ pressed }) => [
-              styles.filtersButton,
-              {
-                borderColor: activeFilterCount > 0 ? theme.primary : theme.border,
-                backgroundColor: activeFilterCount > 0 ? theme.backgroundSelected : 'transparent',
-              },
-              pressed && styles.pressed,
-            ]}>
-            <AppIcon name="slider.horizontal.3" size="small" tone={activeFilterCount > 0 ? 'primary' : 'textSecondary'} />
-            <ThemedText style={[
-              styles.filtersButtonText,
-              { color: activeFilterCount > 0 ? theme.text : theme.textSecondary },
-            ]}>
-              Filters
-            </ThemedText>
-            {activeFilterCount > 0 ? (
-              <View style={[styles.filterCountBadge, { backgroundColor: theme.primary }]}>
-                <ThemedText style={[styles.filterCountText, { color: theme.primaryText }]}>
-                  {activeFilterCount}
-                </ThemedText>
-              </View>
-            ) : null}
-          </Pressable>
-          <Pressable
-            onPress={() => onOpenActivityLog?.()}
-            accessibilityRole="button"
-            accessibilityLabel="Open Collection Activities"
-            style={({ pressed }) => [styles.activityButton, pressed && styles.pressed]}>
-            <ThemedText themeColor="textSecondary" style={styles.activityText}>Activities</ThemedText>
-          </Pressable>
-          <View style={styles.flexSpacer} />
-          <Pressable
-            onPress={() => setSortOpen(true)}
-            accessibilityRole="button"
-            accessibilityLabel={`Sort: ${selectedSort.label}`}
-            style={({ pressed }) => [styles.sortButton, pressed && styles.pressed]}>
-            <AppIcon name="sort" size="small" tone="textSecondary" />
-            <ThemedText themeColor="textSecondary" style={styles.sortText}>
-              {selectedSort.label}
-            </ThemedText>
-          </Pressable>
-        </View>
       </View>
       {summary ? <CollectionSummary summary={summary} width={contentWidth} /> : null}
       <Modal visible={moreOpen && !selectionMode} transparent animationType="fade" onRequestClose={() => setMoreOpen(false)}>
@@ -243,26 +248,6 @@ export function CollectionToolbar({
             <ScrollView
               contentContainerStyle={styles.filterContent}
               keyboardShouldPersistTaps="handled">
-              <View style={styles.filterSection}>
-                <ThemedText style={styles.filterSectionTitle}>Collection</ThemedText>
-                <View style={styles.collectionOptions}>
-                  {COLLECTION_FILTERS.map(({ value, title, labelText }) => {
-                    const count = value === 'all'
-                      ? totalCount
-                      : value === 'favorites' ? favoriteCount : trashCount;
-                    const selected = filter === value;
-                    return (
-                      <FilterOption
-                        key={value}
-                        label={`${title} (${count})`}
-                        accessibilityLabel={`${labelText}, ${count}`}
-                        selected={selected}
-                        onPress={() => onFilterChange(value)}
-                      />
-                    );
-                  })}
-                </View>
-              </View>
               <View style={styles.filterSection}>
                 <ThemedText style={styles.filterSectionTitle}>Results</ThemedText>
                 <Pressable
@@ -326,7 +311,12 @@ export function CollectionToolbar({
                 <ThemedText themeColor="textSecondary" style={styles.filterHint}>
                   Show picks whose three digits total a selected value.
                 </ThemedText>
-                <View style={styles.sumGrid}>
+                <ScrollView
+                  horizontal
+                  showsHorizontalScrollIndicator={false}
+                  keyboardShouldPersistTaps="handled"
+                  testID="collection-sum-filter-grid"
+                  contentContainerStyle={styles.sumGrid}>
                   {SUM_OPTIONS.map((sum) => {
                     const selected = selectedSums.includes(sum);
                     return (
@@ -354,7 +344,7 @@ export function CollectionToolbar({
                       </Pressable>
                     );
                   })}
-                </View>
+                </ScrollView>
               </View>
               {!isTrash ? (
                 <View style={styles.filterSection}>
@@ -389,67 +379,7 @@ export function CollectionToolbar({
           </View>
         </Pressable>
       </Modal>
-      <Modal visible={sortOpen && !selectionMode} transparent animationType="fade" onRequestClose={() => setSortOpen(false)}>
-        <Pressable style={styles.backdrop} onPress={() => setSortOpen(false)} accessibilityRole="button" accessibilityLabel="Close sort options">
-          <View
-            style={[styles.menu, { backgroundColor: theme.backgroundElement, paddingBottom: insets.bottom + Spacing.two }]}
-            onStartShouldSetResponder={() => true}>
-            <ThemedText style={styles.menuTitle}>Sort Collection</ThemedText>
-            {SORT_OPTIONS.map(({ value, label }) => (
-              <SortAction
-                key={value}
-                label={label}
-                selected={sortBy === value}
-                onPress={() => chooseSort(value)}
-              />
-            ))}
-            <MenuAction label="Cancel" icon="xmark" onPress={() => setSortOpen(false)} />
-          </View>
-        </Pressable>
-      </Modal>
     </View>
-  );
-}
-
-function FilterOption({ label, accessibilityLabel, selected, onPress }) {
-  const theme = useTheme();
-  return (
-    <Pressable
-      onPress={onPress}
-      accessibilityRole="radio"
-      accessibilityLabel={accessibilityLabel}
-      accessibilityState={{ selected }}
-      style={({ pressed }) => [
-        styles.filterOption,
-        {
-          borderColor: selected ? theme.primary : theme.border,
-          backgroundColor: selected ? theme.backgroundSelected : 'transparent',
-        },
-        pressed && styles.pressed,
-      ]}>
-      <AppIcon name={selected ? 'checkmark.circle' : 'circle'} size="small" tone={selected ? 'primary' : 'textSecondary'} />
-      <ThemedText style={[
-        styles.filterOptionText,
-        { color: selected ? theme.text : theme.textSecondary },
-      ]}>
-        {label}
-      </ThemedText>
-    </Pressable>
-  );
-}
-
-function SortAction({ label, selected, onPress }) {
-  const theme = useTheme();
-  return (
-    <Pressable
-      onPress={onPress}
-      accessibilityRole="radio"
-      accessibilityLabel={`Sort by ${label.toLowerCase()}`}
-      accessibilityState={{ selected }}
-      style={({ pressed }) => [styles.menuAction, pressed && styles.pressed]}>
-      <AppIcon name={selected ? 'checkmark' : 'slider.horizontal.3'} size="action" tone={selected ? 'primary' : 'textSecondary'} />
-      <ThemedText style={{ color: selected ? theme.text : theme.textSecondary }}>{label}</ThemedText>
-    </Pressable>
   );
 }
 
@@ -474,19 +404,19 @@ const styles = StyleSheet.create({
   headerTitle: { flex: 1, minWidth: 0 },
   headerTitleText: { fontSize: Typography.size.title, lineHeight: Typography.lineHeight.title, fontWeight: Typography.weight.semibold },
   headerActions: { flexDirection: 'row', alignItems: 'center', gap: Spacing.one },
-  filterActions: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: Spacing.one, marginTop: Spacing.one, minHeight: TouchTarget },
-  filtersButton: { minHeight: TouchTarget - Spacing.two, flexDirection: 'row', alignItems: 'center', gap: Spacing.one, borderWidth: 1, borderRadius: BorderRadius.full, paddingHorizontal: Spacing.two },
+  collectionTabs: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: Spacing.one, borderBottomWidth: StyleSheet.hairlineWidth, marginTop: Spacing.one },
+  collectionTabList: { flexDirection: 'row', flexShrink: 1, minWidth: 0 },
+  collectionTab: { minHeight: TouchTarget, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: Spacing.half, paddingHorizontal: Spacing.one, borderBottomWidth: 2 },
+  collectionTabText: { fontSize: Typography.size.caption, fontWeight: Typography.weight.semibold },
+  collectionTabCount: { fontSize: Typography.size.caption, fontVariant: ['tabular-nums'] },
+  filterActions: { flexDirection: 'row', alignItems: 'center', gap: Spacing.half, minHeight: TouchTarget },
+  filtersButton: { minHeight: TouchTarget - Spacing.three, flexDirection: 'row', alignItems: 'center', gap: Spacing.half, borderWidth: 1, borderRadius: BorderRadius.md, paddingHorizontal: Spacing.one },
   filtersButtonText: { fontSize: Typography.size.caption, fontWeight: Typography.weight.semibold },
   filterCountBadge: { minWidth: 18, height: 18, alignItems: 'center', justifyContent: 'center', paddingHorizontal: Spacing.one, borderRadius: BorderRadius.full },
   filterCountText: { fontSize: Typography.size.caption - 2, lineHeight: Typography.lineHeight.caption - 4, fontWeight: Typography.weight.semibold, fontVariant: ['tabular-nums'] },
-  activityButton: { minHeight: TouchTarget, justifyContent: 'center', paddingHorizontal: Spacing.two },
-  activityText: { fontSize: Typography.size.caption, fontWeight: Typography.weight.semibold },
-  flexSpacer: { flex: 1 },
   matchToggle: { minHeight: TouchTarget, flexDirection: 'row', alignItems: 'center', gap: Spacing.two, borderWidth: 1, borderRadius: BorderRadius.md, paddingHorizontal: Spacing.two },
   matchToggleCopy: { flex: 1, gap: Spacing.half },
   matchToggleText: { fontSize: Typography.size.caption, fontWeight: Typography.weight.semibold },
-  sortButton: { minHeight: TouchTarget, flexDirection: 'row', alignItems: 'center', gap: Spacing.one, paddingHorizontal: Spacing.one },
-  sortText: { fontSize: Typography.size.caption },
   backdrop: { flex: 1, justifyContent: 'flex-end', backgroundColor: 'rgba(0,0,0,0.5)' },
   menu: { maxHeight: '80%', paddingTop: Spacing.two, paddingHorizontal: Spacing.three, borderTopLeftRadius: BorderRadius.lg, borderTopRightRadius: BorderRadius.lg },
   filterSheet: { maxHeight: '85%', paddingHorizontal: Spacing.three, paddingTop: Spacing.three, borderTopLeftRadius: BorderRadius.lg, borderTopRightRadius: BorderRadius.lg },
@@ -497,13 +427,10 @@ const styles = StyleSheet.create({
   filterContent: { gap: Spacing.four, paddingTop: Spacing.three, paddingBottom: Spacing.three },
   filterSection: { gap: Spacing.one },
   filterSectionTitle: { fontSize: Typography.size.body, fontWeight: Typography.weight.semibold },
-  collectionOptions: { flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.one },
-  filterOption: { minHeight: TouchTarget, flexDirection: 'row', alignItems: 'center', gap: Spacing.one, borderWidth: 1, borderRadius: BorderRadius.full, paddingHorizontal: Spacing.two },
-  filterOptionText: { fontSize: Typography.size.caption, fontWeight: Typography.weight.semibold },
   sumSectionActions: { flexDirection: 'row', alignItems: 'center', gap: Spacing.one },
   clearSumButton: { minHeight: TouchTarget, justifyContent: 'center', paddingHorizontal: Spacing.one },
   clearSumText: { fontSize: Typography.size.caption, fontWeight: Typography.weight.semibold },
-  sumGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.one },
+  sumGrid: { flexDirection: 'row', alignItems: 'center', gap: Spacing.one },
   sumOption: { width: TouchTarget, height: TouchTarget, alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderRadius: BorderRadius.md },
   sumOptionText: { fontSize: Typography.size.caption, fontWeight: Typography.weight.semibold, fontVariant: ['tabular-nums'] },
   filterHint: { fontSize: Typography.size.caption, lineHeight: Typography.lineHeight.caption },

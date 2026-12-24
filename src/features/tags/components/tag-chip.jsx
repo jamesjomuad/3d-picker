@@ -17,6 +17,7 @@ export function TagChip({
   tag,
   selected = false,
   compact = false,
+  borderRadius = BorderRadius.full,
   onPress,
   onRemove,
 }) {
@@ -29,6 +30,7 @@ export function TagChip({
         styles.chip,
         compact && styles.compact,
         {
+          borderRadius,
           backgroundColor: color,
           borderColor: (onPress || onRemove) && theme.buttonBorder
             ? theme.buttonBorder
@@ -88,7 +90,6 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: Spacing.one,
     paddingHorizontal: Spacing.two,
-    borderRadius: BorderRadius.full,
     borderWidth: 1,
   },
   compact: {

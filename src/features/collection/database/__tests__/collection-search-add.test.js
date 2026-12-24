@@ -23,7 +23,7 @@ beforeEach(() => {
   useBasketStore.setState({
     entries: [], activeEntries: [], favoriteEntries: [], trashedEntries: [],
     isLoaded: false, isLoading: false, loadError: null,
-    filter: 'all', query: '', totalCount: 0, favoriteCount: 0, trashCount: 0,
+    collectionTab: 'all', query: '', totalCount: 0, favoriteCount: 0, trashCount: 0,
   });
 });
 
@@ -76,7 +76,7 @@ it('does not match imported combinations against already loaded Results', async 
 it('finds exact active or trashed duplicates outside the visible filter and never inserts twice', async () => {
   const original = await saveCollectionEntry({ digits: '007', path: [], isFavorite: false });
   await useBasketStore.getState().load();
-  useBasketStore.getState().setFilter('favorites');
+  useBasketStore.getState().setCollectionTab('favorites');
   useBasketStore.getState().setQuery('007');
   expect(useBasketStore.getState().entries).toEqual([]);
   expect(await getCollectionEntryByDigits('007')).toMatchObject({ id: original.id });

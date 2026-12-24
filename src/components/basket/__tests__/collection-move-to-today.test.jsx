@@ -122,7 +122,7 @@ beforeEach(async () => {
   move = jest.fn();
   useBasketStore.setState({
     entries: active, activeEntries: active, favoriteEntries: [], trashedEntries: [],
-    filter: 'all', query: '', isLoaded: true, isLoading: false, loadError: null,
+    collectionTab: 'all', query: '', isLoaded: true, isLoading: false, loadError: null,
     totalCount: 2, favoriteCount: 0, trashCount: 0, moveToToday: move,
   });
   useResultsStore.setState({ records: [] });
@@ -146,7 +146,7 @@ it('cancels without changes and hides the action in Trash', () => {
   expect(useCollectionSelectionStore.getState().selectedIds.size).toBe(2);
 
   act(() => {
-    useBasketStore.setState({ filter: 'trash', entries: active, trashedEntries: active });
+    useBasketStore.setState({ collectionTab: 'trash', entries: active, trashedEntries: active });
   });
 
   expect(useContextualSheetStore.getState().actions.find((item) => item.id === 'move-to-today')).toBeUndefined();
@@ -186,7 +186,7 @@ it('refreshes an active tag filter after assignment changes without blanking the
   expect(visibleIds()).toEqual([]);
 });
 
-it('combines multiple Tags with Favorites, Matched Only, and search', async () => {
+it('combines multiple Tags with the Favorites tab, Matched Only, and search', async () => {
   const favorites = active.map((entry, index) => ({
     ...entry,
     isFavorite: true,
@@ -208,7 +208,7 @@ it('combines multiple Tags with Favorites, Matched Only, and search', async () =
     useTagStore.getState().toggleFilterTag('tag');
     useTagStore.getState().toggleFilterTag('tag-two');
     const toolbar = tree.root.findByType(CollectionToolbar);
-    toolbar.props.onFilterChange('favorites');
+    toolbar.props.onCollectionTabChange('favorites');
     toolbar.props.onMatchedOnlyChange(true);
     toolbar.props.onQueryChange('007');
   });
@@ -259,22 +259,22 @@ it('combines selected sums with Tag filtering and search', async () => {
   expect(visibleEntryIds()).toEqual(['sum-555']);
 });
 
-it('clears Collection scope, Matched Only, and selected Tags together', async () => {
+it('clears active filters without leaving the selected Collection tab', async () => {
   await act(async () => {
     useTagStore.getState().toggleFilterTag('tag');
-    tree.root.findByType(CollectionToolbar).props.onFilterChange('favorites');
+    tree.root.findByType(CollectionToolbar).props.onCollectionTabChange('favorites');
     tree.root.findByType(CollectionToolbar).props.onMatchedOnlyChange(true);
     tree.root.findByType(CollectionToolbar).props.onToggleSum(13);
   });
 
-  expect(useBasketStore.getState().filter).toBe('favorites');
+  expect(useBasketStore.getState().collectionTab).toBe('favorites');
   expect(useTagStore.getState().selectedFilterIds).toEqual(['tag']);
   expect(tree.root.findByType(CollectionToolbar).props.matchedOnly).toBe(true);
   expect(tree.root.findByType(CollectionToolbar).props.selectedSums).toEqual([13]);
 
   await act(async () => tree.root.findByType(CollectionToolbar).props.onClearAllFilters());
 
-  expect(useBasketStore.getState().filter).toBe('all');
+  expect(useBasketStore.getState().collectionTab).toBe('favorites');
   expect(useTagStore.getState().selectedFilterIds).toEqual([]);
   expect(tree.root.findByType(CollectionToolbar).props.matchedOnly).toBe(false);
   expect(tree.root.findByType(CollectionToolbar).props.selectedSums).toEqual([]);
@@ -326,7 +326,7 @@ it('cancels a pending clear when another tab is selected', async () => {
   const frames = mockAnimationFrames();
   try {
     act(() => tree.root.findByType(CollectionToolbar).props.onClearTagFilters());
-    act(() => tree.root.findByType(CollectionToolbar).props.onFilterChange('favorites'));
+    act(() => tree.root.findByType(CollectionToolbar).props.onCollectionTabChange('favorites'));
     act(() => frames.flush());
     expect(useTagStore.getState().selectedFilterIds).toEqual(['tag']);
     expect(tree.root.findAllByProps({ accessibilityLabel: 'Updating Collection' })).toHaveLength(0);
