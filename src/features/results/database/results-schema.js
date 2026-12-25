@@ -80,6 +80,8 @@ export const RESULTS_METADATA_KEYS = Object.freeze({
   LAST_SYNC_AT: 'last_sync_at',
   LATEST_SYNCED_AT: 'latest_synced_at',
   LATEST_REFRESH_WINDOW: 'latest_refresh_window',
+  LATEST_CONFIRMED_REFRESH_WINDOW: 'latest_confirmed_refresh_window',
+  REFRESH_ATTEMPT_AT: 'refresh_attempt_at',
   HISTORY_SYNCED_AT: 'history_synced_at',
   HISTORY_SOURCE: 'history_source',
   CORRECTION_SYNC_AT: 'correction_sync_at',

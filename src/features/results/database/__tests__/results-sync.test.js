@@ -21,18 +21,33 @@ jest.mock('@/services/results/scrapers/lottobalita/history-scraper', () => ({
 
 function makeRecord(overrides = {}) {
   return {
-    id: 'v2-composite-3d_lotto_2pm|2026-11-27|2pm|14:00:00',
+    id: 'v2-composite-3d_lotto_2pm|2026-12-23|2pm|14:00:00',
     gameCode: '3d_lotto_2pm',
     gameName: '3D Lotto',
-    drawDate: '2026-11-27',
+    drawDate: '2026-12-23',
     drawTime: '14:00:00',
     slot: '2PM',
     result: ['0', '3', '7'],
     jackpot: 4500,
     currency: 'PHP',
-    fetchedAt: '2026-11-27T06:30:00.000Z',
+    fetchedAt: '2026-12-23T06:30:00.000Z',
     ...overrides,
   };
+}
+
+function makeSessionRecord(session, drawDate = '2026-12-23') {
+  const sessionDetails = {
+    '2pm': { gameCode: '3d_lotto_2pm', slot: '2PM', drawTime: '14:00:00' },
+    '5pm': { gameCode: '3d_lotto_5pm', slot: '5PM', drawTime: '17:00:00' },
+    '9pm': { gameCode: '3d_lotto_9pm', slot: '9PM', drawTime: '21:00:00' },
+  }[session];
+  if (!sessionDetails) throw new Error(`Unknown test session: ${session}`);
+  return makeRecord({
+    ...sessionDetails,
+    id: `v2-composite-${sessionDetails.gameCode}|${drawDate}|${session}|${sessionDetails.drawTime}`,
+    drawDate,
+    result: session === '9pm' ? ['9', '0', '1'] : ['0', '3', '7'],
+  });
 }
 
 beforeEach(() => {
@@ -67,6 +82,11 @@ describe('getEligibleRefreshWindow', () => {
     });
     expect(getEligibleRefreshWindow(new Date('2026-12-23T09:20:00.000Z')).id).toBe('5pm');
     expect(getEligibleRefreshWindow(new Date('2026-12-23T13:20:00.000Z')).id).toBe('9pm');
+    expect(getEligibleRefreshWindow(new Date('2026-12-23T16:00:00.000Z'))).toBeNull();
+    expect(getEligibleRefreshWindow(new Date('2026-12-24T06:20:00.000Z'))).toEqual({
+      key: '2026-12-24|2pm',
+      id: '2pm',
+    });
   });
 });
 
@@ -113,8 +133,15 @@ describe('syncRefresh', () => {
 
     expect(result).toEqual({ success: false, reason: 'network' });
     expect((await getSyncMetadata())[RESULTS_METADATA_KEYS.LATEST_SYNCED_AT]).toBeUndefined();
+    expect((await getSyncMetadata())[RESULTS_METADATA_KEYS.LATEST_CONFIRMED_REFRESH_WINDOW]).toBeUndefined();
     expect(await getResultsPage()).toHaveLength(1);
     expect((await getSyncMetadata())[RESULTS_METADATA_KEYS.LAST_ERROR]).toBe('offline');
+
+    const manualRetry = await syncRefresh({ force: true });
+
+    expect(manualRetry.success).toBe(true);
+    expect(fetchLatestLottobalitaResults).toHaveBeenCalledTimes(2);
+    expect(await getResultsPage()).toHaveLength(1);
   });
 
   it('does not request or write when the signal is already aborted', async () => {
@@ -167,6 +194,99 @@ describe('syncRefresh', () => {
       reason: 'window-already-refreshed',
     });
     expect(fetchLatestLottobalitaResults).toHaveBeenCalledTimes(1);
+  });
+
+  it('retries the 9 PM window until its draw is actually available', async () => {
+    jest.setSystemTime(new Date('2026-12-23T13:20:00.000Z'));
+    const earlierDraws = [makeSessionRecord('2pm'), makeSessionRecord('5pm')];
+    await persistSyncResult({
+      records: earlierDraws,
+      metadata: {
+        [RESULTS_METADATA_KEYS.LATEST_SYNCED_AT]: '2026-12-23T13:20:00.000Z',
+        [RESULTS_METADATA_KEYS.LATEST_REFRESH_WINDOW]: '2026-12-23|9pm',
+      },
+    });
+    fetchLatestLottobalitaResults.mockResolvedValueOnce({
+      records: earlierDraws, dropped: 0, total: earlierDraws.length,
+    });
+
+    const firstAttempt = await syncRefresh();
+    expect(firstAttempt.success).toBe(true);
+    expect(fetchLatestLottobalitaResults).toHaveBeenCalledTimes(1);
+    expect((await getSyncMetadata())[RESULTS_METADATA_KEYS.LATEST_CONFIRMED_REFRESH_WINDOW])
+      .toBeUndefined();
+    expect(await getResultsPage()).toHaveLength(2);
+
+    jest.setSystemTime(new Date('2026-12-23T13:29:00.000Z'));
+    expect(await syncRefresh()).toMatchObject({
+      success: true, cached: true, reason: 'retry-throttled',
+    });
+    expect(fetchLatestLottobalitaResults).toHaveBeenCalledTimes(1);
+
+    jest.setSystemTime(new Date('2026-12-23T13:30:00.000Z'));
+    fetchLatestLottobalitaResults.mockResolvedValueOnce({
+      records: earlierDraws, dropped: 0, total: earlierDraws.length,
+    });
+    await syncRefresh();
+    expect(fetchLatestLottobalitaResults).toHaveBeenCalledTimes(2);
+    expect((await getSyncMetadata())[RESULTS_METADATA_KEYS.LATEST_CONFIRMED_REFRESH_WINDOW])
+      .toBeUndefined();
+
+    jest.setSystemTime(new Date('2026-12-23T14:00:00.000Z'));
+    const publishedDraws = [...earlierDraws, makeSessionRecord('9pm')];
+    fetchLatestLottobalitaResults.mockResolvedValueOnce({
+      records: publishedDraws, dropped: 0, total: publishedDraws.length,
+    });
+    await syncRefresh();
+
+    const metadata = await getSyncMetadata();
+    expect(fetchLatestLottobalitaResults).toHaveBeenCalledTimes(3);
+    expect(metadata[RESULTS_METADATA_KEYS.LATEST_CONFIRMED_REFRESH_WINDOW])
+      .toBe('2026-12-23|9pm');
+    expect(metadata[RESULTS_METADATA_KEYS.LATEST_REFRESH_WINDOW]).toBe('2026-12-23|9pm');
+    expect(await getResultsPage()).toHaveLength(3);
+    expect((await syncRefresh()).cached).toBe(true);
+    expect(fetchLatestLottobalitaResults).toHaveBeenCalledTimes(3);
+  });
+
+  it('lets manual refresh bypass a completed window without duplicating draws', async () => {
+    await syncRefresh();
+    const result = await syncRefresh({ force: true });
+
+    expect(result.success).toBe(true);
+    expect(fetchLatestLottobalitaResults).toHaveBeenCalledTimes(2);
+    expect(await getResultsPage()).toHaveLength(1);
+  });
+
+  it('refreshes before 9 PM without consuming the 9 PM window', async () => {
+    jest.setSystemTime(new Date('2026-12-23T12:59:00.000Z'));
+    const availableDraws = [makeSessionRecord('2pm'), makeSessionRecord('5pm')];
+    fetchLatestLottobalitaResults.mockResolvedValueOnce({
+      records: availableDraws, dropped: 0, total: availableDraws.length,
+    });
+
+    const result = await syncRefresh({ force: true });
+
+    expect(result.success).toBe(true);
+    expect(fetchLatestLottobalitaResults).toHaveBeenCalledTimes(1);
+    expect((await getSyncMetadata())[RESULTS_METADATA_KEYS.LATEST_CONFIRMED_REFRESH_WINDOW])
+      .toBe('2026-12-23|5pm');
+  });
+
+  it('lets manual refresh fetch late previous-day results after Manila midnight', async () => {
+    jest.setSystemTime(new Date('2026-12-23T16:30:00.000Z'));
+    const lateDraw = makeSessionRecord('9pm');
+    fetchLatestLottobalitaResults.mockResolvedValueOnce({
+      records: [lateDraw], dropped: 0, total: 1,
+    });
+
+    const result = await syncRefresh({ force: true });
+
+    expect(result.success).toBe(true);
+    expect(fetchLatestLottobalitaResults).toHaveBeenCalledTimes(1);
+    expect(await getResultsPage()).toEqual(expect.arrayContaining([
+      expect.objectContaining({ drawDate: '2026-12-23', slot: '9PM' }),
+    ]));
   });
 
   it('allows a manual refresh before the next window without consuming that window', async () => {

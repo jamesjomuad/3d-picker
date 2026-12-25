@@ -4,6 +4,7 @@ import {
   LottobalitaScraperError,
 } from '@/services/results/scrapers/lottobalita/html-parser';
 import { fetchLatestLottobalitaResults } from '@/services/results/scrapers/lottobalita/latest-scraper';
+import { getDrawSession } from '@/utils/results-history';
 
 import {
   getStorageIdentity,
@@ -14,6 +15,7 @@ import {
 import { RESULTS_METADATA_KEYS } from './results-schema';
 
 const MANILA_OFFSET_MS = 8 * 60 * 60 * 1000;
+const REFRESH_RETRY_INTERVAL_MS = 10 * 60 * 1000;
 const REFRESH_WINDOWS = [
   { id: '2pm', minute: 14 * 60 + 20 },
   { id: '5pm', minute: 17 * 60 + 20 },
@@ -51,10 +53,31 @@ function dedupeRecords(records) {
   return unique;
 }
 
+function hasExpectedWindowDraw(records, window) {
+  if (!window) return false;
+  const drawDate = window.key.slice(0, 10);
+  return records.some((record) => {
+    const digits = Array.isArray(record?.result)
+      ? record.result.map(String).join('')
+      : typeof record?.result === 'string' ? record.result : '';
+    return record?.drawDate === drawDate
+      && getDrawSession(record) === window.id
+      && /^\d{3}$/.test(digits);
+  });
+}
+
+function hasRecentAttemptInWindow(metadata, window, now) {
+  const attemptedAt = Date.parse(metadata[RESULTS_METADATA_KEYS.REFRESH_ATTEMPT_AT] ?? '');
+  if (!Number.isFinite(attemptedAt) || attemptedAt > now.getTime()) return false;
+  const attemptedWindow = getEligibleRefreshWindow(new Date(attemptedAt));
+  return attemptedWindow?.key === window.key
+    && now.getTime() - attemptedAt < REFRESH_RETRY_INTERVAL_MS;
+}
+
 async function markAttempt() {
   try {
     await saveSyncState({
-      refresh_attempt_at: new Date().toISOString(),
+      [RESULTS_METADATA_KEYS.REFRESH_ATTEMPT_AT]: new Date().toISOString(),
       refresh_last_error: null,
     });
   } catch {
@@ -103,20 +126,18 @@ async function performSyncRefresh({
     return { success: false, reason: 'database' };
   }
 
-  const eligibleWindow = getEligibleRefreshWindow();
+  const now = new Date();
+  const eligibleWindow = getEligibleRefreshWindow(now);
   if (!eligibleWindow && !force) {
     return { success: true, cached: true, reason: 'before-window' };
   }
 
-  if (eligibleWindow) {
-    let previousWindowKey = metadata[RESULTS_METADATA_KEYS.LATEST_REFRESH_WINDOW];
-    if (!previousWindowKey && metadata[RESULTS_METADATA_KEYS.LATEST_SYNCED_AT]) {
-      previousWindowKey = getEligibleRefreshWindow(
-        new Date(metadata[RESULTS_METADATA_KEYS.LATEST_SYNCED_AT])
-      )?.key;
-    }
-    if (previousWindowKey === eligibleWindow.key) {
+  if (eligibleWindow && !force) {
+    if (metadata[RESULTS_METADATA_KEYS.LATEST_CONFIRMED_REFRESH_WINDOW] === eligibleWindow.key) {
       return { success: true, cached: true, reason: 'window-already-refreshed' };
+    }
+    if (hasRecentAttemptInWindow(metadata, eligibleWindow, now)) {
+      return { success: true, cached: true, reason: 'retry-throttled' };
     }
   }
 
@@ -157,9 +178,10 @@ async function performSyncRefresh({
     [RESULTS_METADATA_KEYS.LAST_SYNC_AT]: syncedAt,
     [RESULTS_METADATA_KEYS.LAST_ERROR]: null,
   };
-  if (eligibleWindow) {
+  if (hasExpectedWindowDraw(records, eligibleWindow)) {
     syncMetadata[RESULTS_METADATA_KEYS.LATEST_SYNCED_AT] = syncedAt;
     syncMetadata[RESULTS_METADATA_KEYS.LATEST_REFRESH_WINDOW] = eligibleWindow.key;
+    syncMetadata[RESULTS_METADATA_KEYS.LATEST_CONFIRMED_REFRESH_WINDOW] = eligibleWindow.key;
   }
 
   try {
