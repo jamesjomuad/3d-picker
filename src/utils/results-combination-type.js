@@ -1,12 +1,14 @@
 export const COMBINATION_TYPES = Object.freeze({
   ZEROS: 'zeros',
   DOUBLES: 'doubles',
+  TRIPLES: 'triples',
   Eskalera: 'eskalera',
 });
 
 export const COMBINATION_TYPE_OPTIONS = Object.freeze([
   { value: COMBINATION_TYPES.ZEROS, label: 'Zeros' },
   { value: COMBINATION_TYPES.DOUBLES, label: 'Doubles' },
+  { value: COMBINATION_TYPES.TRIPLES, label: 'Triples' },
   { value: COMBINATION_TYPES.Eskalera, label: 'Eskalera' },
 ]);
 
@@ -31,6 +33,13 @@ export function hasDoubles(combination) {
   return new Set(digits).size < digits.length;
 }
 
+export function hasTriples(combination) {
+  const digits = Array.isArray(combination)
+    ? combination.map((digit) => String(digit)).join('')
+    : typeof combination === 'string' ? combination : '';
+  return /^\d{3}$/.test(digits) && new Set(digits).size === 1;
+}
+
 export function isEskalera(combination) {
   const digits = Array.isArray(combination)
     ? combination.map((digit) => String(digit)).join('')
@@ -50,6 +59,7 @@ export function matchesCombinationTypes(combination, types) {
   return normalized.some((type) => {
     if (type === COMBINATION_TYPES.ZEROS) return hasZeros(combination);
     if (type === COMBINATION_TYPES.DOUBLES) return hasDoubles(combination);
+    if (type === COMBINATION_TYPES.TRIPLES) return hasTriples(combination);
     if (type === COMBINATION_TYPES.Eskalera) return isEskalera(combination);
     return false;
   });

@@ -1,5 +1,6 @@
 import {
   hasDoubles,
+  hasTriples,
   hasZeros,
   isEskalera,
   matchesCombinationTypes,
@@ -18,6 +19,10 @@ describe('Results combination type filters', () => {
     expect(hasDoubles('505')).toBe(true);
     expect(hasDoubles('777')).toBe(true);
     expect(hasDoubles('135')).toBe(false);
+    expect(hasTriples('777')).toBe(true);
+    expect(hasTriples(['0', '0', '0'])).toBe(true);
+    expect(hasTriples('112')).toBe(false);
+    expect(hasTriples('07')).toBe(false);
   });
 
   it('detects eskalera permutations including wraparound', () => {
@@ -37,5 +42,15 @@ describe('Results combination type filters', () => {
     expect(matchesCombinationTypes('112', types)).toBe(true);
     expect(matchesCombinationTypes('450', types)).toBe(true);
     expect(matchesCombinationTypes('135', types)).toBe(false);
+  });
+
+  it('matches triples alone and keeps their overlap with doubles', () => {
+    expect(matchesCombinationTypes('000', [COMBINATION_TYPES.TRIPLES])).toBe(true);
+    expect(matchesCombinationTypes('777', [COMBINATION_TYPES.TRIPLES])).toBe(true);
+    expect(matchesCombinationTypes('112', [COMBINATION_TYPES.TRIPLES])).toBe(false);
+    expect(matchesCombinationTypes('112', [
+      COMBINATION_TYPES.TRIPLES,
+      COMBINATION_TYPES.DOUBLES,
+    ])).toBe(true);
   });
 });

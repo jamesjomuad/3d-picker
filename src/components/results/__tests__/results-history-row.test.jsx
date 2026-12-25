@@ -4,6 +4,7 @@ import { StyleSheet, Text, View } from 'react-native';
 
 import { LotteryCombination } from '@/components/results/lottery-combination';
 import { ResultsHistoryRow } from '@/components/results/results-history-row';
+import { COMBINATION_TYPES } from '@/utils/results-combination-type';
 import { groupRecordsByDrawDate } from '@/utils/results-history';
 
 const theme = {
@@ -197,6 +198,30 @@ describe('Results search highlighting', () => {
     expect(ballStyles(sessionCell(root, '2PM'))[0].backgroundColor)
       .toBe(theme.match);
     expect(sessionCell(root, '2PM').props.accessibilityLabel).toContain('rambol match');
+    expect(ballStyles(sessionCell(root, '5PM'))[0].backgroundColor)
+      .toBe(theme.lotteryBallMuted);
+    expect(ballStyles(sessionCell(root, '9PM'))[0].backgroundColor)
+      .toBe(theme.lotteryBallMuted);
+  });
+
+  it('requires both a search match and a triple for a highlighted result', () => {
+    const group = groupRecordsByDrawDate([
+      makeRecord('exact-triple', '3d_lotto_2pm', ['0', '0', '0']),
+      makeRecord('exact-double', '3d_lotto_5pm', ['1', '1', '2']),
+      makeRecord('unsearched-triple', '3d_lotto_9pm', ['7', '7', '7']),
+    ])[0];
+    const root = render(
+      <ResultsHistoryRow
+        group={group}
+        width={360}
+        searchMatchTypes={new Map([['exact-triple', 'exact'], ['exact-double', 'exact']])}
+        isSearching
+        combinationTypes={[COMBINATION_TYPES.TRIPLES]}
+      />
+    );
+
+    expect(ballStyles(sessionCell(root, '2PM'))[0].backgroundColor)
+      .toBe(theme.lotteryBall);
     expect(ballStyles(sessionCell(root, '5PM'))[0].backgroundColor)
       .toBe(theme.lotteryBallMuted);
     expect(ballStyles(sessionCell(root, '9PM'))[0].backgroundColor)

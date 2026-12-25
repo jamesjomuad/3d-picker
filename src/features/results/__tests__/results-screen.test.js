@@ -297,6 +297,25 @@ describe('Results screen SQLite integration', () => {
     expect(mockState.loadOlder).not.toHaveBeenCalled();
   });
 
+  it('keeps only dates containing triples when the matching-dates toggle is enabled', () => {
+    mockState = makeState({
+      records: [
+        makeRecord('triple', '2026-11-27', '3d_lotto_2pm', ['0', '0', '0']),
+        makeRecord('double', '2026-11-26', '3d_lotto_2pm', ['1', '1', '2']),
+      ],
+      drawDates: ['2026-11-27', '2026-11-26'],
+      totalCount: 2,
+      combinationTypes: ['triples'],
+    });
+    const root = renderScreen();
+
+    expect(root.root.findByType(FlatList).props.data).toHaveLength(2);
+    act(() => findPressableByLabel(root, 'Show dates with matches only').props.onPress());
+
+    expect(root.root.findByType(FlatList).props.data.map(({ date }) => date))
+      .toEqual(['2026-11-27']);
+  });
+
   it('renders and opens the filter sheet with React Compiler enabled', () => {
     const babel = require('@babel/core');
     const fs = require('fs');
@@ -330,12 +349,30 @@ describe('Results screen SQLite integration', () => {
     expect(findPressableByLabel(root, 'Day 15').props.accessibilityState.selected).toBe(true);
     act(() => findPressableByLabel(root, 'November 2026').props.onPress());
     act(() => findPressableByLabel(root, 'February 2025').props.onPress());
+    act(() => findPressableByLabel(root, 'Triples').props.onPress());
     act(() => root.root.findByProps({ accessibilityLabel: 'Sum filter values' }).props.onChangeText('15'));
     act(() => findPressableByLabel(root, 'Apply filters').props.onPress());
     expect(onApply).toHaveBeenCalledWith(expect.objectContaining({
       monthFilter: ['2026-11', '2025-02'],
       selectedDays: [15], sumFilter: { target: 'draw', values: [15], label: '15' },
+      combinationTypes: ['triples'],
     }));
+  });
+
+  it('counts Triples as an active filter and clears it through the Results reset action', () => {
+    mockState = makeState({ combinationTypes: ['triples'] });
+    const root = renderScreen();
+
+    expect(findPressableByLabel(root, 'Open filters').props.accessibilityValue.text)
+      .toBe('1 active filters');
+    expect(findPressableByLabel(root, 'Clear filters')).toBeDefined();
+
+    mockState.refresh.mockClear();
+    act(() => findPressableByLabel(root, 'Clear filters').props.onPress());
+
+    expect(mockState.clearFilters).toHaveBeenCalledTimes(1);
+    expect(mockState.refresh).not.toHaveBeenCalled();
+    expect(mockState.loadOlder).not.toHaveBeenCalled();
   });
 
   it('keeps the sum filter accessible when no dates match', () => {
