@@ -22,11 +22,12 @@ import {
   RESULTS_SCHEMA_VERSION,
   RESULTS_V2_TABLE_COLUMNS,
 } from '@/features/results/database/results-schema';
-import { BACKUP_DATABASE_VERSION, BACKUP_TABLES } from '../backup-database';
+import { BACKUP_DATABASE_VERSION, BACKUP_TABLES, clearLocalDatabase } from '../backup-database';
 import {
   TAGGABLES_TABLE_COLUMNS,
   TAGS_TABLE_COLUMNS,
 } from '@/features/tags/database/tags-schema';
+import { ACTIVITY_LOG_TABLE_COLUMNS } from '@/services/activity-log/activity-log-schema';
 import * as boardStorage from '../board-storage';
 
 import {
@@ -280,11 +281,42 @@ describe('backup service', () => {
     __dbState.collectionMetadata.clear();
     __dbState.tags.clear();
     __dbState.taggables.clear();
+    __dbState.activityRows.clear();
     __dbState.userVersion = 0;
     resetResultsDatabaseForTests();
     await getResultsDatabase();
     await AsyncStorage.clear();
     jest.restoreAllMocks();
+  });
+
+  it('clears every SQLite-backed app table', async () => {
+    seedResult(resultRow());
+    __dbState.collectionRows.set('collection-1', {
+      id: 'collection-1',
+      combination: '123',
+      coordinates: '[]',
+      search_text: '123',
+      added_at: '2026-01-01T00:00:00.000Z',
+      is_favorite: 0,
+      created_at: '2026-01-01T00:00:00.000Z',
+      updated_at: '2026-01-01T00:00:00.000Z',
+      source_json: null,
+      deleted_at: null,
+    });
+    __dbState.metadata.set('display_limit', '200');
+    __dbState.tags.set('tag-1', { id: 'tag-1' });
+    __dbState.activityRows.set('activity-1', {
+      id: 'activity-1',
+      subject_type: 'collection_item',
+    });
+
+    await clearLocalDatabase();
+
+    expect(__dbState.resultsV2.size).toBe(0);
+    expect(__dbState.collectionRows.size).toBe(0);
+    expect(__dbState.metadata.size).toBe(0);
+    expect(__dbState.tags.size).toBe(0);
+    expect(__dbState.activityRows.size).toBe(0);
   });
 
   it('exports every persistence category, preserving IDs and leading zeros', async () => {
@@ -307,11 +339,22 @@ describe('backup service', () => {
       `${assignment.tag_id}\u0000${assignment.taggable_type}\u0000${assignment.taggable_id}`,
       assignment
     );
+    const activity = {
+      id: 'activity-1',
+      log_name: 'collection',
+      event: 'created',
+      description: 'Collection item created',
+      subject_type: 'collection_item',
+      subject_id: 'entry-1',
+      properties: '{"digits":"007"}',
+      created_at: '2026-01-05T00:00:00.000Z',
+    };
+    __dbState.activityRows.set(activity.id, activity);
 
     const backup = await createBackup();
 
     expect(backup.app).toBe(APP_ID);
-    expect(backup.version).toBe(3);
+    expect(backup.version).toBe(4);
     expect(backup.data.library).toEqual(LIBRARY);
     expect(backup.data.settings).toEqual({ version: 1, themeMode: 'light' });
     expect(backup.data.database.tables.results_v2.rows).toHaveLength(2);
@@ -344,6 +387,9 @@ describe('backup service', () => {
     ]);
     expect(backup.data.database.tables.taggables.rows).toEqual([
       TAGGABLES_TABLE_COLUMNS.map((column) => assignment[column] ?? null),
+    ]);
+    expect(backup.data.database.tables.activity_logs.rows).toEqual([
+      ACTIVITY_LOG_TABLE_COLUMNS.map((column) => activity[column] ?? null),
     ]);
   });
 
@@ -551,8 +597,8 @@ describe('backup service', () => {
     );
     expect(parseBackup(JSON.stringify({
       ...backupDocument(),
-      version: 4,
-    })).error).toBe('Unsupported backup version: 4.');
+      version: 5,
+    })).error).toBe('Unsupported backup version: 5.');
     expect(parseBackup(JSON.stringify({
       ...backupDocument(),
       app: 'other-app',

@@ -23,7 +23,11 @@ import {
   restoreBackup,
   serializeBackup,
 } from '@/services/backup';
+import { clearLocalDatabase } from '@/services/backup-database';
 import { pickBackupText, saveBackupFile } from '@/services/backup-file';
+import { resetCollectionMatchStore } from '@/store/collectionMatchStore';
+import { useCollectionSelectionStore } from '@/store/collectionSelectionStore';
+import { useTagStore } from '@/features/tags/store/tagStore';
 import { checkForUpdate } from '@/utils/update-check';
 import { useBasketStore } from '@/store/basketStore';
 import { useLibraryStore } from '@/store/libraryStore';
@@ -245,20 +249,15 @@ export default function SettingsScreen() {
     setClearDialog(false);
     try {
       await useLibraryStore.getState().flushWrites();
+      await clearLocalDatabase();
       await AsyncStorage.clear();
       useLibraryStore.setState({ boards: [], activeBoardId: null, isLoaded: false });
       await useLibraryStore.getState().loadLibrary();
-      await useBasketStore.getState().clear();
-      useResultsStore.setState({
-        records: [],
-        isLoaded: true,
-        isRefreshing: false,
-        isLoadingMore: false,
-        hasMore: false,
-        nextCursor: null,
-        lastSyncAt: null,
-        error: null,
-      });
+      useBasketStore.getState().reset();
+      useTagStore.getState().reset();
+      useCollectionSelectionStore.getState().cancelSelection();
+      resetCollectionMatchStore();
+      useResultsStore.getState().reset();
       useSettingsStore.getState().reset();
       Alert.alert('App data cleared', 'Boards, collection and settings are back to defaults.');
     } catch (error) {

@@ -7,6 +7,14 @@
 
 import { getDigitCounts } from '@/utils/results-search';
 
+/** Stable multiset key for exact/Rambol matching and Collection search. */
+export function canonicalCombinationKey(value) {
+  if (typeof value !== 'string' || value.length === 0 || !/^[0-9]+$/.test(value)) {
+    return null;
+  }
+  return [...value].sort().join('');
+}
+
 /**
  * True when both combinations hold exactly the same digits with identical
  * frequencies (`123` matches `321`, `112` does not match `122`).

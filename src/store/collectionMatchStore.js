@@ -52,7 +52,12 @@ export function dismissMatchToast() {
   useCollectionMatchStore.setState({ toast: null });
 }
 
+/** Reset the shared match queue and toast after an application-wide data wipe. */
+export function resetCollectionMatchStore() {
+  useCollectionMatchStore.setState({ ...initialState });
+}
+
 /** Test helper: back to the initial state. */
 export function resetCollectionMatchStoreForTests() {
-  useCollectionMatchStore.setState({ ...initialState });
+  resetCollectionMatchStore();
 }

@@ -8,7 +8,8 @@ export default function withCleartextTraffic(config) {
     }
 
     application.$ ??= {};
-    application.$['android:usesCleartextTraffic'] = 'true';
+    application.$['android:allowBackup'] = 'false';
+    application.$['android:usesCleartextTraffic'] = 'false';
     return modConfig;
   });
 

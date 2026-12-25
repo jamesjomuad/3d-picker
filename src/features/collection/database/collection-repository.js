@@ -10,6 +10,7 @@ import { getResultsDatabase } from '../../results/database/results-database';
 import { loadBasket } from '../../../services/basket-storage';
 import { getPathReference } from '../../../utils/cell-reference';
 import {
+  canonicalCombinationKey,
   combinationsMatch,
   isAtLeastAsNew,
   pickLatestMatch,
@@ -1168,15 +1169,21 @@ export async function evaluateInsertedResults(insertedRecords) {
   const entries = await queryEntries(db);
   if (entries.length === 0) return { matchedCount: 0 };
 
+  const recordsByKey = new Map();
+  for (const record of records) {
+    const key = canonicalCombinationKey(record.numbers);
+    if (!key) continue;
+    const candidates = recordsByKey.get(key);
+    if (candidates) candidates.push(record);
+    else recordsByKey.set(key, [record]);
+  }
+
   let matchedCount = 0;
   const updatedEntries = [];
   for (const entry of entries) {
-    const candidates = records.filter((record) =>
-      combinationsMatch(entry.digits, record.numbers)
-    );
+    const candidates = recordsByKey.get(canonicalCombinationKey(entry.digits)) ?? [];
     const best = pickLatestMatch(candidates);
     if (!best) continue;
-    matchedCount += 1;
 
     const current = entry.match
       ? { id: entry.match.resultId, drawDate: entry.match.drawDate }
@@ -1193,6 +1200,7 @@ export async function evaluateInsertedResults(insertedRecords) {
       numbers: best.numbers,
     };
     await writeMatch(db, entry.id, match);
+    matchedCount += 1;
     updatedEntries.push({ ...entry, match });
   }
 

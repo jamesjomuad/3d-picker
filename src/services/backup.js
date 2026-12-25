@@ -47,8 +47,8 @@ import {
 
 export const APP_ID = '3d-picker';
 export const BACKUP_FORMAT = '3d-picker-backup';
-export const BACKUP_VERSION = 3;
-export const SUPPORTED_BACKUP_VERSIONS = Object.freeze([1, 2, 3]);
+export const BACKUP_VERSION = 4;
+export const SUPPORTED_BACKUP_VERSIONS = Object.freeze([1, 2, 3, 4]);
 
 const LEGACY_RESULTS_COLUMNS_V1 = LEGACY_RESULTS_TABLE_COLUMNS.filter(
   (column) => !['original_combination', 'corrected_combination', 'is_manually_corrected'].includes(column)
@@ -400,7 +400,7 @@ function normalizeTable(table) {
 function parseDatabase(database) {
   if (
     !isPlainObject(database)
-    || ![1, 2, BACKUP_DATABASE_VERSION].includes(database.version)
+    || ![1, 2, 3, BACKUP_DATABASE_VERSION].includes(database.version)
   ) {
     return { error: 'The backup database format is invalid.' };
   }
@@ -424,6 +424,7 @@ function parseDatabase(database) {
   const tables = {};
   for (const [name, spec] of Object.entries(BACKUP_TABLES)) {
     const isNewTagTable = name === 'tags' || name === 'taggables';
+    const isOptionalActivityTable = name === 'activity_logs';
     const migratedTable = migratedResults?.tables?.[name];
     if (migratedTable) {
       tables[name] = migratedTable;
@@ -447,6 +448,14 @@ function parseDatabase(database) {
       continue;
     }
     if (isNewTagTable && !sourceTable) {
+      tables[name] = normalizeTable({
+        table: spec.table,
+        columns: spec.columns,
+        rows: [],
+      });
+      continue;
+    }
+    if (isOptionalActivityTable && !sourceTable) {
       tables[name] = normalizeTable({
         table: spec.table,
         columns: spec.columns,

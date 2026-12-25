@@ -6,7 +6,7 @@
  * entry objects in their original order.
  */
 
-const DIGITS_PATTERN = /^[0-9]+$/;
+import { canonicalCombinationKey } from '@/utils/collection-match';
 // Store edits replace entry objects, so this cache is invalidated on data changes.
 const canonicalDigitsCache = new WeakMap();
 
@@ -24,10 +24,6 @@ export function normalizeCollectionSearchQuery(query) {
  * @param {string} digits
  * @returns {string}
  */
-function canonicalizeDigits(digits) {
-  return [...digits].sort().join('');
-}
-
 /**
  * @param {Object} entry
  * @returns {string}
@@ -38,10 +34,7 @@ function getCanonicalEntryDigits(entry) {
   if (canonicalDigitsCache.has(entry)) return canonicalDigitsCache.get(entry);
 
   const digits = entry.digits;
-  const canonical =
-    typeof digits === 'string' && DIGITS_PATTERN.test(digits)
-      ? canonicalizeDigits(digits)
-      : '';
+  const canonical = canonicalCombinationKey(digits) ?? '';
   canonicalDigitsCache.set(entry, canonical);
   return canonical;
 }
@@ -59,7 +52,7 @@ export function filterBasketEntries(entries, query) {
   const digits = normalizeCollectionSearchQuery(query);
   if (digits.length === 0) return entries;
 
-  const canonicalQuery = canonicalizeDigits(digits);
+  const canonicalQuery = canonicalCombinationKey(digits);
   return entries.filter(
     (entry) => getCanonicalEntryDigits(entry) === canonicalQuery
   );

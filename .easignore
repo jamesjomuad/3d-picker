@@ -1,0 +1,28 @@
+# Dependencies and Expo-generated local state
+node_modules
+.expo
+dist
+web-build
+expo-env.d.ts
+
+# Android build outputs and caches
+android/.gradle
+android/app/build
+android/build
+gradle-build.log
+
+# Private signing and environment files
+*.jks
+*.keystore
+*.p8
+*.p12
+*.pem
+*.key
+.env
+.env.*
+
+# Local session and editor noise
+.git
+.github/prompts
+.qwen
+.DS_Store

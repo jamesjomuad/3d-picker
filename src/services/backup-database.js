@@ -29,8 +29,12 @@ import {
   TAGS_TABLE_COLUMNS,
   TAGS_TABLE_NAME,
 } from '@/features/tags/database/tags-schema';
+import {
+  ACTIVITY_LOG_TABLE_COLUMNS,
+  ACTIVITY_LOG_TABLE_NAME,
+} from '@/services/activity-log/activity-log-schema';
 
-export const BACKUP_DATABASE_VERSION = 3;
+export const BACKUP_DATABASE_VERSION = 4;
 
 export const BACKUP_TABLES = Object.freeze({
   results_v2: {
@@ -88,6 +92,13 @@ export const BACKUP_TABLES = Object.freeze({
     columns: TAGGABLES_TABLE_COLUMNS,
     identityColumns: ['tag_id', 'taggable_type', 'taggable_id'],
     orderBy: 'taggable_type, taggable_id, tag_id',
+  },
+  activity_logs: {
+    table: ACTIVITY_LOG_TABLE_NAME,
+    columns: ACTIVITY_LOG_TABLE_COLUMNS,
+    idColumn: 'id',
+    naturalKey: null,
+    orderBy: 'id',
   },
 });
 

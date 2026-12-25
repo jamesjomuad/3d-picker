@@ -281,7 +281,7 @@ describe('collection match detection', () => {
       resultId: 'v2-source-1001',
       drawDate: '2026-11-27',
     });
-    expect(pendingCount()).toBe(2);
+    expect(pendingCount()).toBe(1);
   });
 
   it('upgrades an older stored match when a newer draw arrives later', async () => {
@@ -294,15 +294,23 @@ describe('collection match detection', () => {
     });
 
     await upsertRecords([older]);
+    expect(pendingCount()).toBe(1);
+    flushMatchNotification();
     let { entries } = await getCollectionSnapshot();
     expect(entries[0].match.resultId).toBe('v2-source-1002');
 
     await upsertRecords([makeRecord()]);
+    expect(pendingCount()).toBe(1);
+    flushMatchNotification();
     ({ entries } = await getCollectionSnapshot());
     expect(entries[0].match).toMatchObject({
       resultId: 'v2-source-1001',
       drawDate: '2026-11-27',
     });
+
+    await upsertRecords([older]);
+    expect(pendingCount()).toBe(0);
+    expect(flushMatchNotification()).toBeNull();
   });
 
   it('preserves match data when a collection item moves to Trash', async () => {

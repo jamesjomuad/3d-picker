@@ -415,6 +415,12 @@ function applyImplementations() {
         .map((name) => ({ name }));
     }
 
+    if (/FROM activity_logs/i.test(sql)) {
+      return [...state.activityRows.values()]
+        .sort((a, b) => String(a.id).localeCompare(String(b.id)))
+        .map((row) => ({ ...row }));
+    }
+
     if (/PRAGMA foreign_key_check\(result_corrections\)/i.test(sql)) return [];
 
     if (/SELECT id, drawDate, slot, result, jackpot, totalWinners, winnersStatus, fetchedAt, updatedAt FROM results_v2/i.test(sql)) {
@@ -821,6 +827,11 @@ function applyImplementations() {
         state.activityRows.set(row.id, row);
       }
       return { changes: Math.floor(params.length / columns.length), lastInsertRowId: 0 };
+    }
+    if (/DELETE FROM activity_logs\s*$/i.test(sql)) {
+      const changes = state.activityRows.size;
+      state.activityRows.clear();
+      return { changes };
     }
     if (/DELETE FROM activity_logs\s+WHERE subject_type = \? AND subject_id = \?/i.test(sql)) {
       let changes = 0;
