@@ -17,9 +17,9 @@ import { RESULTS_METADATA_KEYS } from './results-schema';
 const MANILA_OFFSET_MS = 8 * 60 * 60 * 1000;
 const REFRESH_RETRY_INTERVAL_MS = 10 * 60 * 1000;
 const REFRESH_WINDOWS = [
-  { id: '2pm', minute: 14 * 60 + 20 },
-  { id: '5pm', minute: 17 * 60 + 20 },
-  { id: '9pm', minute: 21 * 60 + 20 },
+  { id: '2pm', minute: 14 * 60 + 10 },
+  { id: '5pm', minute: 17 * 60 + 10 },
+  { id: '9pm', minute: 21 * 60 + 10 },
 ];
 
 let activeRefresh = null;

@@ -101,7 +101,11 @@ describe('Lottobalita scrapers', () => {
     const page = await fetchLatestLottobalitaResults();
 
     expect(global.fetch).toHaveBeenCalledWith(LottobalitaUrls.latest, expect.objectContaining({
-      headers: { Accept: 'text/html,application/xhtml+xml' },
+      headers: {
+        Accept: 'text/html,application/xhtml+xml',
+        'Cache-Control': 'no-cache, no-store',
+        Pragma: 'no-cache',
+      },
       signal: expect.any(AbortSignal),
     }));
     expect(page.records[0]).toMatchObject({

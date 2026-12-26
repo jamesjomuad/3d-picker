@@ -31,7 +31,11 @@ export async function fetchLottobalitaHtml(url, { signal } = {}) {
 
   try {
     const response = await fetch(url, {
-      headers: { Accept: 'text/html,application/xhtml+xml' },
+      headers: {
+        Accept: 'text/html,application/xhtml+xml',
+        'Cache-Control': 'no-cache, no-store',
+        Pragma: 'no-cache',
+      },
       signal: requestController.signal,
     });
     if (!response.ok) {
