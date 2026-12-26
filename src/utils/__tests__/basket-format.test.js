@@ -159,6 +159,26 @@ describe('buildBasketCopyText', () => {
     expect(text).toBe(['007', '070', '700'].join('\n'));
   });
 
+  it("adds only each entry's assigned tags and skips duplicates", () => {
+    const text = buildBasketCopyText(
+      [
+        { id: 'one', digits: '247' },
+        { id: 'two', digits: '158' },
+        { id: 'three', digits: '259' },
+      ],
+      {
+        one: [
+          { id: 'morning', name: 'Morning' },
+          { id: 'favorite', name: 'Favorite' },
+          { id: 'favorite-copy', name: 'Favorite' },
+        ],
+        two: [{ id: 'evening', name: 'Evening' }],
+      }
+    );
+
+    expect(text).toBe(['247 (Morning, Favorite)', '158 (Evening)', '259'].join('\n'));
+  });
+
   it('returns an empty string for an empty list', () => {
     expect(buildBasketCopyText([])).toBe('');
   });

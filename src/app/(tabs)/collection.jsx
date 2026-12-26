@@ -796,7 +796,11 @@ export default function CollectionScreen() {
         const allEntries = await getAllEntries();
         const selectedEntries = allEntries.filter((entry) => selectedIds.has(entry.id));
         if (selectedEntries.length === 0) return;
-        await Clipboard.setStringAsync(buildBasketCopyText(selectedEntries));
+        const tagsByEntryId = await Taggable.getTagsForEntities(
+          'collection_item',
+          selectedEntries.map((entry) => entry.id)
+        );
+        await Clipboard.setStringAsync(buildBasketCopyText(selectedEntries, tagsByEntryId));
         setCopyStatus('idle');
         showToast(
           `Copied ${selectedEntries.length} ${

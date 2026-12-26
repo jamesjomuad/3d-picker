@@ -120,14 +120,31 @@ export function buildSelectedBasketShareText(entries) {
 
 /**
  * Plain-text clipboard format for selected Collection entries: one combination
- * per line, nothing else.
+ * per line, followed by its assigned tags when present.
  *
  * The caller supplies only selected entries, in Collection display order.
+ * Tag assignments are keyed by entry ID, so tags never bleed between picks.
  * Digits stay strings so leading zeros survive.
  *
  * @param {Array<{ digits: string }>} entries
+ * @param {Object<string, Array<{ name: string }>>} [tagsByEntryId]
  * @returns {string}
  */
-export function buildBasketCopyText(entries) {
-  return entries.map((entry) => entry.digits).join('\n');
+export function buildBasketCopyText(entries, tagsByEntryId = {}) {
+  return entries.map((entry) => {
+    const tags = typeof entry.id === 'string' ? tagsByEntryId[entry.id] : null;
+    const seenNames = new Set();
+    const tagNames = [];
+
+    for (const tag of Array.isArray(tags) ? tags : []) {
+      if (typeof tag?.name !== 'string' || !tag.name.trim()) continue;
+      const name = tag.name.trim();
+      const normalizedName = name.toLowerCase();
+      if (seenNames.has(normalizedName)) continue;
+      seenNames.add(normalizedName);
+      tagNames.push(name);
+    }
+
+    return `${entry.digits}${tagNames.length ? ` (${tagNames.join(', ')})` : ''}`;
+  }).join('\n');
 }
