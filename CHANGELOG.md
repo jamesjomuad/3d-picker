@@ -3,6 +3,17 @@
 All notable changes to 3D Picker are documented in this file.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project adheres to [semantic versioning](https://semver.org/).
 
+## [2.17.0] - 2026-12-27
+
+### Added
+- Search Results with Exact, Rambol, or Contains matching, including positional wildcards and comma-separated OR terms.
+- Assign custom colors to tags with a visual picker and reuse recently applied colors.
+
+### Improved
+- Copy assigned tags alongside Collection combinations.
+- Use a numeric keyboard for Results search.
+- Schedule fresh Results hard refreshes for 2:10 PM, 5:10 PM, and 9:10 PM Asia/Manila.
+
 ## [2.16.1] - 2026-12-26
 
 ### Improved

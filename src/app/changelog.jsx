@@ -2,6 +2,16 @@ import { InfoLink, InfoScreen } from '@/components/info/info-screen';
 
 const SECTIONS = [
   {
+    title: 'Version 2.17.0 — December 27, 2026',
+    items: [
+      'Search Results using Exact, Rambol, or Contains matching, with positional wildcards and comma-separated OR terms',
+      'Assign custom tag colors with a visual picker and reuse recently applied colors',
+      'Copy assigned tags alongside Collection combinations',
+      'Use a numeric keyboard for Results search',
+      'Schedule fresh Results hard refreshes for 2:10 PM, 5:10 PM, and 9:10 PM Asia/Manila',
+    ],
+  },
+  {
     title: 'Version 2.16.1 — December 26, 2026',
     items: [
       'Retry manual Results refresh after success, failure, timeout, or restored connectivity',
