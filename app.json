@@ -3,6 +3,7 @@
     "name": "3d-picker",
     "slug": "3d-picker",
     "version": "2.16.0",
+    "jsEngine": "hermes",
     "orientation": "portrait",
     "icon": "./assets/images/icon.png",
     "scheme": "picker3d",
@@ -39,7 +40,8 @@
       "expo-sqlite",
       "expo-image",
       "expo-status-bar",
-      "./plugins/with-cleartext-traffic.mjs"
+      "./plugins/with-cleartext-traffic.mjs",
+      "./plugins/with-android-release-builds.mjs"
     ],
     "experiments": {
       "typedRoutes": true,
