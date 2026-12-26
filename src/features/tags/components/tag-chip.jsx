@@ -10,7 +10,9 @@ function foregroundForColor(color, theme) {
   const luminance = channels
     .map((channel) => (channel <= 0.03928 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4))
     .reduce((total, channel, index) => total + channel * [0.2126, 0.7152, 0.0722][index], 0);
-  return luminance > 0.42 ? '#171717' : '#FFFFFF';
+  const blackContrast = (luminance + 0.05) / 0.05;
+  const whiteContrast = 1.05 / (luminance + 0.05);
+  return blackContrast >= whiteContrast ? '#000000' : '#FFFFFF';
 }
 
 export function TagChip({

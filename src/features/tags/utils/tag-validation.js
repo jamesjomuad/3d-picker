@@ -1,6 +1,10 @@
 export const MAX_TAG_NAME_LENGTH = 40;
 const HEX_COLOR_PATTERN = /^#[\da-f]{6}$/i;
 
+export function isValidTagColor(color) {
+  return typeof color === 'string' && HEX_COLOR_PATTERN.test(color.trim());
+}
+
 export function normalizeTagName(name) {
   if (typeof name !== 'string') {
     throw new Error('Tag name is required.');
@@ -29,7 +33,7 @@ export function createTagSlug(name, fallback) {
 
 export function normalizeTagColor(color) {
   if (color === null || color === undefined || color === '') return null;
-  if (typeof color !== 'string' || !HEX_COLOR_PATTERN.test(color.trim())) {
+  if (!isValidTagColor(color)) {
     throw new Error('Tag color must be a six-digit hex color.');
   }
   return color.trim().toUpperCase();

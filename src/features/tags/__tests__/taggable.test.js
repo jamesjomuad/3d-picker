@@ -50,6 +50,18 @@ describe('reusable Tag and Taggable API', () => {
     expect(await Tag.delete(tag.id)).toBe(false);
   });
 
+  it('persists custom colors and reloads the saved value', async () => {
+    const tag = await Tag.create({ name: 'Custom', color: '#ff5733' });
+    expect(tag.color).toBe('#FF5733');
+
+    await Tag.update(tag.id, { name: tag.name, color: '#123456' });
+    resetResultsDatabaseForTests();
+
+    expect(await Tag.getAll()).toEqual([
+      expect.objectContaining({ id: tag.id, color: '#123456' }),
+    ]);
+  });
+
   it('attaches, detaches, and syncs by either tag ID or normalized slug', async () => {
     await save('one', '001');
     const first = await Tag.create({ name: 'Normal' });
