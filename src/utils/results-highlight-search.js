@@ -1,4 +1,8 @@
+import { getDigitCounts } from '@/utils/results-search';
+
 const COMBINATION_PATTERN = /^[0-9]{3}$/;
+const DIGIT_TERM_PATTERN = /^[0-9]{1,2}$/;
+const POSITIONAL_TERM_PATTERN = /^[0-9-]{3}$/;
 
 export function getCombinationFrequencyKey(combination) {
   if (typeof combination !== 'string' || !COMBINATION_PATTERN.test(combination)) {
@@ -15,6 +19,9 @@ export function getCombinationFrequencyKey(combination) {
 export function parseResultsHighlightSearch(query) {
   const validTerms = [];
   const invalidTerms = [];
+  const containsTerms = [];
+  const positionalTerms = [];
+  const exactTerms = new Set();
   const seenTerms = new Set();
 
   if (typeof query === 'string') {
@@ -25,6 +32,13 @@ export function parseResultsHighlightSearch(query) {
 
       if (COMBINATION_PATTERN.test(term)) {
         validTerms.push(term);
+        exactTerms.add(term);
+      } else if (DIGIT_TERM_PATTERN.test(term)) {
+        validTerms.push(term);
+        containsTerms.push({ term, counts: getDigitCounts(term) });
+      } else if (POSITIONAL_TERM_PATTERN.test(term) && term.includes('-')) {
+        validTerms.push(term);
+        positionalTerms.push(term);
       } else {
         invalidTerms.push(term);
       }
@@ -34,9 +48,17 @@ export function parseResultsHighlightSearch(query) {
   return {
     validTerms,
     invalidTerms,
-    exactTerms: new Set(validTerms),
-    frequencyKeys: new Set(validTerms.map(getCombinationFrequencyKey)),
+    exactTerms,
+    frequencyKeys: new Set([...exactTerms].map(getCombinationFrequencyKey)),
+    containsTerms,
+    positionalTerms,
   };
+}
+
+function matchesPositionalTerm(combination, term) {
+  return [...term].every((digit, index) =>
+    digit === '-' || digit === combination[index]
+  );
 }
 
 export function classifySearchResult(result, search) {
@@ -46,9 +68,17 @@ export function classifySearchResult(result, search) {
   if (!COMBINATION_PATTERN.test(combination)) return null;
 
   if (search?.exactTerms?.has(combination)) return 'exact';
-  return search?.frequencyKeys?.has(getCombinationFrequencyKey(combination))
-    ? 'rambol'
-    : null;
+  if (search?.frequencyKeys?.has(getCombinationFrequencyKey(combination))) return 'rambol';
+
+  const digitCounts = search?.containsTerms?.length ? getDigitCounts(combination) : null;
+  const matchesContains = search?.containsTerms?.some(({ counts }) =>
+    [...counts].every(([digit, count]) => (digitCounts.get(digit) ?? 0) >= count)
+  );
+  if (matchesContains) return 'contains';
+
+  return search?.positionalTerms?.some((term) =>
+    matchesPositionalTerm(combination, term)
+  ) ? 'contains' : null;
 }
 
 export function classifyLoadedResults(records, search) {

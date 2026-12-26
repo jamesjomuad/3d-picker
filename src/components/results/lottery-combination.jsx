@@ -25,7 +25,9 @@ export const LotteryBall = memo(function LotteryBall({
   if (!DIGIT_PATTERN.test(value)) return null;
 
   const isMatch = !muted
-    && (highlightType === 'rambol' || highlightType === 'combination');
+    && (highlightType === 'rambol'
+      || highlightType === 'contains'
+      || highlightType === 'combination');
   const backgroundColor = muted
     ? theme.lotteryBallMuted
     : isMatch ? theme.match : theme.lotteryBall;

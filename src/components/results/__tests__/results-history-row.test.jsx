@@ -144,6 +144,15 @@ describe('Results search highlighting', () => {
       .toEqual(Array(3).fill([theme.match, theme.primary]));
   });
 
+  it('renders Contains matches with the existing match treatment', () => {
+    const root = render(
+      <LotteryCombination result={['0', '5', '0']} highlightType="contains" />
+    );
+
+    expect(ballStyles(root).map((ball) => [ball.backgroundColor, ball.borderColor]))
+      .toEqual(Array(3).fill([theme.match, theme.primary]));
+  });
+
   it('uses the active theme tokens for Rambol balls in light and dark modes', () => {
     const root = render(
       <LotteryCombination result={['3', '2', '1']} highlightType="rambol" />

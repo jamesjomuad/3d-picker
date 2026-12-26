@@ -629,7 +629,7 @@ describe('Results screen SQLite integration', () => {
     const input = root.root.findByType(TextInput);
 
     expect(input.props.placeholder).toBe('Search combinations...');
-    expect(input.props.keyboardType).toBe('numeric');
+    expect(input.props.keyboardType).toBe('default');
     act(() => input.props.onChangeText('123, 037, 654'));
 
     expect(mockState.setSearchQuery).not.toHaveBeenCalled();
@@ -638,6 +638,23 @@ describe('Results screen SQLite integration', () => {
       .toContain('classes=2pm-1:exact,5pm-1:muted');
     expect(findRowByTestId(root, 'row-2026-11-26').props.accessibilityLabel)
       .toContain('classes=2pm-2:exact,5pm-2:rambol,9pm-2:muted');
+  });
+
+  it('matches Contains and positional terms together and updates while typing', () => {
+    mockState = makeState();
+    const root = renderScreen();
+    const input = root.root.findByType(TextInput);
+
+    act(() => input.props.onChangeText('05, -2-'));
+    expect(findRowByTestId(root, 'row-2026-11-27').props.accessibilityLabel)
+      .toContain('classes=2pm-1:muted,5pm-1:contains');
+    expect(findRowByTestId(root, 'row-2026-11-26').props.accessibilityLabel)
+      .toContain('classes=2pm-2:contains,5pm-2:muted,9pm-2:muted');
+
+    act(() => root.root.findByType(TextInput).props.onChangeText('6-'));
+    expect(findRowByTestId(root, 'row-2026-11-27').props.accessibilityLabel)
+      .toContain('searching=false');
+    expect(textContent(root)).toContain('three-character pattern');
   });
 
   it('keeps only dates with a match while preserving and greying their other draws', () => {
@@ -701,7 +718,7 @@ describe('Results screen SQLite integration', () => {
     expect(findPressableByLabel(root, 'Show all dates').props.accessibilityState.checked)
       .toBe(true);
 
-    act(() => root.root.findByType(TextInput).props.onChangeText('12, xyz'));
+    act(() => root.root.findByType(TextInput).props.onChangeText('6-, xyz'));
     const disabledToggle = findPressableByLabel(root, 'Show dates with matches only');
     expect(disabledToggle.props.disabled).toBe(true);
     expect(disabledToggle.props.accessibilityState.checked).toBe(false);
@@ -756,12 +773,12 @@ describe('Results screen SQLite integration', () => {
     const root = renderScreen();
     const input = root.root.findByType(TextInput);
 
-    act(() => input.props.onChangeText('123, 12, 12, abc'));
-    expect(textContent(root)).toContain('Each entry must be exactly three digits');
+    act(() => input.props.onChangeText('123, 6-, abc'));
+    expect(textContent(root)).toContain('Use 1 or 2 digits, three digits, or a three-character pattern');
     expect(findRowByTestId(root, 'row-2026-11-26').props.accessibilityLabel)
       .toContain('2pm-2:exact');
 
-    act(() => root.root.findByType(TextInput).props.onChangeText('12'));
+    act(() => root.root.findByType(TextInput).props.onChangeText('6-'));
     expect(findRowByTestId(root, 'row-2026-11-26').props.accessibilityLabel)
       .toContain('classes=2pm-2:normal,5pm-2:normal,9pm-2:normal');
   });
@@ -778,10 +795,10 @@ describe('Results screen SQLite integration', () => {
       totalCount: 3,
     };
     const root = renderScreen();
-    act(() => root.root.findByType(TextInput).props.onChangeText('123'));
+    act(() => root.root.findByType(TextInput).props.onChangeText('2'));
 
     expect(findRowByTestId(root, 'row-2026-11-26').props.accessibilityLabel)
-      .toContain('searching=true;hideDerived=true;classes=2pm-2:exact,5pm-2:muted,9pm-2:muted');
+      .toContain('searching=true;hideDerived=true;classes=2pm-2:contains,5pm-2:muted,9pm-2:muted');
     expect(findRowByTestId(root, 'row-2026-11-27')).toBeUndefined();
   });
 

@@ -170,7 +170,7 @@ export default function ResultsScreen() {
   const hasCombinationFilter = combinationTypes.length > 0;
   const isMatchingDatesOnly = (hasSearchTerms || hasCombinationFilter) && showMatchingDatesOnly;
   const searchValidationMessage = parsedSearch.invalidTerms.length
-    ? 'Each entry must be exactly three digits (for example: 123, 456).'
+    ? 'Use 1 or 2 digits, three digits, or a three-character pattern using - (for example: 27, 123, 6--).'
     : null;
   const searchMatchTypes = useMemo(
     () => classifyLoadedResults(records, parsedSearch),
@@ -238,15 +238,18 @@ export default function ResultsScreen() {
 
   const handleSearchChange = useCallback((value) => {
     setSearchDraft(value);
-    if (!parseResultsHighlightSearch(value).validTerms.length && combinationTypes.length === 0) {
-      setShowMatchingDatesOnly(false);
-    }
-  }, [combinationTypes.length]);
+  }, []);
 
   const handleClearSearch = useCallback(() => {
     setSearchDraft('');
     if (combinationTypes.length === 0) setShowMatchingDatesOnly(false);
   }, [combinationTypes.length]);
+
+  useEffect(() => {
+    if (!hasSearchTerms && combinationTypes.length === 0) {
+      setShowMatchingDatesOnly(false);
+    }
+  }, [hasSearchTerms, combinationTypes.length]);
 
   const handleToggleMatchingDates = useCallback(() => {
     if (!hasSearchTerms && combinationTypes.length === 0) return;
@@ -614,9 +617,9 @@ export default function ResultsScreen() {
               placeholderTextColor={theme.textSecondary}
               value={searchDraft}
               onChangeText={handleSearchChange}
-              keyboardType="numeric"
+              keyboardType="default"
               maxLength={60}
-              accessibilityHint={searchValidationMessage ?? 'Enter three-digit combinations separated by commas to highlight Exact and Rambol matches.'}
+              accessibilityHint={searchValidationMessage ?? 'Enter 1 or 2 digits for Contains, three digits for Exact and Rambol, or a three-character pattern using -.'}
               style={[styles.searchInput, { color: theme.text }]}
             />
             {Boolean(searchDraft) && (
