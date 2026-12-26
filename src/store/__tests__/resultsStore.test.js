@@ -396,6 +396,52 @@ describe('useResultsStore.refresh', () => {
     }));
   });
 
+  it('starts a new hard refresh after a successful manual refresh', async () => {
+    useResultsStore.setState({ isLoaded: true });
+
+    await useResultsStore.getState().refresh({ force: true });
+    await useResultsStore.getState().refresh({ force: true });
+
+    expect(syncRefresh).toHaveBeenCalledTimes(2);
+    expect(syncRefresh).toHaveBeenNthCalledWith(2, expect.objectContaining({ force: true }));
+    expect(useResultsStore.getState().isRefreshing).toBe(false);
+  });
+
+  it('allows an immediate hard retry after a failed or timed-out request', async () => {
+    const warn = jest.spyOn(console, 'warn').mockImplementation(() => {});
+    useResultsStore.setState({
+      isLoaded: true,
+      records: snapshot.records,
+      drawDates: snapshot.drawDates,
+    });
+    syncRefresh
+      .mockRejectedValueOnce(new Error('request timed out'))
+      .mockResolvedValueOnce({ success: true, reason: null });
+
+    await useResultsStore.getState().refresh({ force: true });
+    expect(useResultsStore.getState()).toMatchObject({
+      isRefreshing: false,
+      records: snapshot.records,
+      error: 'Could not refresh. Showing saved results.',
+    });
+
+    await useResultsStore.getState().refresh({ force: true });
+
+    expect(syncRefresh).toHaveBeenCalledTimes(2);
+    expect(syncRefresh).toHaveBeenNthCalledWith(2, expect.objectContaining({ force: true }));
+    expect(useResultsStore.getState().isRefreshing).toBe(false);
+    warn.mockRestore();
+  });
+
+  it('does not let stale refreshing state block a new request', async () => {
+    useResultsStore.setState({ isRefreshing: true });
+
+    await useResultsStore.getState().refresh({ force: true });
+
+    expect(syncRefresh).toHaveBeenCalledTimes(1);
+    expect(useResultsStore.getState().isRefreshing).toBe(false);
+  });
+
   it('keeps cached records and cursors after a network failure', async () => {
     useResultsStore.setState({
       isLoaded: true,
@@ -468,10 +514,19 @@ describe('useResultsStore.refresh', () => {
   });
 
   it('ignores overlapping refreshes', async () => {
-    useResultsStore.setState({ isRefreshing: true });
+    let resolveRefresh;
+    syncRefresh.mockImplementationOnce(() => new Promise((resolve) => {
+      resolveRefresh = resolve;
+    }));
+
+    const refreshPromise = useResultsStore.getState().refresh();
     await useResultsStore.getState().refresh();
 
-    expect(syncRefresh).not.toHaveBeenCalled();
+    expect(syncRefresh).toHaveBeenCalledTimes(1);
+
+    resolveRefresh({ success: true, reason: null });
+    await refreshPromise;
+    expect(useResultsStore.getState().isRefreshing).toBe(false);
   });
 
   it('ignores a cancelled refresh response', async () => {

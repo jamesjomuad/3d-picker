@@ -204,9 +204,8 @@ export default function ResultsScreen() {
   const hasLocalMore = sumFilter ? sumHasMore : records.length < totalCount;
 
   const handleRefresh = useCallback(() => {
-    if (isRefreshing) return;
     refresh({ force: true });
-  }, [isRefreshing, refresh]);
+  }, [refresh]);
 
   const handleLoadOlderPress = useCallback(() => {
     if (isLoadingMore || isRefreshing) return;

@@ -433,7 +433,7 @@ describe('Results screen SQLite integration', () => {
     expect(mockState.loadOlder).not.toHaveBeenCalled();
   });
 
-  it('shows the native indicator and ignores repeated pulls while refreshing', () => {
+  it('shows the native indicator and delegates refresh deduplication to the store', () => {
     mockState = makeState({ isRefreshing: true });
     const root = renderScreen();
     mockState.refresh.mockClear();
@@ -442,7 +442,8 @@ describe('Results screen SQLite integration', () => {
     expect(findRowByTestId(root, 'row-2026-11-27')).toBeDefined();
 
     act(() => root.root.findByType(FlatList).props.onRefresh());
-    expect(mockState.refresh).not.toHaveBeenCalled();
+    expect(mockState.refresh).toHaveBeenCalledTimes(1);
+    expect(mockState.refresh).toHaveBeenCalledWith({ force: true });
 
     mockState = makeState();
     act(() => {

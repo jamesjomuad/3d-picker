@@ -251,11 +251,24 @@ describe('syncRefresh', () => {
 
   it('lets manual refresh bypass a completed window without duplicating draws', async () => {
     await syncRefresh();
-    const result = await syncRefresh({ force: true });
+    const firstManualRefresh = await syncRefresh({ force: true });
+    const secondManualRefresh = await syncRefresh({ force: true });
 
-    expect(result.success).toBe(true);
-    expect(fetchLatestLottobalitaResults).toHaveBeenCalledTimes(2);
+    expect(firstManualRefresh.success).toBe(true);
+    expect(secondManualRefresh.success).toBe(true);
+    expect(fetchLatestLottobalitaResults).toHaveBeenCalledTimes(3);
     expect(await getResultsPage()).toHaveLength(1);
+  });
+
+  it('clears the in-flight request after an unexpected parsing failure', async () => {
+    fetchLatestLottobalitaResults.mockResolvedValueOnce(null);
+
+    await expect(syncRefresh({ force: true })).rejects.toThrow();
+
+    const retry = await syncRefresh({ force: true });
+
+    expect(retry.success).toBe(true);
+    expect(fetchLatestLottobalitaResults).toHaveBeenCalledTimes(2);
   });
 
   it('refreshes before 9 PM without consuming the 9 PM window', async () => {

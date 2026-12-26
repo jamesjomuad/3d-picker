@@ -647,8 +647,8 @@ export const useResultsStore = create((set, get) => ({
    * @returns {Promise<{ success: boolean }>}
    */
   refresh: async ({ force = false } = {}) => {
-    const { isRefreshing, isLoadingMore, error: previousError } = get();
-    if (isRefreshing || isLoadingMore) return { success: false };
+    const { isLoadingMore, error: previousError } = get();
+    if (refreshController || isLoadingMore) return { success: false };
 
     const generation = refreshGeneration + 1;
     refreshGeneration = generation;
@@ -658,62 +658,55 @@ export const useResultsStore = create((set, get) => ({
 
     set({ isRefreshing: true, error: null });
 
-    let result;
     try {
-      result = await syncRefresh({
-        gameCodes: get().gameCodes,
-        historyCursors: get().historyCursors,
-        hasMore: get().hasMore,
-        displayLimit: get().displayLimit,
-        ...(force ? { force: true } : {}),
-        signal: controller.signal,
-      });
-    } catch (error) {
-      if (!isCurrent()) return { success: false };
-      console.warn('Unexpected draw results refresh failure:', error);
-      result = { success: false, reason: 'network' };
+      let result;
+      try {
+        result = await syncRefresh({
+          gameCodes: get().gameCodes,
+          historyCursors: get().historyCursors,
+          hasMore: get().hasMore,
+          displayLimit: get().displayLimit,
+          ...(force ? { force: true } : {}),
+          signal: controller.signal,
+        });
+      } catch (error) {
+        if (!isCurrent()) return { success: false };
+        console.warn('Unexpected draw results refresh failure:', error);
+        result = { success: false, reason: 'network' };
+      }
+
+      if (!isCurrent() || result?.reason === 'aborted') return { success: false };
+
+      if (result?.success && result.cached) {
+        set({ error: previousError });
+        return { success: true, cached: true };
+      }
+
+      if (!result?.success) {
+        const hasCachedResults = get().records.length > 0 || get().drawDates.length > 0;
+        set({ error: messageForRefresh(result, hasCachedResults) });
+        return { success: false };
+      }
+
+      rememberCursors(result.historyCursors);
+
+      try {
+        await get()._reload({
+          error: result.historyRecovery?.success === false
+            ? 'Latest results updated, but older history could not be recovered.'
+            : null,
+        });
+      } catch (error) {
+        if (!isCurrent()) return { success: false };
+        console.warn('Failed to reload draw results from SQLite:', error);
+        set({ error: 'Saved results are ready, but the local database could not be read.' });
+      }
+
+      return { success: true };
     } finally {
       if (refreshController === controller) refreshController = null;
-    }
-
-    if (!isCurrent() || result?.reason === 'aborted') {
       if (isCurrent()) set({ isRefreshing: false });
-      return { success: false };
     }
-
-    if (result?.success && result.cached) {
-      set({ isRefreshing: false, error: previousError });
-      return { success: true, cached: true };
-    }
-
-    if (!result.success) {
-      const hasCachedResults = get().records.length > 0 || get().drawDates.length > 0;
-      set({
-        isRefreshing: false,
-        error: messageForRefresh(result, hasCachedResults),
-      });
-      return { success: false };
-    }
-
-    rememberCursors(result.historyCursors);
-
-    try {
-      await get()._reload({
-        isRefreshing: false,
-        error: result.historyRecovery?.success === false
-          ? 'Latest results updated, but older history could not be recovered.'
-          : null,
-      });
-    } catch (error) {
-      if (!isCurrent()) return { success: false };
-      console.warn('Failed to reload draw results from SQLite:', error);
-      set({
-        isRefreshing: false,
-        error: 'Saved results are ready, but the local database could not be read.',
-      });
-    }
-
-    return { success: true };
   },
 
   /**
