@@ -3,6 +3,15 @@
 All notable changes to 3D Picker are documented in this file.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project adheres to [semantic versioning](https://semver.org/).
 
+## [2.16.1] - 2026-12-26
+
+### Improved
+- Reduce the Android release APK size with ARM64-only release packaging, Hermes, and R8/resource shrinking.
+
+### Fixed
+- Allow repeated manual Results refreshes after success, failure, timeout, or restored connectivity.
+- Preserve saved Results when a manual refresh fails.
+
 ## [2.16.0] - 2026-12-24
 
 ### Added

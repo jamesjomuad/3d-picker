@@ -2,6 +2,14 @@ import { InfoLink, InfoScreen } from '@/components/info/info-screen';
 
 const SECTIONS = [
   {
+    title: 'Version 2.16.1 — December 26, 2026',
+    items: [
+      'Retry manual Results refresh after success, failure, timeout, or restored connectivity',
+      'Keep saved Results unchanged when a manual refresh fails',
+      'Reduce Android release APK size; release builds support 64-bit ARM devices only',
+    ],
+  },
+  {
     title: 'Version 2.16.0 — December 24, 2026',
     items: [
       'Filter Results by Zeros, Doubles, and Eskalera combination types',
