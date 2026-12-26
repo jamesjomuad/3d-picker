@@ -617,7 +617,7 @@ export default function ResultsScreen() {
               placeholderTextColor={theme.textSecondary}
               value={searchDraft}
               onChangeText={handleSearchChange}
-              keyboardType="default"
+              keyboardType="numeric"
               maxLength={60}
               accessibilityHint={searchValidationMessage ?? 'Enter 1 or 2 digits for Contains, three digits for Exact and Rambol, or a three-character pattern using -.'}
               style={[styles.searchInput, { color: theme.text }]}
