@@ -2,42 +2,6 @@ import { classifyCombinationMatch } from '@/utils/collection-match';
 
 const VALID_COMBINATION = /^\d{3}$/;
 
-function parseDrawTime(value) {
-  if (typeof value !== 'string') return 0;
-  const match = /^(\d{1,2})(?::(\d{2}))?(?::\d{2})?\s*(AM|PM)?$/i.exec(value.trim());
-  if (!match) return 0;
-
-  let hours = Number(match[1]);
-  const minutes = Number(match[2] ?? 0);
-  const meridiem = match[3]?.toUpperCase();
-  if (meridiem) {
-    hours %= 12;
-    if (meridiem === 'PM') hours += 12;
-  }
-  return hours * 60 + minutes;
-}
-
-function compareResultRecency(left, right) {
-  const dateDifference = (right.record.drawDate ?? '').localeCompare(left.record.drawDate ?? '');
-  if (dateDifference !== 0) return dateDifference;
-
-  const timeDifference = parseDrawTime(right.record.drawTime) - parseDrawTime(left.record.drawTime);
-  if (timeDifference !== 0) return timeDifference;
-  return String(right.record.id ?? '').localeCompare(String(left.record.id ?? ''));
-}
-
-function compareEntryAddedAt(left, right) {
-  const leftTime = Date.parse(left.addedAt ?? '') || 0;
-  const rightTime = Date.parse(right.addedAt ?? '') || 0;
-  return rightTime - leftTime || left.digits.localeCompare(right.digits);
-}
-
-function compareMatchRecency(left, right) {
-  if (!left) return right ? 1 : 0;
-  if (!right) return -1;
-  return compareResultRecency(left, right);
-}
-
 /**
  * Build match details from persisted Collection match records. Results are
  * matched when they are saved through the Results workflow, never as a side
@@ -108,33 +72,6 @@ export function buildCollectionResultsIndex(entries) {
       rambolCount,
     },
   };
-}
-
-export function sortCollectionEntries(entries, matchesByDigits, sortBy = 'default') {
-  if (sortBy === 'default') return entries;
-
-  return [...entries].sort((left, right) => {
-    const leftMatch = matchesByDigits.get(left.digits);
-    const rightMatch = matchesByDigits.get(right.digits);
-
-    if (sortBy === 'recentlyMatched') {
-      const matchDifference = compareMatchRecency(
-        leftMatch?.latestMatch ?? null,
-        rightMatch?.latestMatch ?? null
-      );
-      if (matchDifference !== 0) return matchDifference;
-    } else if (sortBy === 'mostFrequentlyMatched') {
-      const countDifference = (rightMatch?.matchCount ?? 0) - (leftMatch?.matchCount ?? 0);
-      if (countDifference !== 0) return countDifference;
-      const matchDifference = compareMatchRecency(
-        leftMatch?.latestMatch ?? null,
-        rightMatch?.latestMatch ?? null
-      );
-      if (matchDifference !== 0) return matchDifference;
-    }
-
-    return compareEntryAddedAt(left, right);
-  });
 }
 
 export function formatCollectionMatchDate(value) {

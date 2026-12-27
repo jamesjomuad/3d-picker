@@ -28,7 +28,6 @@ import { groupBasketEntries } from '@/utils/basket-grouping';
 
 let mockStored = [];
 let mockCollectionUpdateListener;
-let mockOrderPreferences = { sortBy: 'default' };
 
 jest.mock('@/features/collection/database/collection-repository', () => ({
   clearCollection: jest.fn(async () => 0),
@@ -81,13 +80,6 @@ jest.mock('@/features/collection/database/collection-repository', () => ({
   updateCollectionEntry: jest.fn(async () => ({ status: 'missing' })),
 }));
 
-jest.mock('@/services/collection-order-storage', () => ({
-  loadCollectionOrderPreferences: jest.fn(async () => mockOrderPreferences),
-  saveCollectionOrderPreferences: jest.fn(async (preferences) => {
-    mockOrderPreferences = preferences;
-  }),
-}));
-
 const combination = (digits) => ({
   digits,
   path: [
@@ -97,7 +89,6 @@ const combination = (digits) => ({
 });
 
 function resetStore() {
-  mockOrderPreferences = { sortBy: 'default' };
   useBasketStore.setState({
     entries: [],
     activeEntries: [],
@@ -107,7 +98,6 @@ function resetStore() {
     isLoading: false,
     loadError: null,
     collectionTab: 'all',
-    sortBy: 'default',
     query: '',
     totalCount: 0,
     favoriteCount: 0,

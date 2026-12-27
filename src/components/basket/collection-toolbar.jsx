@@ -19,13 +19,6 @@ const COLLECTION_TABS = [
   { value: 'favorites', label: 'Favorites' },
   { value: 'trash', label: 'Trash' },
 ];
-const SORT_OPTIONS = [
-  { value: 'default', label: 'Default' },
-  { value: 'recentlyAdded', label: 'Recently added' },
-  { value: 'recentlyMatched', label: 'Recently matched' },
-  { value: 'mostFrequentlyMatched', label: 'Most frequently matched' },
-];
-
 export function CollectionToolbar({
   contentPadding, contentWidth, collectionTab, query, selectionMode, selectedCount,
   totalCount, favoriteCount, trashCount, visibleCount, isTrash,
@@ -36,17 +29,13 @@ export function CollectionToolbar({
   summary,
   matchedOnly = false,
   onMatchedOnlyChange,
-  sortBy = 'default',
-  onSortChange,
 }) {
   const theme = useTheme();
   const insets = useSafeAreaInsets();
   const [searchOpen, setSearchOpen] = useState(false);
   const [moreOpen, setMoreOpen] = useState(false);
   const [filterOpen, setFilterOpen] = useState(false);
-  const [sortOpen, setSortOpen] = useState(false);
   const showSearch = searchOpen || query.length > 0;
-  const selectedSort = SORT_OPTIONS.find((option) => option.value === sortBy) ?? SORT_OPTIONS[0];
   const activeFilterCount = (matchedOnly ? 1 : 0)
     + selectedTagIds.length
     + selectedSums.length;
@@ -63,11 +52,6 @@ export function CollectionToolbar({
   function chooseAction(action) {
     setMoreOpen(false);
     action();
-  }
-
-  function chooseSort(value) {
-    setSortOpen(false);
-    onSortChange?.(value);
   }
 
   return (
@@ -160,14 +144,6 @@ export function CollectionToolbar({
             })}
           </View>
           <View style={styles.filterActions}>
-            <Pressable
-              onPress={() => setSortOpen(true)}
-              accessibilityRole="button"
-              accessibilityLabel={`Sort: ${selectedSort.label}`}
-              accessibilityHint="Opens Collection sorting options"
-              style={({ pressed }) => [styles.sortButton, pressed && styles.pressed]}>
-              <AppIcon name="sort" size="small" tone="textSecondary" />
-            </Pressable>
             <Pressable
               onPress={() => setFilterOpen(true)}
               hitSlop={{ top: Spacing.two, bottom: Spacing.two }}
@@ -402,35 +378,6 @@ export function CollectionToolbar({
           </View>
         </Pressable>
       </Modal>
-      <Modal
-        visible={sortOpen && !selectionMode}
-        transparent
-        animationType="fade"
-        onRequestClose={() => setSortOpen(false)}>
-        <Pressable
-          style={styles.backdrop}
-          onPress={() => setSortOpen(false)}
-          accessibilityRole="button"
-          accessibilityLabel="Close sort options">
-          <View
-            style={[
-              styles.menu,
-              { backgroundColor: theme.backgroundElement, paddingBottom: insets.bottom + Spacing.two },
-            ]}
-            onStartShouldSetResponder={() => true}>
-            <ThemedText style={styles.menuTitle}>Sort Collection</ThemedText>
-            {SORT_OPTIONS.map(({ value, label }) => (
-              <SortAction
-                key={value}
-                label={label}
-                selected={sortBy === value}
-                onPress={() => chooseSort(value)}
-              />
-            ))}
-            <MenuAction label="Cancel" icon="xmark" onPress={() => setSortOpen(false)} />
-          </View>
-        </Pressable>
-      </Modal>
     </View>
   );
 }
@@ -449,30 +396,6 @@ function MenuAction({ label, icon, onPress, destructive = false }) {
   );
 }
 
-function SortAction({ label, selected, disabled = false, onPress }) {
-  const theme = useTheme();
-  return (
-    <Pressable
-      onPress={onPress}
-      disabled={disabled}
-      accessibilityRole="radio"
-      accessibilityLabel={`Sort by ${label.toLowerCase()}`}
-      accessibilityState={{ selected, disabled }}
-      style={({ pressed }) => [
-        styles.menuAction,
-        disabled && styles.disabled,
-        pressed && !disabled && styles.pressed,
-      ]}>
-      <AppIcon
-        name={selected ? 'checkmark' : 'slider.horizontal.3'}
-        size="action"
-        tone={selected ? 'primary' : 'textSecondary'}
-      />
-      <ThemedText style={{ color: selected ? theme.text : theme.textSecondary }}>{label}</ThemedText>
-    </Pressable>
-  );
-}
-
 const styles = StyleSheet.create({
   header: { borderBottomWidth: StyleSheet.hairlineWidth },
   headerInner: { alignSelf: 'center' },
@@ -486,7 +409,6 @@ const styles = StyleSheet.create({
   collectionTabText: { fontSize: Typography.size.caption, fontWeight: Typography.weight.semibold },
   collectionTabCount: { fontSize: Typography.size.caption, fontVariant: ['tabular-nums'] },
   filterActions: { flexDirection: 'row', alignItems: 'center', gap: Spacing.half, minHeight: TouchTarget },
-  sortButton: { minHeight: TouchTarget, minWidth: TouchTarget, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: Spacing.half, paddingHorizontal: Spacing.one },
   filtersButton: { minHeight: TouchTarget - Spacing.three, flexDirection: 'row', alignItems: 'center', gap: Spacing.half, borderWidth: 1, borderRadius: BorderRadius.md, paddingHorizontal: Spacing.one },
   filtersButtonText: { fontSize: Typography.size.caption, fontWeight: Typography.weight.semibold },
   filterCountBadge: { minWidth: 18, height: 18, alignItems: 'center', justifyContent: 'center', paddingHorizontal: Spacing.one, borderRadius: BorderRadius.full },
@@ -514,6 +436,5 @@ const styles = StyleSheet.create({
   tagSectionHeading: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: Spacing.two },
   menuTitle: { fontWeight: Typography.weight.semibold, paddingVertical: Spacing.two },
   menuAction: { minHeight: TouchTarget, flexDirection: 'row', alignItems: 'center', gap: Spacing.three, paddingHorizontal: Spacing.one },
-  disabled: { opacity: 0.5 },
   pressed: { opacity: 0.7 },
 });

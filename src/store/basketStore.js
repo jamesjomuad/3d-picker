@@ -25,10 +25,6 @@ import {
   filterBasketEntries,
   normalizeCollectionSearchQuery,
 } from '@/utils/basket-search';
-import {
-  loadCollectionOrderPreferences,
-  saveCollectionOrderPreferences,
-} from '@/services/collection-order-storage';
 
 const entryViewCache = new WeakMap();
 
@@ -214,19 +210,14 @@ export const useBasketStore = create((set, get) => {
     const promise = (async () => {
       try {
         let snapshot;
-        let orderPreferences;
         do {
           changedWhileLoading = false;
-          [snapshot, orderPreferences] = await Promise.all([
-            getCollectionSnapshot({ includeTrashed: true }),
-            loadCollectionOrderPreferences(),
-          ]);
+          snapshot = await getCollectionSnapshot({ includeTrashed: true });
         } while (changedWhileLoading);
 
         const state = get();
         set({
           ...snapshotState(snapshot, state.collectionTab, state.query),
-          ...orderPreferences,
           snapshotVersion: state.snapshotVersion + 1,
           isLoaded: true,
           isLoading: false,
@@ -275,8 +266,6 @@ export const useBasketStore = create((set, get) => {
 
     /** @type {'all' | 'favorites' | 'trash'} Current Collection tab */
     collectionTab: 'all',
-
-    sortBy: 'default',
 
     /** @type {string} In-memory Collection search query */
     query: '',
@@ -333,21 +322,6 @@ export const useBasketStore = create((set, get) => {
           nextQuery
         ),
       });
-    },
-
-    setSortBy: async (sortBy) => {
-      const state = get();
-      if (state.sortBy === sortBy) return { status: 'success' };
-
-      try {
-        const preferences = { sortBy };
-        await saveCollectionOrderPreferences(preferences);
-        set(preferences);
-        return { status: 'success' };
-      } catch (error) {
-        console.error('Failed to save Collection sort preference:', error);
-        return { status: 'error', error };
-      }
     },
 
     /**
@@ -671,7 +645,6 @@ export const useBasketStore = create((set, get) => {
         snapshotVersion: state.snapshotVersion + 1,
         collectionTab: 'all',
         query: '',
-        sortBy: 'default',
         totalCount: 0,
         favoriteCount: 0,
         trashCount: 0,

@@ -39,7 +39,7 @@ import { flattenBasketSections } from '@/utils/basket-ordering';
 import { normalizeCollectionSearchQuery } from '@/utils/basket-search';
 import { areAllVisibleSelected } from '@/utils/basket-selection';
 import { searchCombinations } from '@/utils/combination-search';
-import { buildCollectionResultsIndex, sortCollectionEntries } from '@/utils/collection-results';
+import { buildCollectionResultsIndex } from '@/utils/collection-results';
 import { getDigitSum } from '@/utils/digit-sum';
 import { parseCombinationDigits } from '@/utils/manual-combination';
 import { assignResultColors, buildSearchHighlights } from '@/utils/search-highlight-utils';
@@ -113,13 +113,11 @@ export default function CollectionScreen() {
   const totalCount = useBasketStore((state) => state.totalCount);
   const favoriteCount = useBasketStore((state) => state.favoriteCount);
   const trashCount = useBasketStore((state) => state.trashCount);
-  const sortBy = useBasketStore((state) => state.sortBy);
   const load = useBasketStore((state) => state.load);
   const reload = useBasketStore((state) => state.reload);
   const getAllEntries = useBasketStore((state) => state.getAllEntries);
   const setCollectionTab = useBasketStore((state) => state.setCollectionTab);
   const setQuery = useBasketStore((state) => state.setQuery);
-  const setSortBy = useBasketStore((state) => state.setSortBy);
   const remove = useBasketStore((state) => state.remove);
   const removeMany = useBasketStore((state) => state.removeMany);
   const moveToToday = useBasketStore((state) => state.moveToToday);
@@ -207,15 +205,11 @@ export default function CollectionScreen() {
     () => new Map(allCollectionEntries.map((entry) => [entry.id, getDigitSum(entry.digits)])),
     [allCollectionEntries]
   );
-  const effectiveSort = collectionTab === 'trash' ? 'default' : sortBy;
-  const sortedCollectionEntries = useMemo(() => {
-    return sortCollectionEntries(collectionEntries, matchesByDigits, effectiveSort);
-  }, [collectionEntries, effectiveSort, matchesByDigits]);
   const entries = useMemo(() => {
-    if (collectionTab === 'trash' || selectedTagIds.length === 0) return sortedCollectionEntries;
+    if (collectionTab === 'trash' || selectedTagIds.length === 0) return collectionEntries;
     if (tagFilterEntityIds?.key !== tagFilterKey) return [];
-    return sortedCollectionEntries.filter((entry) => tagFilterEntityIds.ids.has(entry.id));
-  }, [collectionTab, selectedTagIds.length, sortedCollectionEntries, tagFilterEntityIds, tagFilterKey]);
+    return collectionEntries.filter((entry) => tagFilterEntityIds.ids.has(entry.id));
+  }, [collectionEntries, collectionTab, selectedTagIds.length, tagFilterEntityIds, tagFilterKey]);
   const sumFilteredEntries = useMemo(
     () => selectedSums.length === 0
       ? entries
@@ -387,13 +381,6 @@ export default function CollectionScreen() {
     (message) => Alert.alert('Collection update failed', message),
     []
   );
-  const handleSortChange = useCallback(async (nextSort) => {
-    const result = await setSortBy(nextSort);
-    if (result?.status !== 'success') {
-      showMutationError('The Collection sort preference could not be saved.');
-    }
-  }, [setSortBy, showMutationError]);
-
   const handleOpenManual = useCallback(() => {
     closeOpenSwipes();
     setManualError(null);
@@ -1389,8 +1376,6 @@ export default function CollectionScreen() {
         summary={isLoaded ? collectionSummary : null}
         matchedOnly={matchedOnly}
         onMatchedOnlyChange={setMatchedOnly}
-        sortBy={isTrash ? 'default' : sortBy}
-        onSortChange={handleSortChange}
       />
       <View style={styles.list}>
         <FlatList
