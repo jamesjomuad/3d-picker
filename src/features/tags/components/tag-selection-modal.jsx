@@ -79,6 +79,7 @@ export function TagSelectionModal({
                   key={tag.id}
                   tag={tag}
                   selected={selectedIds.includes(tag.id)}
+                  showSelectionIndicator
                   onPress={() => toggleTag(tag.id)}
                 />
               ))}

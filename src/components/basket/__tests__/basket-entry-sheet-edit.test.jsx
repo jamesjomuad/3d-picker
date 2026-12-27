@@ -122,7 +122,7 @@ describe('BasketEntrySheet edit action', () => {
     ).toEqual(['Plot on Active Board', 'Edit', 'Move to Today', 'Remove from Collection', 'Close']);
 
     const scrollView = tree.root.findByType('ScrollView');
-    expect(scrollView.findByProps({ accessibilityLabel: 'Assign Tags' })).toBeTruthy();
+    expect(scrollView.findByProps({ accessibilityLabel: 'Add Tag' })).toBeTruthy();
 
     const sheet = tree.root.find(
       (node) => node.type === 'View' && typeof node.props.onStartShouldSetResponder === 'function'
@@ -228,7 +228,7 @@ describe('BasketEntrySheet edit action', () => {
     expect(tree.root.findAllByType('Text').some((node) => node.props.children === 'Doubles')).toBe(true);
     act(() => tree.root.findByProps({ accessibilityLabel: 'Remove Doubles tag' }).props.onPress());
     expect(onRemoveTag).toHaveBeenCalledWith('tag-1');
-    act(() => tree.root.findByProps({ accessibilityLabel: 'Edit Tags' }).props.onPress());
+    act(() => tree.root.findByProps({ accessibilityLabel: 'Add Tag' }).props.onPress());
     expect(onOpenTagSelector).toHaveBeenCalledTimes(1);
     act(() => tree.update(
       <BasketEntrySheet
@@ -242,7 +242,26 @@ describe('BasketEntrySheet edit action', () => {
       />
     ));
     expect(tree.root.findAllByProps({ accessibilityLabel: 'Remove Doubles tag' })).toHaveLength(0);
-    expect(tree.root.findAllByProps({ accessibilityLabel: 'Edit Tags' })).toHaveLength(0);
+    expect(tree.root.findAllByProps({ accessibilityLabel: 'Add Tag' })).toHaveLength(0);
+    act(() => tree.unmount());
+  });
+
+  it('keeps Add Tag available when no tags are assigned', () => {
+    const onOpenTagSelector = jest.fn();
+    let tree;
+    act(() => {
+      tree = create(
+        <BasketEntrySheet
+          visible
+          entry={{ id: 'entry-1', digits: '007', path: [] }}
+          onClose={jest.fn()}
+          onOpenTagSelector={onOpenTagSelector}
+        />
+      );
+    });
+
+    act(() => tree.root.findByProps({ accessibilityLabel: 'Add Tag' }).props.onPress());
+    expect(onOpenTagSelector).toHaveBeenCalledTimes(1);
     act(() => tree.unmount());
   });
 });

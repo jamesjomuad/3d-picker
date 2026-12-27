@@ -20,6 +20,9 @@ export function TagChip({
   selected = false,
   compact = false,
   borderRadius = BorderRadius.full,
+  leadingIcon,
+  showSelectionIndicator = false,
+  accessibilityLabel,
   onPress,
   onRemove,
 }) {
@@ -39,6 +42,7 @@ export function TagChip({
             : selected ? theme.primary : color,
         },
       ]}>
+      {leadingIcon ? <AppIcon name={leadingIcon} size="inline" tone={foreground} /> : null}
       <Text
         numberOfLines={1}
         style={[
@@ -48,6 +52,13 @@ export function TagChip({
         ]}>
         {tag.name}
       </Text>
+      {showSelectionIndicator ? (
+        <AppIcon
+          name={selected ? 'checkmark' : 'circle'}
+          size="inline"
+          tone={foreground}
+        />
+      ) : null}
       {onRemove ? <AppIcon name="xmark" size="inline" tone={foreground} /> : null}
     </View>
   );
@@ -59,7 +70,7 @@ export function TagChip({
         <Pressable
           onPress={onPress}
           accessibilityRole="button"
-          accessibilityLabel={`${selected ? 'Deselect' : 'Select'} ${tag.name} tag`}
+          accessibilityLabel={accessibilityLabel ?? `${selected ? 'Deselect' : 'Select'} ${tag.name} tag`}
           accessibilityState={{ selected }}
           style={({ pressed }) => [pressed && styles.pressed]}>
           {chip}

@@ -175,15 +175,15 @@ export function BasketEntrySheet({
                       No tags assigned
                     </ThemedText>
                   ) : null}
+                  {!trashed ? (
+                    <TagChip
+                      tag={{ name: 'Add Tag' }}
+                      leadingIcon="plus"
+                      accessibilityLabel="Add Tag"
+                      onPress={onOpenTagSelector}
+                    />
+                  ) : null}
                 </View>
-                {!trashed ? (
-                  <SheetAction
-                    label={tags.length > 0 ? 'Edit Tags' : 'Assign Tags'}
-                    icon="tag"
-                    onPress={onOpenTagSelector}
-                    theme={theme}
-                  />
-                ) : null}
               </View>
             ) : null}
           </ScrollView>
