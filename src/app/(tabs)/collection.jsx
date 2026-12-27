@@ -125,7 +125,6 @@ export default function CollectionScreen() {
   const moveToToday = useBasketStore((state) => state.moveToToday);
   const toggleFavorite = useBasketStore((state) => state.toggleFavorite);
   const clear = useBasketStore((state) => state.clear);
-  const add = useBasketStore((state) => state.add);
   const importCombinations = useBasketStore((state) => state.importCombinations);
   const edit = useBasketStore((state) => state.edit);
   const restore = useBasketStore((state) => state.restore);
@@ -419,34 +418,6 @@ export default function CollectionScreen() {
 
   const handleClearManualError = useCallback(() => setManualError(null), []);
 
-  const handleSubmitManual = useCallback(
-    async (candidate) => {
-      if (submittingManualRef.current) return;
-      submittingManualRef.current = true;
-      setIsSavingManual(true);
-      setManualError(null);
-      try {
-        const result = await add(candidate, { activitySource: 'manual' });
-        if (result?.status === 'duplicate') {
-          const message = `${candidate.digits} is already saved. The existing pick was left unchanged.`;
-          setManualError(message);
-          Alert.alert('Combination already saved', message);
-          return;
-        }
-        if (result?.status === 'error' || result?.status === 'invalid') {
-          setManualError('Could not save the pick. Your entries are still here.');
-          return;
-        }
-        setShowAddDialog(false);
-        showToast(`Added ${candidate.digits}`);
-      } finally {
-        submittingManualRef.current = false;
-        setIsSavingManual(false);
-      }
-    },
-    [add, showToast]
-  );
-
   const handleSubmitManualMany = useCallback(
     async (combinations) => {
       if (submittingManualRef.current) return { status: 'busy' };
@@ -466,6 +437,16 @@ export default function CollectionScreen() {
           return result ?? { status: 'error' };
         }
 
+        if (result.count === 0) {
+          setManualError('No new combinations were added. They may already be in Collection or Trash.');
+          return result;
+        }
+
+        const skipped = combinations.length - result.count;
+        setShowAddDialog(false);
+        showToast(
+          `Added ${result.count} ${result.count === 1 ? 'combination' : 'combinations'}${skipped > 0 ? ` · ${skipped} already in Collection` : ''}`
+        );
         return result;
       } catch (error) {
         console.error('Failed to add selected Collection combinations:', error);
@@ -476,7 +457,7 @@ export default function CollectionScreen() {
         setIsSavingManual(false);
       }
     },
-    [importCombinations]
+    [importCombinations, showToast]
   );
 
   const handleRequestEdit = useCallback(
@@ -1324,6 +1305,7 @@ export default function CollectionScreen() {
         query={searchInput}
         width={contentWidth}
         compact={sections.length === 0}
+        existingEntries={allCollectionEntries}
         onAdded={handleSearchSuggestionAdded}
       />
     )
@@ -1557,7 +1539,6 @@ export default function CollectionScreen() {
         error={manualError}
         onCancel={handleCancelManual}
         onClearError={handleClearManualError}
-        onSubmit={handleSubmitManual}
         onSubmitMany={handleSubmitManualMany}
       />
 

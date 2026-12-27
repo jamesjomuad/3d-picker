@@ -1,7 +1,6 @@
 import { useCallback, useMemo, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
-import { Button } from '@/components/ui/button';
 import { BorderRadius, Interaction, Spacing, TouchTarget, Typography } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 import { getDigitPermutations } from '@/utils/digit-permutations';
@@ -14,8 +13,8 @@ export function PossibleCombinationsPicker({
   currentDigits,
   submitting = false,
   onClearError,
+  onSelectionChange,
   onSelectDigit,
-  onSubmitMany,
 }) {
   const theme = useTheme();
   const permutations = useMemo(() => getDigitPermutations(digits), [digits]);
@@ -27,8 +26,7 @@ export function PossibleCombinationsPicker({
     !existingByDigits.has(item)
     || (selectionMode === 'single' && item === currentDigits)
   ));
-  const [selected, setSelected] = useState(() => new Set(available));
-  const [feedback, setFeedback] = useState(null);
+  const [selected, setSelected] = useState(() => new Set());
   const selectedPermutations = useMemo(
     () => (selectionMode === 'single'
       ? (permutations.includes(selectedDigits) ? [selectedDigits] : [])
@@ -43,43 +41,21 @@ export function PossibleCombinationsPicker({
       onClearError?.();
       return;
     }
-    setSelected((current) => {
-      const next = new Set(current);
-      if (next.has(permutation)) next.delete(permutation);
-      else next.add(permutation);
-      return next;
-    });
-    setFeedback(null);
+    const next = new Set(selected);
+    if (next.has(permutation)) next.delete(permutation);
+    else next.add(permutation);
+    setSelected(next);
+    onSelectionChange?.(available.filter((item) => next.has(item)));
     onClearError?.();
-  }, [currentDigits, existingByDigits, onClearError, onSelectDigit, selectionMode]);
+  }, [available, currentDigits, existingByDigits, onClearError, onSelectDigit, onSelectionChange, selected, selectionMode]);
 
   const handleToggleAll = useCallback(() => {
     if (selectionMode !== 'multiple') return;
-    setSelected(selectedPermutations.length > 0 ? new Set() : new Set(available));
-    setFeedback(null);
+    const next = selectedPermutations.length > 0 ? new Set() : new Set(available);
+    setSelected(next);
+    onSelectionChange?.(available.filter((item) => next.has(item)));
     onClearError?.();
-  }, [available, onClearError, selectedPermutations.length, selectionMode]);
-
-  const handleSubmitMany = useCallback(async () => {
-    if (
-      selectionMode !== 'multiple'
-      || submitting
-      || selectedPermutations.length === 0
-      || !onSubmitMany
-    ) return;
-    const result = await onSubmitMany(selectedPermutations);
-    if (result?.status === 'success') {
-      const added = Number(result.count) || 0;
-      const skipped = selectedPermutations.length - added;
-      setSelected(new Set());
-      setFeedback({
-        message: added > 0
-          ? `Added ${added} ${added === 1 ? 'combination' : 'combinations'}${skipped > 0 ? ` · ${skipped} already in Collection` : ''}`
-          : `No new combinations added. ${skipped} already in Collection.`,
-        success: added > 0,
-      });
-    }
-  }, [onSubmitMany, selectedPermutations, selectionMode, submitting]);
+  }, [available, onClearError, onSelectionChange, selectedPermutations.length, selectionMode]);
 
   return (
     <View style={styles.section}>
@@ -150,31 +126,10 @@ export function PossibleCombinationsPicker({
           );
         })}
       </View>
-      {selectionMode === 'multiple' ? (
-        <>
-          {onSubmitMany ? (
-            <Button
-              accessibilityLabel="Add Selected to Collection"
-              onPress={handleSubmitMany}
-              disabled={selectedPermutations.length === 0}
-              loading={submitting}>
-              Add Selected to Collection
-            </Button>
-          ) : null}
-          {available.length === 0 ? (
-            <Text style={[styles.summary, { color: theme.textSecondary }]}>
-              All possible combinations are already in Collection or Trash.
-            </Text>
-          ) : null}
-          {feedback ? (
-            <Text
-              selectable
-              accessibilityLiveRegion="polite"
-              style={[styles.feedback, { color: feedback.success ? theme.success : theme.textSecondary }]}>
-              {feedback.message}
-            </Text>
-          ) : null}
-        </>
+      {selectionMode === 'multiple' && available.length === 0 ? (
+        <Text style={[styles.summary, { color: theme.textSecondary }]}>
+          All possible combinations are already in Collection or Trash.
+        </Text>
       ) : null}
     </View>
   );
@@ -235,10 +190,6 @@ const styles = StyleSheet.create({
   optionStatus: {
     fontSize: Typography.size.caption,
     lineHeight: Typography.lineHeight.caption,
-  },
-  feedback: {
-    fontSize: Typography.size.body,
-    lineHeight: Typography.lineHeight.body,
   },
   disabled: {
     opacity: Interaction.disabledOpacity,

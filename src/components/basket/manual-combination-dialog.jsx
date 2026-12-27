@@ -33,11 +33,13 @@ export function CombinationFormDialog({
   const initialDigits = initialEntry?.digits ?? '';
   const [digits, setDigits] = useState(initialDigits);
   const [touched, setTouched] = useState(false);
+  const [selectedCombinations, setSelectedCombinations] = useState([]);
 
   useEffect(() => {
     if (!visible) return;
     setDigits(initialDigits);
     setTouched(false);
+    setSelectedCombinations([]);
   }, [visible, initialDigits]);
 
   const validation = useMemo(
@@ -52,6 +54,7 @@ export function CombinationFormDialog({
     (text) => {
       setDigits(text);
       setTouched(true);
+      setSelectedCombinations([]);
       if (parseCombinationDigits(text)) Keyboard.dismiss();
       onClearError?.();
     },
@@ -60,13 +63,19 @@ export function CombinationFormDialog({
 
   const handleConfirm = useCallback(() => {
     setTouched(true);
-    if (submitting || !validation.valid) return;
+    if (submitting) return;
+    if (selectionMode === 'multiple') {
+      if (selectedCombinations.length === 0 || !onSubmitMany) return;
+      onSubmitMany(selectedCombinations);
+      return;
+    }
+    if (!validation.valid) return;
     const path = initialEntry?.digits === validation.digits
       && Array.isArray(initialEntry.path)
       ? initialEntry.path
       : [];
     onSubmit({ digits: validation.digits, path });
-  }, [initialEntry, onSubmit, submitting, validation]);
+  }, [initialEntry, onSubmit, onSubmitMany, selectedCombinations, selectionMode, submitting, validation]);
 
   return (
     <ConfirmDialog
@@ -74,7 +83,10 @@ export function CombinationFormDialog({
       title={title}
       message={error ?? description}
       confirmLabel={submitting ? 'Saving…' : 'Save'}
-      confirmDisabled={submitting || !validation.valid}
+      confirmDisabled={submitting || !validation.valid || (
+        selectionMode === 'multiple'
+        && (!onSubmitMany || selectedCombinations.length === 0)
+      )}
       onConfirm={handleConfirm}
       onCancel={onCancel}>
       <Input
@@ -113,8 +125,8 @@ export function CombinationFormDialog({
           currentDigits={initialEntry?.digits}
           submitting={submitting}
           onClearError={onClearError}
+          onSelectionChange={setSelectedCombinations}
           onSelectDigit={handleDigitsChange}
-          onSubmitMany={onSubmitMany}
         />
       ) : null}
     </ConfirmDialog>
@@ -145,5 +157,11 @@ const styles = StyleSheet.create({
 
 /** Compact dialog for adding one combination by hand. */
 export function ManualCombinationDialog(props) {
-  return <CombinationFormDialog {...props} selectionMode="multiple" />;
+  return (
+    <CombinationFormDialog
+      description="Enter three digits and select the possible combinations to add."
+      {...props}
+      selectionMode="multiple"
+    />
+  );
 }

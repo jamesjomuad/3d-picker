@@ -145,7 +145,7 @@ describe('ManualCombinationDialog', () => {
 
   it('submits leading zeros as a string with an empty path', () => {
     const onSubmit = jest.fn();
-    const tree = renderDialog({ onSubmit });
+    const tree = renderDialog({ onSubmit }, CombinationFormDialog);
 
     act(() => findInput(tree, 'Combination digits').props.onChangeText('007'));
     expect(findSave(tree).props.disabled).toBe(false);
@@ -192,29 +192,27 @@ describe('ManualCombinationDialog', () => {
     expect(findInput(tree, 'Combination digits').props.value).toBe('');
   });
 
-  it('selects and bulk-adds unique permutations while preserving manual input', async () => {
+  it('starts with permutations unselected and bulk-adds only chosen ones', async () => {
     const onSubmitMany = jest.fn().mockResolvedValue({ status: 'success', count: 2 });
-    const tree = renderDialog({ onSubmitMany });
+    const onSubmit = jest.fn();
+    const tree = renderDialog({ onSubmit, onSubmitMany });
 
     act(() => findInput(tree, 'Combination digits').props.onChangeText('007'));
-    expect(textContent(tree)).toContain('3 possible · 3 selected · 0 already in Collection');
-    expect(findOption(tree, '007').props.accessibilityState.checked).toBe(true);
-    expect(findOption(tree, '070').props.accessibilityState.checked).toBe(true);
-    expect(findOption(tree, '700').props.accessibilityState.checked).toBe(true);
+    expect(textContent(tree)).toContain('3 possible · 0 selected · 0 already in Collection');
+    expect(findOption(tree, '007').props.accessibilityState.checked).toBe(false);
+    expect(findOption(tree, '070').props.accessibilityState.checked).toBe(false);
+    expect(findOption(tree, '700').props.accessibilityState.checked).toBe(false);
+    expect(findAction(tree, 'Save').props.disabled).toBe(true);
+    expect(findAction(tree, 'Add Selected to Collection')).toBeUndefined();
 
-    act(() => findAction(tree, 'Deselect All').props.onPress());
     act(() => findOption(tree, '007').props.onPress());
     act(() => findOption(tree, '700').props.onPress());
     expect(textContent(tree)).toContain('3 possible · 2 selected · 0 already in Collection');
-    act(() => findAction(tree, 'Deselect All').props.onPress());
-    expect(textContent(tree)).toContain('3 possible · 0 selected · 0 already in Collection');
-    act(() => findOption(tree, '007').props.onPress());
-    act(() => findOption(tree, '700').props.onPress());
+    expect(findAction(tree, 'Save').props.disabled).toBe(false);
 
-    await act(async () => findAction(tree, 'Add Selected to Collection').props.onPress());
+    await act(async () => findAction(tree, 'Save').props.onPress());
+    expect(onSubmit).not.toHaveBeenCalled();
     expect(onSubmitMany).toHaveBeenCalledWith(['007', '700']);
-    expect(textContent(tree)).toContain('3 possible · 0 selected · 0 already in Collection');
-    expect(textContent(tree)).toContain('Added 2 combinations');
     expect(findInput(tree, 'Combination digits').props.value).toBe('007');
     expect(tree.root.findByProps({ accessibilityLabel: 'Sum 7' })).toBeDefined();
     expect(findSave(tree).props.disabled).toBe(false);
@@ -231,18 +229,20 @@ describe('ManualCombinationDialog', () => {
     });
 
     act(() => findInput(tree, 'Combination digits').props.onChangeText('112'));
-    expect(textContent(tree)).toContain('3 possible · 1 selected · 2 already in Collection');
+    expect(textContent(tree)).toContain('3 possible · 0 selected · 2 already in Collection');
     expect(findOption(tree, '112').props.accessibilityState).toMatchObject({
       checked: false,
       disabled: true,
     });
     expect(findOption(tree, '211').props.accessibilityLabel).toContain('in Trash');
-    expect(findOption(tree, '121').props.accessibilityState.checked).toBe(true);
-    await act(async () => findAction(tree, 'Add Selected to Collection').props.onPress());
+    expect(findOption(tree, '121').props.accessibilityState.checked).toBe(false);
+    act(() => findOption(tree, '121').props.onPress());
+    expect(textContent(tree)).toContain('3 possible · 1 selected · 2 already in Collection');
+    await act(async () => findAction(tree, 'Save').props.onPress());
     expect(onSubmitMany).toHaveBeenCalledWith(['121']);
 
     act(() => findInput(tree, 'Combination digits').props.onChangeText('111'));
-    expect(textContent(tree)).toContain('1 possible · 1 selected · 0 already in Collection');
+    expect(textContent(tree)).toContain('1 possible · 0 selected · 0 already in Collection');
     expect(findOption(tree, '111')).toBeDefined();
   });
 
@@ -253,15 +253,14 @@ describe('ManualCombinationDialog', () => {
     const tree = renderDialog({ onSubmitMany });
 
     act(() => findInput(tree, 'Combination digits').props.onChangeText('123'));
-    act(() => findAction(tree, 'Deselect All').props.onPress());
     act(() => findOption(tree, '123').props.onPress());
 
-    await act(async () => findAction(tree, 'Add Selected to Collection').props.onPress());
+    await act(async () => findAction(tree, 'Save').props.onPress());
     expect(textContent(tree)).toContain('6 possible · 1 selected · 0 already in Collection');
 
-    await act(async () => findAction(tree, 'Add Selected to Collection').props.onPress());
+    await act(async () => findAction(tree, 'Save').props.onPress());
     expect(onSubmitMany).toHaveBeenNthCalledWith(2, ['123']);
-    expect(textContent(tree)).toContain('6 possible · 0 selected · 0 already in Collection');
+    expect(textContent(tree)).toContain('6 possible · 1 selected · 0 already in Collection');
   });
 });
 

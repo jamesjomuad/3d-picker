@@ -1,28 +1,67 @@
-import { act } from 'react';
-import { Keyboard, Modal } from 'react-native';
-import TestRenderer from 'react-test-renderer';
+import { act, create } from 'react-test-renderer';
+import { Keyboard } from 'react-native';
 
 import { CollectionSearchSuggestion } from '@/components/basket/collection-search-suggestion';
-import { getCollectionEntriesByDigits } from '@/features/collection/database/collection-repository';
 
 const mockImport = jest.fn();
 
-jest.mock('@/features/collection/database/collection-repository', () => ({
-  getCollectionEntriesByDigits: jest.fn(),
-}));
 jest.mock('@/store/basketStore', () => ({
   useBasketStore: (selector) => selector({ importCombinations: mockImport }),
 }));
-jest.mock('@/components/themed-text', () => {
+jest.mock('@/components/ui/confirm-dialog', () => {
   const React = require('react');
-  const { Text: NativeText } = require('react-native');
+  const { Pressable: NativePressable, Text: NativeText, View: NativeView } = require('react-native');
+
   return {
-    ThemedText: ({ children, ...props }) => React.createElement(NativeText, props, children),
+    ConfirmDialog: ({
+      visible,
+      title,
+      message,
+      children,
+      confirmLabel,
+      confirmDisabled,
+      onConfirm,
+      onCancel,
+    }) => (
+      visible ? (
+        <NativeView>
+          <NativeText>{title}</NativeText>
+          <NativeText>{message}</NativeText>
+          {children}
+          <NativePressable
+            accessibilityRole="button"
+            accessibilityLabel={confirmLabel}
+            accessibilityState={{ disabled: confirmDisabled }}
+            disabled={confirmDisabled}
+            onPress={onConfirm}>
+            <NativeText>{confirmLabel}</NativeText>
+          </NativePressable>
+          <NativePressable accessibilityRole="button" accessibilityLabel="Cancel" onPress={onCancel}>
+            <NativeText>Cancel</NativeText>
+          </NativePressable>
+        </NativeView>
+      ) : null
+    ),
+  };
+});
+jest.mock('@/components/ui/input', () => {
+  const React = require('react');
+  const { Text: NativeText, TextInput: NativeTextInput, View: NativeView } = require('react-native');
+
+  return {
+    Input: ({ label, error, ...props }) => (
+      <NativeView>
+        {label ? <NativeText>{label}</NativeText> : null}
+        <NativeTextInput {...props} />
+        {error ? <NativeText>{error}</NativeText> : null}
+      </NativeView>
+    ),
   };
 });
 jest.mock('@/components/ui/button', () => {
   const React = require('react');
   const { Pressable: NativePressable, Text: NativeText } = require('react-native');
+
   return {
     Button: ({ children, onPress, disabled, loading, accessibilityLabel }) =>
       React.createElement(
@@ -46,12 +85,13 @@ jest.mock('@/hooks/use-theme', () => ({
     border: '#ccc',
     buttonBorder: null,
     primary: '#f48c06',
+    primaryText: '#fff',
+    destructive: '#f00',
+    disabled: '#eee',
+    disabledText: '#888',
     text: '#111',
     textSecondary: '#666',
   }),
-}));
-jest.mock('react-native-safe-area-context', () => ({
-  useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }),
 }));
 
 global.IS_REACT_ACT_ENVIRONMENT = true;
@@ -61,6 +101,10 @@ function findButton(tree, label) {
     item.props.accessibilityRole === 'button'
     && item.props.accessibilityLabel === label
   )[0];
+}
+
+function findInput(tree, label) {
+  return tree.root.findByProps({ accessibilityLabel: label });
 }
 
 function findOption(tree, digits) {
@@ -81,191 +125,104 @@ function hasText(tree, value) {
     .includes(value);
 }
 
-async function openDialog(tree, digits) {
-  await act(async () => {
-    findButton(tree, `Add combinations for ${digits}`).props.onPress();
-  });
-}
-
-async function validate() {
-  await act(async () => {
-    await jest.advanceTimersByTimeAsync(300);
-  });
-}
-
-describe('Collection search permutation selection', () => {
+function renderSuggestion(props = {}) {
   let tree;
+  act(() => {
+    tree = create(
+      <CollectionSearchSuggestion query="123" onAdded={jest.fn()} {...props} />
+    );
+  });
+  return tree;
+}
+
+function openDialog(tree, digits = '123') {
+  act(() => findButton(tree, `Add combinations for ${digits}`).props.onPress());
+}
+
+describe('Collection search suggestion', () => {
   let dismissKeyboard;
-  const onAdded = jest.fn();
 
   beforeEach(() => {
-    jest.useFakeTimers();
     jest.clearAllMocks();
     dismissKeyboard = jest.spyOn(Keyboard, 'dismiss').mockImplementation(() => {});
-    getCollectionEntriesByDigits.mockResolvedValue([]);
     mockImport.mockResolvedValue({ status: 'success', count: 1 });
   });
 
   afterEach(() => {
-    if (tree) act(() => tree.unmount());
     dismissKeyboard.mockRestore();
-    tree = null;
-    jest.useRealTimers();
   });
 
-  it('shows sorted unique permutations and defaults to selecting every available one', async () => {
-    act(() => {
-      tree = TestRenderer.create(
-        <CollectionSearchSuggestion query="123" onAdded={onAdded} />
-      );
-    });
-    expect(getCollectionEntriesByDigits).not.toHaveBeenCalled();
-    await validate();
-    await openDialog(tree, '123');
+  it('opens the shared Add Combination dialog prefilled with the searched digits', () => {
+    const tree = renderSuggestion();
+    openDialog(tree);
 
-    expect(getCollectionEntriesByDigits).toHaveBeenCalledWith([
-      '123', '132', '213', '231', '312', '321',
-    ]);
-    expect(hasText(tree, 'Add to Collection')).toBe(true);
-    expect(hasText(tree, 'Select the digit arrangements you want to save.')).toBe(true);
-    expect(hasText(tree, '6 selected')).toBe(true);
-    expect(findButton(tree, 'Deselect All')).toBeDefined();
-    expect(findOption(tree, '123').props.accessibilityState.checked).toBe(true);
-
-    await act(async () => findButton(tree, 'Deselect All').props.onPress());
-    expect(hasText(tree, '0 selected')).toBe(true);
-    expect(findButton(tree, 'Add Selected to Collection').props.accessibilityState.disabled).toBe(true);
-
-    await act(async () => findButton(tree, 'Select All').props.onPress());
-    expect(hasText(tree, '6 selected')).toBe(true);
+    expect(hasText(tree, 'Add Combination')).toBe(true);
+    expect(findInput(tree, 'Combination digits').props.value).toBe('123');
+    expect(hasText(tree, '6 possible · 0 selected · 0 already in Collection')).toBe(true);
+    expect(findOption(tree, '123').props.accessibilityState.checked).toBe(false);
+    expect(findButton(tree, 'Save').props.accessibilityState.disabled).toBe(true);
+    expect(findButton(tree, 'Add Selected to Collection')).toBeUndefined();
   });
 
-  it('marks existing active and trashed permutations and adds a selected available one', async () => {
-    getCollectionEntriesByDigits
-      .mockResolvedValueOnce([
+  it('passes existing active and trashed combinations into the shared dialog', async () => {
+    const onAdded = jest.fn();
+    const tree = renderSuggestion({
+      query: '112',
+      onAdded,
+      existingEntries: [
         { digits: '112' },
         { digits: '211', deletedAt: '2026-01-01T00:00:00.000Z' },
-      ])
-      .mockResolvedValueOnce([])
-      .mockResolvedValueOnce([
-        { digits: '112' },
-        { digits: '121' },
-        { digits: '211', deletedAt: '2026-01-01T00:00:00.000Z' },
-      ]);
-    mockImport.mockResolvedValueOnce({ status: 'success', count: 1 });
-    act(() => {
-      tree = TestRenderer.create(
-        <CollectionSearchSuggestion query="112" onAdded={onAdded} />
-      );
+      ],
     });
-    await validate();
-    await openDialog(tree, '112');
+    openDialog(tree, '112');
 
-    expect(hasText(tree, '1 selected')).toBe(true);
     expect(findOption(tree, '112').props.accessibilityState).toMatchObject({
       checked: false,
       disabled: true,
     });
     expect(findOption(tree, '211').props.accessibilityLabel).toContain('in Trash');
-    expect(findOption(tree, '121').props.accessibilityState.checked).toBe(true);
+    act(() => findOption(tree, '121').props.onPress());
+    expect(findButton(tree, 'Save').props.accessibilityState.disabled).toBe(false);
 
-    await act(async () => findButton(tree, 'Add Selected to Collection').props.onPress());
-    expect(getCollectionEntriesByDigits).toHaveBeenNthCalledWith(2, ['121']);
+    await act(async () => findButton(tree, 'Save').props.onPress());
     expect(mockImport).toHaveBeenCalledWith(['121'], {
       activitySource: 'manual',
       activityEvent: 'created',
     });
     expect(onAdded).toHaveBeenCalledWith('Added 1 combination.', 1);
+    expect(findButton(tree, 'Save')).toBeUndefined();
     expect(dismissKeyboard).toHaveBeenCalledTimes(2);
-    expect(tree.root.findByType(Modal).props.visible).toBe(false);
   });
 
-  it('disables adding when all permutations already exist', async () => {
-    getCollectionEntriesByDigits.mockResolvedValue(
-      ['000'].map((digits) => ({ digits }))
-    );
-    act(() => {
-      tree = TestRenderer.create(
-        <CollectionSearchSuggestion query="000" onAdded={onAdded} />
-      );
+  it('keeps the Save action disabled when all permutations are already saved', () => {
+    const tree = renderSuggestion({
+      query: '000',
+      existingEntries: [{ digits: '000' }],
     });
-    await validate();
-    await openDialog(tree, '000');
+    openDialog(tree, '000');
 
-    expect(hasText(tree, 'All possible combinations are already')).toBe(true);
-    expect(hasText(tree, '0 selected')).toBe(true);
-    expect(findOption(tree, '000').props.accessibilityLabel).toContain('Already Added');
-    expect(findButton(tree, 'Add Selected to Collection').props.accessibilityState.disabled).toBe(true);
+    expect(hasText(tree, 'All possible combinations are already in Collection or Trash.')).toBe(true);
+    expect(findButton(tree, 'Save').props.accessibilityState.disabled).toBe(true);
   });
 
-  it('rechecks duplicates before insertion and reports combinations skipped by a race', async () => {
-    getCollectionEntriesByDigits
-      .mockResolvedValueOnce([])
-      .mockResolvedValueOnce([{ digits: '123' }])
-      .mockResolvedValueOnce([{ digits: '123' }]);
-    act(() => {
-      tree = TestRenderer.create(
-        <CollectionSearchSuggestion query="123" onAdded={onAdded} />
-      );
-    });
-    await validate();
-    await openDialog(tree, '123');
-    await act(async () => findButton(tree, 'Deselect All').props.onPress());
-    await act(async () => findOption(tree, '123').props.onPress());
-    expect(hasText(tree, '1 selected')).toBe(true);
-    await act(async () => findButton(tree, 'Add Selected to Collection').props.onPress());
+  it('keeps selected combinations available after an import failure', async () => {
+    const onAdded = jest.fn();
+    mockImport.mockResolvedValueOnce({ status: 'error', error: new Error('write failed') });
+    const tree = renderSuggestion({ onAdded });
+    openDialog(tree);
+    act(() => findOption(tree, '123').props.onPress());
 
-    expect(getCollectionEntriesByDigits).toHaveBeenNthCalledWith(2, ['123']);
-    expect(mockImport).not.toHaveBeenCalled();
-    expect(onAdded).toHaveBeenCalledWith(
-      'No new combinations added. 1 already in Collection.',
-      0
-    );
-    await openDialog(tree, '123');
-    expect(findOption(tree, '123').props.accessibilityState).toMatchObject({
-      checked: false,
-      disabled: true,
-    });
-  });
-
-  it('resets selection and ignores stale duplicate checks when the search changes', async () => {
-    let resolveOldCheck;
-    getCollectionEntriesByDigits
-      .mockImplementationOnce(() => new Promise((resolve) => { resolveOldCheck = resolve; }))
-      .mockResolvedValueOnce([]);
-    act(() => {
-      tree = TestRenderer.create(
-        <CollectionSearchSuggestion query="123" onAdded={onAdded} />
-      );
-    });
-    await act(async () => {
-      await jest.advanceTimersByTimeAsync(300);
-    });
-    await act(async () => tree.update(
-      <CollectionSearchSuggestion query="007" onAdded={onAdded} />
-    ));
-    await act(async () => { resolveOldCheck([{ digits: '123' }]); });
-    await validate();
-    await openDialog(tree, '007');
-
-    expect(getCollectionEntriesByDigits).toHaveBeenNthCalledWith(1, [
-      '123', '132', '213', '231', '312', '321',
-    ]);
-    expect(getCollectionEntriesByDigits).toHaveBeenNthCalledWith(2, ['007', '070', '700']);
-    expect(hasText(tree, '3 selected')).toBe(true);
-    expect(findOption(tree, '007').props.accessibilityState.checked).toBe(true);
+    await act(async () => findButton(tree, 'Save').props.onPress());
+    expect(hasText(tree, 'Could not add combinations: write failed')).toBe(true);
+    expect(findOption(tree, '123').props.accessibilityState.checked).toBe(true);
+    expect(findButton(tree, 'Save').props.accessibilityState.disabled).toBe(false);
+    expect(onAdded).not.toHaveBeenCalled();
   });
 
   it.each(['', '12', '1234', '12A', '1 23', '1,23'])(
-    'does not query SQLite for non-standalone search %j',
-    async (query) => {
-      act(() => {
-        tree = TestRenderer.create(
-          <CollectionSearchSuggestion query={query} onAdded={onAdded} />
-        );
-      });
-      await validate();
-      expect(getCollectionEntriesByDigits).not.toHaveBeenCalled();
+    'does not render a suggestion for invalid query %j',
+    (query) => {
+      const tree = renderSuggestion({ query });
       expect(tree.toJSON()).toBeNull();
     }
   );
