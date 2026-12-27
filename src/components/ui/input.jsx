@@ -13,6 +13,7 @@ import { useTheme } from '@/hooks/use-theme';
  * @param {string} [props.value] - Input value (controlled)
  * @param {(text: string) => void} [props.onChangeText] - Change handler
  * @param {() => void} [props.onClear] - Clear handler (defaults to onChangeText(''))
+ * @param {string} [props.clearButtonAccessibilityLabel] - Accessible label for the clear button
  * @param {boolean} [props.clearable] - Show the × while the field has text
  * @param {string} [props.error] - Error message (shows red border + message)
  * @param {boolean} [props.disabled] - Disabled state
@@ -28,6 +29,7 @@ export function Input({
   value,
   onChangeText,
   onClear,
+  clearButtonAccessibilityLabel,
   clearable = true,
   error,
   disabled = false,
@@ -94,7 +96,7 @@ export function Input({
         {showClear && (
           <InputClearButton
             onPress={handleClear}
-            accessibilityLabel={label ? `Clear ${label}` : 'Clear text'}
+            accessibilityLabel={clearButtonAccessibilityLabel ?? (label ? `Clear ${label}` : 'Clear text')}
           />
         )}
       </View>

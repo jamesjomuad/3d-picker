@@ -14,7 +14,7 @@ import {
 } from '@/utils/results-combination-type';
 
 const DAYS = Array.from({ length: 31 }, (_, index) => index + 1);
-const COMPACT_BUTTON_HEIGHT = 40;
+const COMPACT_BUTTON_HEIGHT = 36;
 const COMPACT_BUTTON_HIT_SLOP = Math.ceil(Math.max(0, (TouchTarget - COMPACT_BUTTON_HEIGHT) / 2));
 const COMPACT_BUTTON_HIT_AREA = {
   top: COMPACT_BUTTON_HIT_SLOP,
@@ -24,7 +24,7 @@ const COMPACT_BUTTON_HIT_AREA = {
 };
 const EMPTY_COMBINATION_TYPES = Object.freeze([]);
 
-function Choice({ label, selected, onPress, accessibilityLabel }) {
+function Choice({ label, selected, onPress, accessibilityLabel, style, textStyle }) {
   const theme = useTheme();
   return (
     <Pressable
@@ -33,11 +33,11 @@ function Choice({ label, selected, onPress, accessibilityLabel }) {
       accessibilityState={{ selected }}
       onPress={onPress}
       hitSlop={COMPACT_BUTTON_HIT_AREA}
-      style={[styles.choice, {
+      style={[styles.choice, style, {
         backgroundColor: selected ? theme.primary : theme.backgroundElement,
         borderColor: selected ? theme.primary : (theme.buttonBorder ?? theme.border),
       }]}>
-      <Text style={[styles.choiceText, { color: selected ? theme.lotteryBallText : theme.text }]}>{label}</Text>
+      <Text style={[styles.choiceText, textStyle, { color: selected ? theme.lotteryBallText : theme.text }]}>{label}</Text>
     </Pressable>
   );
 }
@@ -173,11 +173,13 @@ export function ResultsFilterSheet({ visible, onClose, onApply, monthFilter, sel
           </View>
           <View style={[styles.section, { borderColor: theme.border }]}>
             <Text style={[styles.heading, { color: theme.text }]}>Sum filter</Text>
-            <View style={styles.choices}>
-              <Choice label="Individual draw" selected={draft.target === SUM_TARGETS.DRAW} onPress={() => update({ target: SUM_TARGETS.DRAW })} />
-              <Choice label="Daily total" selected={draft.target === SUM_TARGETS.DAILY} onPress={() => update({ target: SUM_TARGETS.DAILY })} />
+            <View style={styles.sumControls}>
+              <View style={[styles.choices, styles.sumChoices]}>
+                <Choice label="Individual draw" selected={draft.target === SUM_TARGETS.DRAW} onPress={() => update({ target: SUM_TARGETS.DRAW })} style={styles.sumChoice} textStyle={styles.sumChoiceText} />
+                <Choice label="Daily total" selected={draft.target === SUM_TARGETS.DAILY} onPress={() => update({ target: SUM_TARGETS.DAILY })} style={styles.sumChoice} textStyle={styles.sumChoiceText} />
+              </View>
+              <Input style={styles.sumInput} inputStyle={styles.sumInputField} hitSlop={COMPACT_BUTTON_HIT_AREA} accessibilityLabel="Sum filter values" clearButtonAccessibilityLabel="Clear Sums" placeholder="15, 6,12,15 or 10-15" value={draft.sum} onChangeText={(sum) => update({ sum })} keyboardType="number-pad" autoCorrect={false} error={touched && !parsed.valid ? `Enter valid sums from 0 to ${draft.target === SUM_TARGETS.DAILY ? 81 : 27}.` : null} />
             </View>
-            <Input label="Sums" accessibilityLabel="Sum filter values" placeholder="15, 6,12,15 or 10-15" value={draft.sum} onChangeText={(sum) => update({ sum })} keyboardType="number-pad" autoCorrect={false} error={touched && !parsed.valid ? `Enter valid sums from 0 to ${draft.target === SUM_TARGETS.DAILY ? 81 : 27}.` : null} />
             {parsed.valid && parsed.label ? <SelectedChips label="sum" values={parsed.label.split(',')} /> : null}
           </View>
           {(dates.length > 0 || draft.dateFilter !== 'all') && (
@@ -204,10 +206,16 @@ const styles = StyleSheet.create({
   section: { gap: Spacing.two, paddingVertical: Spacing.three, borderBottomWidth: StyleSheet.hairlineWidth },
   heading: { fontSize: Typography.size.bodyLarge, fontWeight: Typography.weight.semibold },
   choices: { flexDirection: 'row', gap: Spacing.one },
+  sumControls: { flexDirection: 'row', alignItems: 'flex-end', gap: Spacing.one },
+  sumChoices: { flexShrink: 0, gap: Spacing.one },
+  sumChoice: { minWidth: 0, height: COMPACT_BUTTON_HEIGHT, minHeight: COMPACT_BUTTON_HEIGHT, paddingVertical: 0, paddingHorizontal: Spacing.one },
+  sumChoiceText: { fontSize: Typography.size.body },
+  sumInput: { flex: 1, minWidth: 0 },
+  sumInputField: { height: COMPACT_BUTTON_HEIGHT, minHeight: COMPACT_BUTTON_HEIGHT, paddingVertical: 0, paddingHorizontal: Spacing.one },
   selectedChips: { flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.one },
   selectedChip: { borderRadius: BorderRadius.full, paddingHorizontal: Spacing.two, paddingVertical: Spacing.one },
-  choice: { minWidth: COMPACT_BUTTON_HEIGHT, minHeight: COMPACT_BUTTON_HEIGHT, paddingVertical: Spacing.one, paddingHorizontal: Spacing.two, borderWidth: 1, borderRadius: BorderRadius.md, justifyContent: 'center', alignItems: 'center' },
+  choice: { minWidth: COMPACT_BUTTON_HEIGHT, minHeight: COMPACT_BUTTON_HEIGHT, paddingVertical: 0, paddingHorizontal: Spacing.one, borderWidth: 1, borderRadius: BorderRadius.md, justifyContent: 'center', alignItems: 'center' },
   choiceText: { fontSize: Typography.size.body, fontWeight: Typography.weight.semibold },
-  compactAction: { minHeight: COMPACT_BUTTON_HEIGHT, paddingVertical: Spacing.one },
+  compactAction: { minHeight: COMPACT_BUTTON_HEIGHT, paddingVertical: 0 },
   actions: { flexDirection: 'row', justifyContent: 'flex-end', gap: Spacing.one, paddingTop: Spacing.two },
 });
