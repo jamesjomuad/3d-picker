@@ -59,14 +59,25 @@ Add packages with `npx expo install <package>`, not `npm install <package>`. Tha
 
 ## Build an Android release APK
 
-From the project root, run the Gradle release task in the generated Android project:
+From the project root, first sync the generated Android project with the current Expo config, then build the release APK:
 
 ```powershell
+npx --yes @expo/agent-cli@latest prebuild --platform android
 cd android
 .\gradlew.bat assembleRelease
 ```
 
 The APK is generated at `android\app\build\outputs\apk\release\app-release.apk`.
+
+If the Reanimated `externalNativeBuildRelease` task fails because Windows cannot delete files in its CMake `obj` directory, close other Android Studio or Gradle builds, then run these commands from the `android` directory:
+
+```powershell
+.\gradlew.bat --stop
+Remove-Item -LiteralPath "..\node_modules\react-native-reanimated\android\build\intermediates\cmake\release\obj" -Recurse -Force
+.\gradlew.bat assembleRelease
+```
+
+This removes only Reanimated's generated release objects so Gradle can recreate them.
 
 Use EAS for cloud builds and over-the-air updates:
 
