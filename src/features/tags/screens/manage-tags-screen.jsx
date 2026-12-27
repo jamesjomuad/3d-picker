@@ -58,12 +58,12 @@ export function ManageTagsScreen() {
     }
   }, [load]);
 
-  const handleSave = useCallback(async ({ name, color }) => {
+  const handleSave = useCallback(async ({ name, color, amount }) => {
     if (editingTag?.id) {
-      const updated = await Tag.update(editingTag.id, { name, color });
+      const updated = await Tag.update(editingTag.id, { name, color, amount });
       if (!updated) throw new Error('This tag no longer exists.');
     } else {
-      await Tag.create({ name, color });
+      await Tag.create({ name, color, amount });
     }
     setEditingTag(null);
     await refresh();

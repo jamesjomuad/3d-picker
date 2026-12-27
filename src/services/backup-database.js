@@ -34,7 +34,7 @@ import {
   ACTIVITY_LOG_TABLE_NAME,
 } from '@/services/activity-log/activity-log-schema';
 
-export const BACKUP_DATABASE_VERSION = 4;
+export const BACKUP_DATABASE_VERSION = 5;
 
 export const BACKUP_TABLES = Object.freeze({
   results_v2: {

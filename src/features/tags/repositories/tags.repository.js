@@ -4,8 +4,10 @@ import { TAGS_TABLE_NAME } from '@/features/tags/database/tags-schema';
 import {
   createTagNameKey,
   createTagSlug,
+  normalizeTagAmount,
   normalizeTagColor,
   normalizeTagName,
+  parseTagAmount,
 } from '../utils/tag-validation';
 
 function createTagId() {
@@ -18,6 +20,7 @@ function rowToTag(row) {
     name: row.name,
     slug: row.slug,
     color: row.color ?? null,
+    amount: parseTagAmount(row.amount),
     createdAt: row.created_at,
     updatedAt: row.updated_at,
     usageCount: Number(row.usage_count ?? 0),
@@ -31,21 +34,31 @@ function rethrowConstraint(error, label) {
   throw error;
 }
 
-export async function createTag({ name, color = null } = {}) {
+export async function createTag({ name, color = null, amount = null } = {}) {
   const normalizedName = normalizeTagName(name);
   const id = createTagId();
   const slug = createTagSlug(normalizedName, id);
   const nameKey = createTagNameKey(normalizedName);
   const normalizedColor = normalizeTagColor(color);
+  const normalizedAmount = normalizeTagAmount(amount);
   const timestamp = new Date().toISOString();
   const db = await getResultsDatabase();
 
   try {
     await db.runAsync(
       `INSERT INTO ${TAGS_TABLE_NAME}
-        (id, name, slug, name_key, color, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?)`,
-      [id, normalizedName, slug, nameKey, normalizedColor, timestamp, timestamp]
+        (id, name, slug, name_key, color, created_at, updated_at, amount)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+      [
+        id,
+        normalizedName,
+        slug,
+        nameKey,
+        normalizedColor,
+        timestamp,
+        timestamp,
+        normalizedAmount,
+      ]
     );
   } catch (error) {
     rethrowConstraint(error, normalizedName);
@@ -56,6 +69,7 @@ export async function createTag({ name, color = null } = {}) {
     name: normalizedName,
     slug,
     color: normalizedColor,
+    amount: normalizedAmount,
     created_at: timestamp,
     updated_at: timestamp,
   });
@@ -64,7 +78,7 @@ export async function createTag({ name, color = null } = {}) {
 export async function getTags() {
   const db = await getResultsDatabase();
   const rows = await db.getAllAsync(
-    `SELECT id, name, slug, color, created_at, updated_at
+    `SELECT id, name, slug, color, created_at, updated_at, amount
      FROM ${TAGS_TABLE_NAME}
      ORDER BY name COLLATE NOCASE, id`
   );
@@ -75,6 +89,7 @@ export async function getTagsWithUsageCounts(taggableType = 'collection_item') {
   const db = await getResultsDatabase();
   const rows = await db.getAllAsync(
     `SELECT tags.id, tags.name, tags.slug, tags.color, tags.created_at, tags.updated_at,
+       tags.amount,
        COUNT(DISTINCT taggables.taggable_id) AS usage_count
      FROM ${TAGS_TABLE_NAME} AS tags
      LEFT JOIN taggables
@@ -106,19 +121,21 @@ export async function renameTag(tagId, name) {
   }
 
   const row = await db.getFirstAsync(
-    `SELECT id, name, slug, color, created_at, updated_at
+    `SELECT id, name, slug, color, created_at, updated_at, amount
      FROM ${TAGS_TABLE_NAME} WHERE id = ?`,
     [tagId]
   );
   return row ? rowToTag(row) : null;
 }
 
-export async function updateTag(tagId, { name, color } = {}) {
+export async function updateTag(tagId, { name, color, amount } = {}) {
   if (typeof tagId !== 'string' || !tagId.trim()) throw new Error('A tag ID is required.');
   const normalizedName = normalizeTagName(name);
   const nameKey = createTagNameKey(normalizedName);
   const slug = createTagSlug(normalizedName, tagId);
   const normalizedColor = normalizeTagColor(color);
+  const shouldUpdateAmount = amount !== undefined;
+  const normalizedAmount = shouldUpdateAmount ? normalizeTagAmount(amount) : null;
   const db = await getResultsDatabase();
   let updated = false;
 
@@ -126,9 +143,19 @@ export async function updateTag(tagId, { name, color } = {}) {
     await db.withExclusiveTransactionAsync(async (txn) => {
       const result = await txn.runAsync(
         `UPDATE ${TAGS_TABLE_NAME}
-         SET name = ?, name_key = ?, slug = ?, color = ?, updated_at = ?
+         SET name = ?, name_key = ?, slug = ?, color = ?,
+           amount = CASE WHEN ? = 1 THEN ? ELSE amount END, updated_at = ?
          WHERE id = ?`,
-        [normalizedName, nameKey, slug, normalizedColor, new Date().toISOString(), tagId]
+        [
+          normalizedName,
+          nameKey,
+          slug,
+          normalizedColor,
+          shouldUpdateAmount ? 1 : 0,
+          normalizedAmount,
+          new Date().toISOString(),
+          tagId,
+        ]
       );
       updated = Number(result?.changes ?? 0) > 0;
     });
@@ -138,7 +165,7 @@ export async function updateTag(tagId, { name, color } = {}) {
   if (!updated) return null;
 
   const row = await db.getFirstAsync(
-    `SELECT id, name, slug, color, created_at, updated_at
+    `SELECT id, name, slug, color, created_at, updated_at, amount
      FROM ${TAGS_TABLE_NAME} WHERE id = ?`,
     [tagId]
   );
@@ -156,7 +183,7 @@ export async function updateTagColor(tagId, color) {
   if (Number(result?.changes ?? 0) === 0) return null;
 
   const row = await db.getFirstAsync(
-    `SELECT id, name, slug, color, created_at, updated_at
+    `SELECT id, name, slug, color, created_at, updated_at, amount
      FROM ${TAGS_TABLE_NAME} WHERE id = ?`,
     [tagId]
   );

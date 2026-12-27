@@ -1,5 +1,43 @@
 export const MAX_TAG_NAME_LENGTH = 40;
 const HEX_COLOR_PATTERN = /^#[\da-f]{6}$/i;
+const DECIMAL_AMOUNT_PATTERN = /^(?:\d+\.?\d*|\.\d+)$/;
+
+export function getTagAmountError(value) {
+  if (value === null || value === undefined || (typeof value === 'string' && !value.trim())) {
+    return '';
+  }
+
+  if (typeof value === 'number') {
+    return Number.isFinite(value) && value >= 0
+      ? ''
+      : 'Enter a valid amount of zero or more.';
+  }
+  if (typeof value !== 'string') return 'Enter a valid amount of zero or more.';
+
+  const normalizedValue = value.trim();
+  const amount = Number(normalizedValue);
+  if (
+    !DECIMAL_AMOUNT_PATTERN.test(normalizedValue) ||
+    !Number.isFinite(amount) ||
+    amount < 0
+  ) {
+    return 'Enter a valid amount of zero or more.';
+  }
+  return '';
+}
+
+export function normalizeTagAmount(value) {
+  if (value === null || value === undefined || (typeof value === 'string' && !value.trim())) {
+    return null;
+  }
+  const error = getTagAmountError(value);
+  if (error) throw new Error(error);
+  return Number(typeof value === 'string' ? value.trim() : value);
+}
+
+export function parseTagAmount(value) {
+  return normalizeTagAmount(value);
+}
 
 export function isValidTagColor(color) {
   return typeof color === 'string' && HEX_COLOR_PATTERN.test(color.trim());

@@ -24,6 +24,7 @@ import {
 } from '@/features/results/database/results-schema';
 import { BACKUP_DATABASE_VERSION, BACKUP_TABLES, clearLocalDatabase } from '../backup-database';
 import {
+  LEGACY_TAGS_TABLE_COLUMNS,
   TAGGABLES_TABLE_COLUMNS,
   TAGS_TABLE_COLUMNS,
 } from '@/features/tags/database/tags-schema';
@@ -154,6 +155,7 @@ function tagRow(overrides = {}) {
     color: '#D9A441',
     created_at: '2026-01-03T00:00:00.000Z',
     updated_at: '2026-01-03T00:00:00.000Z',
+    amount: null,
     ...overrides,
   };
 }
@@ -332,7 +334,7 @@ describe('backup service', () => {
     __dbState.metadata.set('display_limit', '200');
     const collectionRow = seedCollection(ENTRY);
     __dbState.collectionMetadata.set('collection_legacy_imported', 'true');
-    const tag = tagRow();
+    const tag = tagRow({ amount: 100 });
     const assignment = taggableRow();
     __dbState.tags.set(tag.id, tag);
     __dbState.taggables.set(
@@ -354,7 +356,7 @@ describe('backup service', () => {
     const backup = await createBackup();
 
     expect(backup.app).toBe(APP_ID);
-    expect(backup.version).toBe(4);
+    expect(backup.version).toBe(5);
     expect(backup.data.library).toEqual(LIBRARY);
     expect(backup.data.settings).toEqual({ version: 1, themeMode: 'light' });
     expect(backup.data.database.tables.results_v2.rows).toHaveLength(2);
@@ -587,6 +589,41 @@ describe('backup service', () => {
     ]);
   });
 
+  it('imports version 4 tag rows without Amount as null', () => {
+    const legacy = backupDocument({
+      database: databasePayload({ tags: [tagRow()] }),
+    });
+    legacy.version = 4;
+    legacy.schemaVersion = 13;
+    legacy.data.database.version = 4;
+    legacy.data.database.schemaVersion = 13;
+    legacy.data.database.tables.tags = {
+      table: 'tags',
+      columns: LEGACY_TAGS_TABLE_COLUMNS,
+      rows: [
+        LEGACY_TAGS_TABLE_COLUMNS.map((column) => tagRow()[column] ?? null),
+      ],
+    };
+
+    const parsed = parseBackup(JSON.stringify(legacy));
+
+    expect(parsed.valid).toBe(true);
+    expect(parsed.backup.data.database.tables.tags.columns).toEqual(TAGS_TABLE_COLUMNS);
+    expect(parsed.backup.data.database.tables.tags.rows[0][TAGS_TABLE_COLUMNS.indexOf('amount')])
+      .toBeNull();
+  });
+
+  it('normalizes imported Amount values to numbers', () => {
+    const legacyAmount = tagRow({ amount: '50.50' });
+    const parsed = parseBackup(JSON.stringify(backupDocument({
+      database: databasePayload({ tags: [legacyAmount] }),
+    })));
+
+    expect(parsed.valid).toBe(true);
+    const amountIndex = TAGS_TABLE_COLUMNS.indexOf('amount');
+    expect(parsed.backup.data.database.tables.tags.rows[0][amountIndex]).toBe(50.5);
+  });
+
   it('rejects invalid and incompatible files', () => {
     expect(parseBackup('{')).toEqual({
       valid: false,
@@ -597,8 +634,8 @@ describe('backup service', () => {
     );
     expect(parseBackup(JSON.stringify({
       ...backupDocument(),
-      version: 5,
-    })).error).toBe('Unsupported backup version: 5.');
+      version: 6,
+    })).error).toBe('Unsupported backup version: 6.');
     expect(parseBackup(JSON.stringify({
       ...backupDocument(),
       app: 'other-app',
@@ -627,6 +664,7 @@ describe('backup service', () => {
       is_favorite: 0,
     });
 
+    const importedTag = tagRow({ amount: 50.5 });
     const incoming = parseDocument(backupDocument({
       database: databasePayload({
         results: [resultRow({ numbers: '007' })],
@@ -634,7 +672,7 @@ describe('backup service', () => {
         resultMetadata: [{ key: 'display_limit', value: '200' }],
         collection: [buildCollectionRow(ENTRY)],
         collectionMetadata: [{ key: 'collection_legacy_imported', value: 'true' }],
-        tags: [tagRow()],
+        tags: [importedTag],
         taggables: [taggableRow()],
       }),
     }));
@@ -647,7 +685,7 @@ describe('backup service', () => {
     expect(__dbState.metadata.get('display_limit')).toBe('200');
     expect([...__dbState.collectionRows.values()][0].combination).toBe('007');
     expect(__dbState.collectionMetadata.get('collection_legacy_imported')).toBe('true');
-    expect(__dbState.tags.get('tag-doubles')).toEqual(tagRow());
+    expect(__dbState.tags.get('tag-doubles')).toEqual(importedTag);
     expect(__dbState.taggables.get('tag-doubles\u0000collection_item\u0000entry-007')).toEqual(
       taggableRow()
     );

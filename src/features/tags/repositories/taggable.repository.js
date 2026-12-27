@@ -1,5 +1,8 @@
 import { getResultsDatabase } from '@/features/results/database/results-database';
-import { normalizeTagReference } from '@/features/tags/utils/tag-validation';
+import {
+  normalizeTagReference,
+  parseTagAmount,
+} from '@/features/tags/utils/tag-validation';
 
 const IDENTIFIER_PATTERN = /^[a-z_][a-z0-9_]*$/;
 const SQLITE_PARAMETER_BATCH_SIZE = 400;
@@ -93,7 +96,8 @@ async function resolveRequestedTagIds(db, identifiers) {
 
 async function readTagsForEntity(db, type, id) {
   const rows = await db.getAllAsync(
-    `SELECT tags.id, tags.name, tags.slug, tags.color, tags.created_at, tags.updated_at
+    `SELECT tags.id, tags.name, tags.slug, tags.color, tags.created_at, tags.updated_at,
+       tags.amount
      FROM taggables
      JOIN tags ON tags.id = taggables.tag_id
      WHERE taggables.taggable_type = ? AND taggables.taggable_id = ?
@@ -105,6 +109,7 @@ async function readTagsForEntity(db, type, id) {
     name: row.name,
     slug: row.slug,
     color: row.color ?? null,
+    amount: parseTagAmount(row.amount),
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   }));
@@ -128,7 +133,7 @@ export async function getTagsForEntities(type, entityIds) {
     const placeholders = batch.map(() => '?').join(', ');
     const rows = await db.getAllAsync(
       `SELECT taggables.taggable_id, tags.id, tags.name, tags.slug, tags.color,
-         tags.created_at, tags.updated_at
+         tags.created_at, tags.updated_at, tags.amount
        FROM taggables
        JOIN tags ON tags.id = taggables.tag_id
        WHERE taggables.taggable_type = ? AND taggables.taggable_id IN (${placeholders})
@@ -141,6 +146,7 @@ export async function getTagsForEntities(type, entityIds) {
         name: row.name,
         slug: row.slug,
         color: row.color ?? null,
+        amount: parseTagAmount(row.amount),
         createdAt: row.created_at,
         updatedAt: row.updated_at,
       });

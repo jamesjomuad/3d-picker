@@ -67,6 +67,7 @@ const TAG_COLUMNS = [
   'color',
   'created_at',
   'updated_at',
+  'amount',
 ];
 
 const TAGGABLE_COLUMNS = [
@@ -271,6 +272,11 @@ function applyImplementations() {
       state.schemaObjects.delete('idx_results_slot');
       state.schemaObjects.delete('idx_results_source_id');
       state.rows.clear();
+    }
+    if (/ALTER TABLE tags ADD COLUMN amount REAL/i.test(sql)) {
+      for (const [id, tag] of state.tags) {
+        if (tag.amount === undefined) state.tags.set(id, { ...tag, amount: null });
+      }
     }
     for (const match of sql.matchAll(
       /CREATE\s+(?:UNIQUE\s+)?(?:TABLE|INDEX)\s+IF\s+NOT\s+EXISTS\s+([^\s(]+)/gi
@@ -634,9 +640,15 @@ function applyImplementations() {
       } else {
         tags.sort((a, b) => String(a.id).localeCompare(String(b.id)));
       }
-      if (/SELECT id, name, slug, color, created_at, updated_at/i.test(sql)) {
-        return tags.map(({ id, name, slug, color, created_at, updated_at }) => ({
-          id, name, slug, color, created_at, updated_at,
+      if (/SELECT id, name, slug, color, created_at, updated_at, amount/i.test(sql)) {
+        return tags.map(({ id, name, slug, color, created_at, updated_at, amount }) => ({
+          id,
+          name,
+          slug,
+          color,
+          created_at,
+          updated_at,
+          amount: amount ?? null,
         }));
       }
       return tags.map((tag) => ({ ...tag }));
@@ -734,7 +746,7 @@ function applyImplementations() {
         .map((row) => ({ id: row.id }));
     }
 
-    if (/SELECT id, name, slug, name_key, color, created_at, updated_at FROM tags/i.test(sql)) {
+    if (/SELECT id, name, slug, name_key, color, created_at, updated_at, amount FROM tags/i.test(sql)) {
       return [...state.tags.values()]
         .sort((a, b) => String(a.id).localeCompare(String(b.id)))
         .map((row) => ({ ...row }));
@@ -1015,6 +1027,7 @@ function applyImplementations() {
         ?.split(',')
         .map((column) => column.trim()) ?? TAG_COLUMNS;
       const row = Object.fromEntries(columns.map((column, index) => [column, params[index] ?? null]));
+      row.amount ??= null;
       const duplicate = [...state.tags.values()].some((tag) =>
         tag.id === row.id ||
         tag.slug === row.slug ||
@@ -1028,15 +1041,23 @@ function applyImplementations() {
       return { changes: 1 };
     }
 
-    if (/UPDATE tags\s+SET name = \?, name_key = \?, slug = \?, color = \?, updated_at = \?/i.test(sql)) {
-      const [name, nameKey, slug, color, updatedAt, id] = params;
+    if (/UPDATE tags\s+SET name = \?, name_key = \?, slug = \?, color = \?,\s+amount = CASE WHEN \? = 1 THEN \? ELSE amount END, updated_at = \?/i.test(sql)) {
+      const [name, nameKey, slug, color, shouldUpdateAmount, amount, updatedAt, id] = params;
       const existing = state.tags.get(id);
       if (!existing) return { changes: 0 };
       const duplicate = [...state.tags.values()].some((tag) =>
         tag.id !== id && (tag.slug === slug || tag.name_key === nameKey)
       );
       if (duplicate) throw new Error('UNIQUE constraint failed: tags.name_key');
-      state.tags.set(id, { ...existing, name, name_key: nameKey, slug, color, updated_at: updatedAt });
+      state.tags.set(id, {
+        ...existing,
+        name,
+        name_key: nameKey,
+        slug,
+        color,
+        amount: shouldUpdateAmount ? amount : existing.amount ?? null,
+        updated_at: updatedAt,
+      });
       return { changes: 1 };
     }
 

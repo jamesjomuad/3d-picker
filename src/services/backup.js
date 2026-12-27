@@ -1,10 +1,10 @@
 /**
  * Local backup documents
  *
- * Version 3 backups contain every local persistence source: the board library
+ * Current backups contain every local persistence source: the board library
  * and settings (AsyncStorage documents) plus raw rows from the shared Results
- * and Collection SQLite database. Versions 1 and 2 are still readable and are
- * migrated in memory; absent categories stay untouched on import.
+ * and Collection SQLite database. Versions 1 through 5 are still readable and
+ * are migrated in memory; absent categories stay untouched on import.
  *
  * Import is strict. Every file must pass the same structural checks the app's
  * storage services enforce before a caller may preview, restore or merge it.
@@ -31,11 +31,13 @@ import {
 } from '@/services/settings-storage';
 import { validateBoard } from '@/utils/board-validation';
 import {
+  LEGACY_TAGS_TABLE_COLUMNS,
   TAGGABLES_TABLE_COLUMNS,
   TAGGABLES_TABLE_NAME,
   TAGS_TABLE_COLUMNS,
   TAGS_TABLE_NAME,
 } from '@/features/tags/database/tags-schema';
+import { normalizeTagAmount } from '@/features/tags/utils/tag-validation';
 
 import {
   BACKUP_DATABASE_VERSION,
@@ -47,8 +49,8 @@ import {
 
 export const APP_ID = '3d-picker';
 export const BACKUP_FORMAT = '3d-picker-backup';
-export const BACKUP_VERSION = 4;
-export const SUPPORTED_BACKUP_VERSIONS = Object.freeze([1, 2, 3, 4]);
+export const BACKUP_VERSION = 5;
+export const SUPPORTED_BACKUP_VERSIONS = Object.freeze([1, 2, 3, 4, 5]);
 
 const LEGACY_RESULTS_COLUMNS_V1 = LEGACY_RESULTS_TABLE_COLUMNS.filter(
   (column) => !['original_combination', 'corrected_combination', 'is_manually_corrected'].includes(column)
@@ -89,6 +91,46 @@ function normalizeCollectionTable(table, spec) {
       })
     ),
   });
+}
+
+function normalizeTagsTable(table, spec) {
+  let compatibleTable = table;
+  const isLegacyColumns = Array.isArray(table?.columns)
+    && table.columns.length === LEGACY_TAGS_TABLE_COLUMNS.length
+    && table.columns.every((column, index) => column === LEGACY_TAGS_TABLE_COLUMNS[index]);
+  if (isLegacyColumns) {
+    compatibleTable = {
+      table: table.table,
+      columns: spec.columns,
+      rows: Array.isArray(table.rows)
+        ? table.rows.map((row) => (Array.isArray(row) ? [...row, null] : row))
+        : table.rows,
+    };
+  } else if (
+    Array.isArray(table?.columns) &&
+    table.columns.length === spec.columns.length &&
+    table.columns.every((column, index) => column === spec.columns[index]) &&
+    Array.isArray(table.rows)
+  ) {
+    const amountIndex = spec.columns.indexOf('amount');
+    compatibleTable = {
+      ...table,
+      rows: table.rows.map((row) => {
+        if (!Array.isArray(row) || row.length !== spec.columns.length) return row;
+        const normalizedRow = [...row];
+        try {
+          normalizedRow[amountIndex] = normalizeTagAmount(normalizedRow[amountIndex]);
+        } catch {
+          return row;
+        }
+        return normalizedRow;
+      }),
+    };
+  }
+
+  const error = tableError('tags', spec, compatibleTable);
+  if (error) return { error };
+  return { table: normalizeTable(compatibleTable) };
 }
 
 export { serializeBackup };
@@ -254,6 +296,13 @@ function tableError(name, spec, table) {
     if (row.some((value) => !isBackupCell(value))) {
       return `Backup table ${name} contains an unsupported value.`;
     }
+    if (name === 'tags') {
+      try {
+        normalizeTagAmount(row[spec.columns.indexOf('amount')]);
+      } catch {
+        return 'Backup contains an invalid tag amount.';
+      }
+    }
 
     if (name === 'results_v2') {
       const field = (column) => row[spec.columns.indexOf(column)];
@@ -400,7 +449,7 @@ function normalizeTable(table) {
 function parseDatabase(database) {
   if (
     !isPlainObject(database)
-    || ![1, 2, 3, BACKUP_DATABASE_VERSION].includes(database.version)
+    || ![1, 2, 3, 4, BACKUP_DATABASE_VERSION].includes(database.version)
   ) {
     return { error: 'The backup database format is invalid.' };
   }
@@ -461,6 +510,12 @@ function parseDatabase(database) {
         columns: spec.columns,
         rows: [],
       });
+      continue;
+    }
+    if (name === 'tags') {
+      const normalized = normalizeTagsTable(sourceTable, spec);
+      if (normalized.error) return { error: normalized.error };
+      tables[name] = normalized.table;
       continue;
     }
     if (name === 'collection_items') {

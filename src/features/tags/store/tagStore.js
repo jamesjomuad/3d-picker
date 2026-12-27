@@ -11,7 +11,8 @@ function sameTags(left, right) {
     const other = right[index];
     return tag.id === other.id && tag.name === other.name && tag.slug === other.slug &&
       tag.color === other.color && tag.createdAt === other.createdAt &&
-      tag.updatedAt === other.updatedAt;
+      tag.updatedAt === other.updatedAt &&
+      tag.amount === other.amount;
   });
 }
 

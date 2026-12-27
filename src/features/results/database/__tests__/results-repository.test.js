@@ -127,7 +127,7 @@ describe('results database initialization', () => {
     expect(sql).toContain('idx_results_game_code');
     expect(sql).toContain('idx_results_slot');
     expect(sql).toContain('CREATE UNIQUE INDEX IF NOT EXISTS idx_results_source_id');
-    expect(__dbState.userVersion).toBe(13);
+    expect(__dbState.userVersion).toBe(14);
     expect(sql).toContain('CREATE TABLE IF NOT EXISTS results_v2');
     expect(sql).toContain('CREATE TABLE IF NOT EXISTS result_corrections');
     expect(sql).toContain('CREATE TABLE IF NOT EXISTS result_manual_entries');
@@ -176,7 +176,7 @@ describe('results database initialization', () => {
     });
     expect(__dbState.rows.has(source.id)).toBe(false);
     expect(__dbState.schemaObjects.has('lotto_results')).toBe(false);
-    expect(__dbState.userVersion).toBe(13);
+    expect(__dbState.userVersion).toBe(14);
   });
 
   it('keeps the legacy table when any record is not present in the v2 table', async () => {
@@ -240,7 +240,27 @@ describe('results database initialization', () => {
     const sql = __database.execAsync.mock.calls.map(([statement]) => statement).join('\n');
     expect(sql).toContain('CREATE TABLE IF NOT EXISTS tags');
     expect(sql).toContain('CREATE TABLE IF NOT EXISTS taggables');
-    expect(__dbState.userVersion).toBe(13);
+    expect(__dbState.userVersion).toBe(14);
+  });
+
+  it('adds an empty Amount value to existing tags during schema migration', async () => {
+    __dbState.userVersion = 13;
+    __dbState.tags.set('legacy-tag', {
+      id: 'legacy-tag',
+      name: 'Legacy',
+      slug: 'legacy',
+      name_key: 'legacy',
+      color: null,
+      created_at: '2026-01-01T00:00:00.000Z',
+      updated_at: '2026-01-01T00:00:00.000Z',
+    });
+
+    await getResultsDatabase();
+
+    expect(__dbState.tags.get('legacy-tag').amount).toBeNull();
+    expect(__dbState.userVersion).toBe(14);
+    expect(__database.execAsync.mock.calls.map(([statement]) => statement).join('\n'))
+      .toContain('ALTER TABLE tags ADD COLUMN amount REAL');
   });
 
   it('copies valid legacy rows and recoverable corrections without changing legacy data', async () => {
@@ -315,7 +335,7 @@ describe('results database initialization', () => {
     expect(__dbState.resultsV2.size).toBe(1);
     expect(__dbState.schemaObjects.has('lotto_results')).toBe(false);
     expect(__dbState.rows.size).toBe(0);
-    expect(__dbState.userVersion).toBe(13);
+    expect(__dbState.userVersion).toBe(14);
   });
 });
 

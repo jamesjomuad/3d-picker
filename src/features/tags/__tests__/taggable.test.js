@@ -62,15 +62,62 @@ describe('reusable Tag and Taggable API', () => {
     ]);
   });
 
+  it('stores Amount as a number, preserves it on metadata edits, and reloads it', async () => {
+    const tag = await Tag.create({
+      name: 'Morning',
+      amount: '100',
+    });
+    expect(tag.amount).toBe(100);
+
+    const updated = await Tag.update(tag.id, {
+      name: 'Morning',
+      color: null,
+      amount: '50.50',
+    });
+    expect(updated.amount).toBe(50.5);
+
+    await Tag.update(tag.id, { name: 'Updated Morning', color: null });
+    const withoutAmount = await Tag.create({ name: 'No Amount' });
+    resetResultsDatabaseForTests();
+
+    expect(await Tag.getAll()).toEqual(expect.arrayContaining([
+      expect.objectContaining({
+        id: tag.id,
+        name: 'Updated Morning',
+        amount: 50.5,
+      }),
+      expect.objectContaining({ id: withoutAmount.id, amount: null }),
+    ]));
+    const clearedAmount = await Tag.update(tag.id, {
+      name: 'Updated Morning',
+      color: null,
+      amount: null,
+    });
+    expect(clearedAmount.amount).toBeNull();
+    await expect(Tag.create({
+      name: 'Invalid Amount',
+      amount: '-1',
+    })).rejects.toThrow(/valid amount/i);
+    await expect(Tag.create({
+      name: 'Non-numeric Amount',
+      amount: 'not a number',
+    })).rejects.toThrow(/valid amount/i);
+    const zeroAmount = await Tag.create({ name: 'Zero Amount', amount: '0' });
+    expect(zeroAmount.amount).toBe(0);
+  });
+
   it('attaches, detaches, and syncs by either tag ID or normalized slug', async () => {
     await save('one', '001');
-    const first = await Tag.create({ name: 'Normal' });
+    const first = await Tag.create({ name: 'Normal', amount: 100 });
     const second = await Tag.create({ name: 'Lucky' });
 
     await Taggable.attach('collection_item', 'one', ['normal', first.id, 'lucky']);
     expect(__dbState.taggables.size).toBe(2);
     expect(await Taggable.getTags('collection_item', 'one')).toEqual(
-      expect.arrayContaining([expect.objectContaining({ id: first.id }), expect.objectContaining({ id: second.id })])
+      expect.arrayContaining([
+        expect.objectContaining({ id: first.id, amount: 100 }),
+        expect.objectContaining({ id: second.id }),
+      ])
     );
 
     await expect(

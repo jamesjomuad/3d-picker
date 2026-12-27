@@ -119,32 +119,58 @@ export function buildSelectedBasketShareText(entries) {
 }
 
 /**
- * Plain-text clipboard format for selected Collection entries: one combination
- * per line, followed by its assigned tags when present.
+ * Plain-text clipboard format for selected Collection entries with assigned
+ * tags, per-combination totals and a grand total for bulk copies.
  *
  * The caller supplies only selected entries, in Collection display order.
  * Tag assignments are keyed by entry ID, so tags never bleed between picks.
  * Digits stay strings so leading zeros survive.
  *
  * @param {Array<{ digits: string }>} entries
- * @param {Object<string, Array<{ name: string }>>} [tagsByEntryId]
+ * @param {Object<string, Array<{ id?: string, name: string, amount?: number | null }>>} [tagsByEntryId]
  * @returns {string}
  */
 export function buildBasketCopyText(entries, tagsByEntryId = {}) {
-  return entries.map((entry) => {
+  if (entries.length === 0) return '';
+
+  const copiedEntries = entries.map((entry) => {
     const tags = typeof entry.id === 'string' ? tagsByEntryId[entry.id] : null;
     const seenNames = new Set();
-    const tagNames = [];
+    const seenIds = new Set();
+    const tagLabels = [];
+    let total = 0;
 
     for (const tag of Array.isArray(tags) ? tags : []) {
       if (typeof tag?.name !== 'string' || !tag.name.trim()) continue;
       const name = tag.name.trim();
       const normalizedName = name.toLowerCase();
-      if (seenNames.has(normalizedName)) continue;
+      if (
+        seenNames.has(normalizedName) ||
+        (typeof tag.id === 'string' && seenIds.has(tag.id))
+      ) continue;
       seenNames.add(normalizedName);
-      tagNames.push(name);
+      if (typeof tag.id === 'string') seenIds.add(tag.id);
+
+      const amount = tag.amount;
+      if (typeof amount === 'number' && Number.isFinite(amount) && amount >= 0) {
+        total = Number((total + amount).toPrecision(15));
+        tagLabels.push(`${name}: ${String(amount)}`);
+      } else {
+        tagLabels.push(name);
+      }
     }
 
-    return `${entry.digits}${tagNames.length ? ` (${tagNames.join(', ')})` : ''}`;
-  }).join('\n');
+    return {
+      line: `${entry.digits}${tagLabels.length ? ` (${tagLabels.join(', ')})` : ''} = ${String(total)}`,
+      total,
+    };
+  });
+  const lines = copiedEntries.map((entry) => entry.line);
+  if (copiedEntries.length === 1) return lines[0];
+
+  const grandTotal = copiedEntries.reduce(
+    (total, entry) => Number((total + entry.total).toPrecision(15)),
+    0
+  );
+  return `${lines.join('\n')}\n\nGrand Total: ${String(grandTotal)}`;
 }

@@ -48,10 +48,10 @@ beforeEach(() => {
 });
 
 describe('collection repository', () => {
-  it('creates the shared schema at version 13 with Results, Collection and tag tables', async () => {
+  it('creates the shared schema at version 14 with Results, Collection and tag tables', async () => {
     await getCollectionSnapshot();
 
-    expect(__dbState.userVersion).toBe(13);
+    expect(__dbState.userVersion).toBe(14);
     expect(CREATE_COLLECTION_TABLE_SQL).toContain('CREATE TABLE IF NOT EXISTS collection_items');
     expect(COLLECTION_MIGRATION_STATEMENTS.join('\n')).toContain(
       'idx_collection_favorite_added_at'
@@ -93,7 +93,7 @@ describe('collection repository', () => {
 
     const snapshot = await getCollectionSnapshot();
 
-    expect(__dbState.userVersion).toBe(13);
+    expect(__dbState.userVersion).toBe(14);
     expect(snapshot).toMatchObject({
       entries: [
         {
@@ -214,6 +214,21 @@ describe('collection repository', () => {
       added_at: timestamp,
       updated_at: timestamp,
     });
+  });
+
+  it('retries a Collection snapshot after a transient SQLite busy error', async () => {
+    await getCollectionSnapshot();
+    __database.getAllAsync.mockClear();
+    __database.getAllAsync.mockRejectedValueOnce(
+      new Error('Error code 5: database is locked')
+    );
+
+    await expect(getCollectionSnapshot()).resolves.toMatchObject({
+      entries: [],
+      totalCount: 0,
+    });
+
+    expect(__database.getAllAsync).toHaveBeenCalledTimes(2);
   });
 
   it('replaces selected digits atomically, skips conflicts and preserves metadata across reopen', async () => {

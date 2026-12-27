@@ -143,7 +143,7 @@ describe('buildBasketCopyText', () => {
       { digits: '789' },
     ]);
 
-    expect(text).toBe(['123', '456', '789'].join('\n'));
+    expect(text).toBe(['123 = 0', '456 = 0', '789 = 0', '', 'Grand Total: 0'].join('\n'));
     expect(text).not.toContain('3D Picker');
     expect(text).not.toContain('Coordinates');
     expect(text).not.toContain('2026');
@@ -156,7 +156,7 @@ describe('buildBasketCopyText', () => {
       { digits: '700' },
     ]);
 
-    expect(text).toBe(['007', '070', '700'].join('\n'));
+    expect(text).toBe(['007 = 0', '070 = 0', '700 = 0', '', 'Grand Total: 0'].join('\n'));
   });
 
   it("adds only each entry's assigned tags and skips duplicates", () => {
@@ -176,7 +176,112 @@ describe('buildBasketCopyText', () => {
       }
     );
 
-    expect(text).toBe(['247 (Morning, Favorite)', '158 (Evening)', '259'].join('\n'));
+    expect(text).toBe([
+      '247 (Morning, Favorite) = 0',
+      '158 (Evening) = 0',
+      '259 = 0',
+      '',
+      'Grand Total: 0',
+    ].join('\n'));
+  });
+
+  it('includes assigned numeric amounts and a total for a single combination', () => {
+    const text = buildBasketCopyText(
+      [{ id: 'one', digits: '247' }],
+      {
+        one: [
+          {
+            id: 'morning',
+            name: 'Morning',
+            amount: 100,
+          },
+          {
+            id: 'evening',
+            name: 'Evening',
+            amount: 50.5,
+          },
+        ],
+      }
+    );
+
+    expect(text).toBe('247 (Morning: 100, Evening: 50.5) = 150.5');
+  });
+
+  it('calculates per-combination and grand totals for bulk copies', () => {
+    const text = buildBasketCopyText(
+      [
+        { id: 'one', digits: '247' },
+        { id: 'two', digits: '158' },
+        { id: 'three', digits: '259' },
+      ],
+      {
+        one: [
+          {
+            id: 'morning',
+            name: 'Morning',
+            amount: 100,
+          },
+          {
+            id: 'evening',
+            name: 'Evening',
+            amount: 50,
+          },
+        ],
+        two: [{
+          id: 'morning',
+          name: 'Morning',
+          amount: 100,
+        }],
+        three: [{
+          id: 'evening',
+          name: 'Evening',
+          amount: 50,
+        }],
+      }
+    );
+
+    expect(text).toBe([
+      '247 (Morning: 100, Evening: 50) = 150',
+      '158 (Morning: 100) = 100',
+      '259 (Evening: 50) = 50',
+      '',
+      'Grand Total: 300',
+    ].join('\n'));
+  });
+
+  it('keeps amount-less tags visible and counts a repeated tag only once', () => {
+    const text = buildBasketCopyText(
+      [{ id: 'one', digits: '007' }],
+      {
+        one: [
+          {
+            id: 'morning',
+            name: 'Morning',
+            amount: 100,
+          },
+          {
+            id: 'morning',
+            name: 'Morning',
+            amount: 100,
+          },
+          { id: 'daily', name: 'Daily' },
+        ],
+      }
+    );
+
+    expect(text).toBe('007 (Morning: 100, Daily) = 100');
+  });
+
+  it('sums decimal amounts without floating-point artifacts', () => {
+    const text = buildBasketCopyText(
+      [{ id: 'one', digits: '123' }, { id: 'two', digits: '456' }],
+      {
+        one: [{ name: 'One', amount: 0.1 }],
+        two: [{ name: 'Two', amount: 0.2 }],
+      }
+    );
+
+    expect(text).toBe('123 (One: 0.1) = 0.1\n456 (Two: 0.2) = 0.2\n\nGrand Total: 0.3');
   });
 
   it('returns an empty string for an empty list', () => {

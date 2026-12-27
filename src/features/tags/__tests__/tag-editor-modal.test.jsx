@@ -79,14 +79,14 @@ describe('TagEditorModal custom colors', () => {
 
   it('creates a tag with an applied custom color', async () => {
     const { tree, onSave } = await renderEditor();
-    act(() => tree.root.findByType(Input).props.onChangeText('Coral'));
+    act(() => tree.root.findByProps({ label: 'Tag name' }).props.onChangeText('Coral'));
     openCustomColorPicker(tree);
     act(() => tree.root.findByType(Input).props.onChangeText('#FF5733'));
     await act(async () => findButton(tree, 'Apply').props.onPress());
 
     await act(async () => findButton(tree, 'Save').props.onPress());
 
-    expect(onSave).toHaveBeenCalledWith({ name: 'Coral', color: '#FF5733' });
+    expect(onSave).toHaveBeenCalledWith({ name: 'Coral', color: '#FF5733', amount: null });
     expect(await loadRecentTagColors()).toEqual(['#FF5733']);
     act(() => tree.unmount());
   });
@@ -101,7 +101,11 @@ describe('TagEditorModal custom colors', () => {
     await act(async () => findButton(tree, 'Apply').props.onPress());
     await act(async () => findButton(tree, 'Save').props.onPress());
 
-    expect(onSave).toHaveBeenCalledWith({ name: 'Existing', color: '#ABCDEF' });
+    expect(onSave).toHaveBeenCalledWith({
+      name: 'Existing',
+      color: '#ABCDEF',
+      amount: null,
+    });
     act(() => tree.unmount());
   });
 
@@ -119,7 +123,11 @@ describe('TagEditorModal custom colors', () => {
 
     act(() => findButton(tree, 'Cancel').props.onPress());
     await act(async () => findButton(tree, 'Save').props.onPress());
-    expect(onSave).toHaveBeenCalledWith({ name: 'Existing', color: '#123456' });
+    expect(onSave).toHaveBeenCalledWith({
+      name: 'Existing',
+      color: '#123456',
+      amount: null,
+    });
     expect(await loadRecentTagColors()).toEqual([]);
     act(() => tree.unmount());
   });
@@ -141,6 +149,49 @@ describe('TagEditorModal custom colors', () => {
       accessibilityLabel: 'Selected color preview #AABBCC',
     })).toBeDefined();
     expect(await loadRecentTagColors()).toEqual(['#AABBCC']);
+    act(() => tree.unmount());
+  });
+
+  it('creates a tag with an optional decimal Amount as a number', async () => {
+    const { tree, onSave } = await renderEditor();
+    act(() => tree.root.findByProps({ label: 'Tag name' }).props.onChangeText('Morning'));
+    const amountInput = tree.root.findByProps({ label: 'Amount' });
+    expect(amountInput.props.keyboardType).toBe('decimal-pad');
+    act(() => amountInput.props.onChangeText('50.50'));
+    await act(async () => findButton(tree, 'Save').props.onPress());
+
+    expect(onSave).toHaveBeenCalledWith({
+      name: 'Morning',
+      color: null,
+      amount: 50.5,
+    });
+    act(() => tree.unmount());
+  });
+
+  it('edits a tag Amount and rejects invalid input inline', async () => {
+    const tag = {
+      id: 'tag-1',
+      name: 'Morning',
+      color: null,
+      amount: 100,
+    };
+    const { tree, onSave } = await renderEditor({ tag });
+    const amountInput = tree.root.findByProps({ label: 'Amount' });
+    act(() => amountInput.props.onChangeText('-1'));
+    expect(tree.root.findByProps({ label: 'Amount' }).props.error)
+      .toBe('Enter a valid amount of zero or more.');
+    await act(async () => findButton(tree, 'Save').props.onPress());
+    expect(onSave).not.toHaveBeenCalled();
+
+    act(() => tree.root.findByProps({ label: 'Amount' }).props.onChangeText('0'));
+    await act(async () => findButton(tree, 'Save').props.onPress());
+
+    expect(onSave).toHaveBeenCalledWith({
+      name: 'Morning',
+      color: null,
+      amount: 0,
+    });
+
     act(() => tree.unmount());
   });
 

@@ -479,12 +479,12 @@ async function getCounts(db) {
 
 /** Load entries matching the requested view and return current global counts. */
 export async function getCollectionSnapshot(options = {}) {
-  const db = await readyDatabase();
-  const [entries, counts] = await Promise.all([
-    queryEntries(db, options),
-    getCounts(db),
-  ]);
-  return { entries, ...counts };
+  return withSQLiteBusyRetry(async () => {
+    const db = await readyDatabase();
+    const entries = await queryEntries(db, options);
+    const counts = await getCounts(db);
+    return { entries, ...counts };
+  });
 }
 
 /** Load every saved entry, independent of the active UI filter or search. */
