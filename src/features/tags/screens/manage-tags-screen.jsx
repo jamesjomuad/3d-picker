@@ -7,6 +7,7 @@ import {
   StyleSheet,
   View,
 } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { ThemedText } from '@/components/themed-text';
 import { AppIcon } from '@/components/ui/app-icon';
@@ -22,6 +23,7 @@ import { useTheme } from '@/hooks/use-theme';
 
 export function ManageTagsScreen() {
   const theme = useTheme();
+  const insets = useSafeAreaInsets();
   const tags = useTagStore((state) => state.tags);
   const isLoaded = useTagStore((state) => state.isLoaded);
   const loadError = useTagStore((state) => state.loadError);
@@ -109,6 +111,7 @@ export function ManageTagsScreen() {
   return (
     <View style={[styles.screen, { backgroundColor: theme.background }]}>
       <FlatList
+        style={styles.list}
         data={tags}
         keyExtractor={(item) => item.id}
         renderItem={renderTag}
@@ -119,12 +122,6 @@ export function ManageTagsScreen() {
             <ThemedText themeColor="textSecondary" style={styles.description}>
               Tags can be reused across Collection items. Deleting a tag never deletes a pick.
             </ThemedText>
-            <Button
-              variant="primary"
-              icon="plus"
-              onPress={() => setEditingTag({})}>
-              Create Tag
-            </Button>
           </View>
         }
         ListEmptyComponent={
@@ -151,6 +148,22 @@ export function ManageTagsScreen() {
           )
         }
       />
+      <View
+        style={[
+          styles.footer,
+          {
+            backgroundColor: theme.background,
+            borderTopColor: theme.border,
+            paddingBottom: insets.bottom + Spacing.two,
+          },
+        ]}>
+        <Button
+          variant="primary"
+          icon="plus"
+          onPress={() => setEditingTag({})}>
+          Create Tag
+        </Button>
+      </View>
       <TagEditorModal
         visible={editingTag !== null}
         tag={editingTag?.id ? editingTag : null}
@@ -182,14 +195,21 @@ const styles = StyleSheet.create({
   screen: {
     flex: 1,
   },
+  list: {
+    flex: 1,
+  },
   listContent: {
     flexGrow: 1,
     padding: Spacing.three,
     gap: Spacing.two,
   },
   header: {
-    gap: Spacing.two,
     paddingBottom: Spacing.two,
+  },
+  footer: {
+    paddingHorizontal: Spacing.three,
+    paddingTop: Spacing.two,
+    borderTopWidth: StyleSheet.hairlineWidth,
   },
   description: {
     fontSize: Typography.size.body,
