@@ -4,7 +4,7 @@ import TestRenderer from 'react-test-renderer';
 import AppTabs from '@/components/app-tabs';
 import { useContextualSheetStore } from '@/store/contextualSheetStore';
 
-const mockBasketState = { activeEntries: [] };
+const mockBasketState = { activeEntries: [], load: jest.fn() };
 const mockResultsState = { records: [], load: jest.fn() };
 
 jest.mock('expo-router/native-tabs', () => {
@@ -51,6 +51,7 @@ global.IS_REACT_ACT_ENVIRONMENT = true;
 describe('AppTabs', () => {
   beforeEach(() => {
     mockBasketState.activeEntries = [];
+    mockBasketState.load.mockReset();
     mockResultsState.records = [];
     mockResultsState.load.mockReset();
     act(() => {
@@ -99,11 +100,12 @@ describe('AppTabs', () => {
     act(() => tree.unmount());
   });
 
-  it('shows a badge for unique matched combinations and hides it at zero', () => {
-    mockBasketState.activeEntries = [{ digits: '247' }, { digits: '247' }];
-    mockResultsState.records = [
-      { id: 'exact', drawDate: '2026-12-22', result: '247' },
-      { id: 'rambol', drawDate: '2026-12-21', result: '742' },
+  it('shows a badge for unique unread active combinations and hides it at zero', () => {
+    mockBasketState.activeEntries = [
+      { digits: '247', isMatchUnread: true },
+      { digits: '247', isMatchUnread: true },
+      { digits: '742', isMatchUnread: false },
+      { digits: '730', isMatchUnread: true, deletedAt: '2026-12-20T00:00:00.000Z' },
     ];
     let tree;
     act(() => {
@@ -112,8 +114,11 @@ describe('AppTabs', () => {
 
     expect(tree.root.findByProps({ testID: 'tab-badge' }).props.children).toBe('1');
     expect(mockResultsState.load).toHaveBeenCalledTimes(1);
+    expect(mockBasketState.load).toHaveBeenCalledTimes(1);
 
-    mockResultsState.records = [];
+    mockBasketState.activeEntries = [
+      { digits: '247', isMatchUnread: false },
+    ];
     act(() => tree.update(<AppTabs />));
     expect(tree.root.findAllByProps({ testID: 'tab-badge' })).toHaveLength(0);
 

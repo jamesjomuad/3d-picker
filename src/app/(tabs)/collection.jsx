@@ -39,7 +39,10 @@ import { flattenBasketSections } from '@/utils/basket-ordering';
 import { normalizeCollectionSearchQuery } from '@/utils/basket-search';
 import { areAllVisibleSelected } from '@/utils/basket-selection';
 import { searchCombinations } from '@/utils/combination-search';
-import { buildCollectionResultsIndex } from '@/utils/collection-results';
+import {
+  buildCollectionResultsIndex,
+  countUnreadCollectionMatches,
+} from '@/utils/collection-results';
 import { getDigitSum } from '@/utils/digit-sum';
 import { parseCombinationDigits } from '@/utils/manual-combination';
 import { assignResultColors, buildSearchHighlights } from '@/utils/search-highlight-utils';
@@ -130,6 +133,7 @@ export default function CollectionScreen() {
   const deletePermanently = useBasketStore((state) => state.deletePermanently);
   const deleteManyPermanently = useBasketStore((state) => state.deleteManyPermanently);
   const emptyTrash = useBasketStore((state) => state.emptyTrash);
+  const markAllMatchesAsRead = useBasketStore((state) => state.markAllMatchesAsRead);
   const tags = useTagStore((state) => state.tags);
   const selectedTagIds = useTagStore((state) => state.selectedFilterIds);
   const loadTags = useTagStore((state) => state.load);
@@ -195,6 +199,10 @@ export default function CollectionScreen() {
   const tagFilterKey = selectedTagIds.join('\u0000');
   const { matchesByDigits, summary: collectionSummary } = useMemo(
     () => buildCollectionResultsIndex(activeEntries),
+    [activeEntries]
+  );
+  const unreadMatchCount = useMemo(
+    () => countUnreadCollectionMatches(activeEntries),
     [activeEntries]
   );
   const allCollectionEntries = useMemo(
@@ -381,6 +389,16 @@ export default function CollectionScreen() {
     (message) => Alert.alert('Collection update failed', message),
     []
   );
+  const handleMarkAllAsRead = useCallback(async () => {
+    const markedCount = await markAllMatchesAsRead();
+    if (markedCount === null) {
+      showMutationError('Unread matches could not be marked as read.');
+      return;
+    }
+    if (markedCount > 0) {
+      showToast(`${markedCount} ${markedCount === 1 ? 'match' : 'matches'} marked as read`);
+    }
+  }, [markAllMatchesAsRead, showMutationError, showToast]);
   const handleOpenManual = useCallback(() => {
     closeOpenSwipes();
     setManualError(null);
@@ -1376,6 +1394,8 @@ export default function CollectionScreen() {
         summary={isLoaded ? collectionSummary : null}
         matchedOnly={matchedOnly}
         onMatchedOnlyChange={setMatchedOnly}
+        unreadMatchCount={unreadMatchCount}
+        onMarkAllAsRead={handleMarkAllAsRead}
       />
       <View style={styles.list}>
         <FlatList

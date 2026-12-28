@@ -48,10 +48,10 @@ beforeEach(() => {
 });
 
 describe('collection repository', () => {
-  it('creates the shared schema at version 14 with Results, Collection and tag tables', async () => {
+  it('creates the shared schema at version 15 with Results, Collection and tag tables', async () => {
     await getCollectionSnapshot();
 
-    expect(__dbState.userVersion).toBe(14);
+    expect(__dbState.userVersion).toBe(15);
     expect(CREATE_COLLECTION_TABLE_SQL).toContain('CREATE TABLE IF NOT EXISTS collection_items');
     expect(COLLECTION_MIGRATION_STATEMENTS.join('\n')).toContain(
       'idx_collection_favorite_added_at'
@@ -64,6 +64,9 @@ describe('collection repository', () => {
     );
     expect(__database.execAsync.mock.calls.map(([statement]) => statement).join('\n')).toContain(
       'ALTER TABLE collection_items ADD COLUMN matched_result_numbers TEXT'
+    );
+    expect(__database.execAsync.mock.calls.map(([statement]) => statement).join('\n')).toContain(
+      'ALTER TABLE collection_items ADD COLUMN match_is_read INTEGER NOT NULL DEFAULT 1'
     );
     expect(__database.execAsync.mock.calls.map(([statement]) => statement).join('\n')).toContain(
       'ALTER TABLE collection_items ADD COLUMN deleted_at TEXT'
@@ -93,7 +96,7 @@ describe('collection repository', () => {
 
     const snapshot = await getCollectionSnapshot();
 
-    expect(__dbState.userVersion).toBe(14);
+    expect(__dbState.userVersion).toBe(15);
     expect(snapshot).toMatchObject({
       entries: [
         {
@@ -108,6 +111,37 @@ describe('collection repository', () => {
       favoriteCount: 1,
       trashCount: 0,
     });
+
+  });
+
+  it('treats persisted matches as read when upgrading from schema version 14', async () => {
+    __dbState.userVersion = 14;
+    __dbState.collectionRows.set('legacy-match', {
+      id: 'legacy-match',
+      combination: '037',
+      coordinates: JSON.stringify(path),
+      search_text: '037d10',
+      added_at: '2026-01-02T00:00:00.000Z',
+      is_favorite: 0,
+      created_at: '2026-01-02T00:00:00.000Z',
+      updated_at: '2026-01-02T00:00:00.000Z',
+      source_json: null,
+      matched_result_id: 'old-result',
+      matched_draw_date: '2026-01-01',
+      matched_game_code: '3d_lotto_2pm',
+      matched_at: '2026-01-01T14:00:00.000Z',
+      matched_result_numbers: '037',
+      deleted_at: null,
+    });
+
+    const snapshot = await getCollectionSnapshot();
+
+    expect(snapshot.entries[0]).toMatchObject({
+      match: { resultId: 'old-result', drawDate: '2026-01-01', numbers: '037' },
+      matchIsRead: true,
+      isMatchUnread: false,
+    });
+    expect(__dbState.collectionRows.get('legacy-match').match_is_read).toBe(1);
   });
 
   it('keeps Trash entries across database reopen with no age-based cleanup', async () => {
@@ -625,6 +659,8 @@ describe('collection repository', () => {
       path: [{ row: 3, column: 1 }],
       addedAt: '2026-01-01T00:00:00.000Z',
       isFavorite: true,
+      matchIsRead: true,
+      isMatchUnread: false,
     });
   });
 
@@ -750,6 +786,8 @@ describe('collection repository', () => {
       path: [],
       addedAt: '2026-01-01T00:00:00.000Z',
       isFavorite: false,
+      matchIsRead: true,
+      isMatchUnread: false,
     });
     expect(entries[0]).not.toHaveProperty('source');
   });
@@ -846,6 +884,8 @@ describe('collection repository', () => {
       addedAt: '2026-01-01T00:00:00.000Z',
       isFavorite: true,
       source: originalSource,
+      matchIsRead: true,
+      isMatchUnread: false,
     });
     expect(entries.find((entry) => entry.id === 'entry-2')).toEqual({
       id: 'entry-2',
@@ -853,6 +893,8 @@ describe('collection repository', () => {
       path: [{ row: 1, column: 1 }],
       addedAt: '2026-01-02T00:00:00.000Z',
       isFavorite: false,
+      matchIsRead: true,
+      isMatchUnread: false,
     });
   });
 

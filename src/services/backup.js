@@ -14,6 +14,7 @@ import { buildCollectionRow } from '@/features/collection/database/collection-re
 import {
   COLLECTION_BASE_TABLE_COLUMNS,
   COLLECTION_MATCH_COLUMNS,
+  COLLECTION_MATCH_READ_STATUS_COLUMNS,
   COLLECTION_MATCH_SNAPSHOT_COLUMNS,
 } from '@/features/collection/database/collection-schema';
 import {
@@ -69,7 +70,11 @@ function isCompatibleCollectionColumns(columns) {
     return false;
   }
 
-  const optionalColumns = [...COLLECTION_MATCH_COLUMNS, ...COLLECTION_MATCH_SNAPSHOT_COLUMNS];
+  const optionalColumns = [
+    ...COLLECTION_MATCH_COLUMNS,
+    ...COLLECTION_MATCH_SNAPSHOT_COLUMNS,
+    ...COLLECTION_MATCH_READ_STATUS_COLUMNS,
+  ];
   let previousIndex = -1;
   for (const column of columns.slice(COLLECTION_BASE_TABLE_COLUMNS.length)) {
     const index = optionalColumns.indexOf(column);
@@ -87,6 +92,9 @@ function normalizeCollectionTable(table, spec) {
     rows: table.rows.map((row) =>
       spec.columns.map((column) => {
         const index = indexes.get(column);
+        if (column === 'match_is_read' && (index === undefined || row[index] == null)) {
+          return 1;
+        }
         return index === undefined ? null : row[index];
       })
     ),

@@ -6,15 +6,16 @@ import { useColorScheme } from '@/hooks/use-color-scheme';
 import { useBasketStore } from '@/store/basketStore';
 import { useContextualSheetStore } from '@/store/contextualSheetStore';
 import { useResultsStore } from '@/store/resultsStore';
-import { buildCollectionResultsIndex } from '@/utils/collection-results';
+import { countUnreadCollectionMatches } from '@/utils/collection-results';
 
 export default function AppTabs() {
   const scheme = useColorScheme();
   const colors = Colors[scheme === 'dark' ? 'dark' : 'light'];
   const activeEntries = useBasketStore((state) => state.activeEntries);
+  const loadCollection = useBasketStore((state) => state.load);
   const loadResults = useResultsStore((state) => state.load);
-  const matchedCount = useMemo(
-    () => buildCollectionResultsIndex(activeEntries).summary.matchedCount,
+  const unreadMatchCount = useMemo(
+    () => countUnreadCollectionMatches(activeEntries),
     [activeEntries]
   );
   const contextualSheetVisible = useContextualSheetStore((state) => state.visible);
@@ -23,7 +24,8 @@ export default function AppTabs() {
 
   useEffect(() => {
     loadResults();
-  }, [loadResults]);
+    loadCollection();
+  }, [loadCollection, loadResults]);
 
   return (
     <NativeTabs
@@ -43,8 +45,8 @@ export default function AppTabs() {
       <NativeTabs.Trigger name="collection">
         <NativeTabs.Trigger.Label>Collection</NativeTabs.Trigger.Label>
         <NativeTabs.Trigger.Icon sf="list.bullet.rectangle.fill" md="list_alt" />
-        {matchedCount > 0 && (
-          <NativeTabs.Trigger.Badge>{String(matchedCount)}</NativeTabs.Trigger.Badge>
+        {unreadMatchCount > 0 && (
+          <NativeTabs.Trigger.Badge>{String(unreadMatchCount)}</NativeTabs.Trigger.Badge>
         )}
       </NativeTabs.Trigger>
 

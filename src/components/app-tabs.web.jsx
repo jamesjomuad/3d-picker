@@ -16,7 +16,7 @@ import {
 import { useTheme } from '@/hooks/use-theme';
 import { useBasketStore } from '@/store/basketStore';
 import { useResultsStore } from '@/store/resultsStore';
-import { buildCollectionResultsIndex } from '@/utils/collection-results';
+import { countUnreadCollectionMatches } from '@/utils/collection-results';
 
 import { ThemedText } from './themed-text';
 import { ThemedView } from './themed-view';
@@ -24,15 +24,17 @@ import { AppIcon } from './ui/app-icon';
 
 export default function AppTabs() {
   const activeEntries = useBasketStore((state) => state.activeEntries);
+  const loadCollection = useBasketStore((state) => state.load);
   const loadResults = useResultsStore((state) => state.load);
-  const matchedCount = useMemo(
-    () => buildCollectionResultsIndex(activeEntries).summary.matchedCount,
+  const unreadMatchCount = useMemo(
+    () => countUnreadCollectionMatches(activeEntries),
     [activeEntries]
   );
 
   useEffect(() => {
     loadResults();
-  }, [loadResults]);
+    loadCollection();
+  }, [loadCollection, loadResults]);
 
   return (
     <Tabs>
@@ -43,7 +45,7 @@ export default function AppTabs() {
             <TabButton icon="house">Picker</TabButton>
           </TabTrigger>
           <TabTrigger name="collection" href="/collection" asChild>
-            <TabButton icon="collection" badgeCount={matchedCount}>Collection</TabButton>
+            <TabButton icon="collection" badgeCount={unreadMatchCount}>Collection</TabButton>
           </TabTrigger>
           <TabTrigger name="boards" href="/boards" asChild>
             <TabButton icon="square.grid.2x2">Boards</TabButton>

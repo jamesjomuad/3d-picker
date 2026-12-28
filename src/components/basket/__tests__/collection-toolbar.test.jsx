@@ -32,6 +32,7 @@ function props(overrides = {}) {
     onQueryChange: jest.fn(),
     onClearQuery: jest.fn(),
     matchedOnly: false, onMatchedOnlyChange: jest.fn(),
+    unreadMatchCount: 0, onMarkAllAsRead: jest.fn(),
     onManageTags: jest.fn(), onToggleTag: jest.fn(), onClearTagFilters: jest.fn(),
     selectedSums: [], onToggleSum: jest.fn(), onClearSumFilters: jest.fn(),
     ...overrides,
@@ -129,6 +130,23 @@ describe('CollectionToolbar action hierarchy', () => {
     act(() => tree.root.findByProps({ accessibilityLabel: 'More Collection actions' }).props.onPress());
     act(() => tree.root.findByProps({ accessibilityLabel: 'Manage Tags' }).props.onPress());
     expect(handlers.onManageTags).toHaveBeenCalledTimes(1);
+    act(() => tree.unmount());
+  });
+
+  it('shows one global Mark All as Read action only when unread matches exist', () => {
+    const handlers = props({ unreadMatchCount: 2 });
+    let tree;
+    act(() => { tree = TestRenderer.create(<CollectionToolbar {...handlers} />); });
+
+    act(() => tree.root.findByProps({ accessibilityLabel: 'More Collection actions' }).props.onPress());
+    const markAllAction = tree.root.findByProps({ accessibilityLabel: 'Mark All as Read' });
+    act(() => markAllAction.props.onPress());
+    expect(handlers.onMarkAllAsRead).toHaveBeenCalledTimes(1);
+    expect(tree.root.findAllByProps({ accessibilityLabel: 'Mark All as Read' })).toHaveLength(0);
+
+    act(() => tree.update(<CollectionToolbar {...handlers} unreadMatchCount={0} />));
+    act(() => tree.root.findByProps({ accessibilityLabel: 'More Collection actions' }).props.onPress());
+    expect(tree.root.findAllByProps({ accessibilityLabel: 'Mark All as Read' })).toHaveLength(0);
     act(() => tree.unmount());
   });
 

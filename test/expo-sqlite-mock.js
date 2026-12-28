@@ -57,6 +57,7 @@ const COLLECTION_COLUMNS = [
   'matched_game_code',
   'matched_at',
   'matched_result_numbers',
+  'match_is_read',
 ];
 
 const TAG_COLUMNS = [
@@ -276,6 +277,13 @@ function applyImplementations() {
     if (/ALTER TABLE tags ADD COLUMN amount REAL/i.test(sql)) {
       for (const [id, tag] of state.tags) {
         if (tag.amount === undefined) state.tags.set(id, { ...tag, amount: null });
+      }
+    }
+    if (/ALTER TABLE collection_items ADD COLUMN match_is_read INTEGER NOT NULL DEFAULT 1/i.test(sql)) {
+      for (const [id, row] of state.collectionRows) {
+        if (row.match_is_read === undefined) {
+          state.collectionRows.set(id, { ...row, match_is_read: 1 });
+        }
       }
     }
     for (const match of sql.matchAll(
@@ -812,6 +820,7 @@ function applyImplementations() {
         matched_game_code: row.matched_game_code ?? null,
         matched_at: row.matched_at ?? null,
         matched_result_numbers: getMatchedResultNumbers(row),
+        match_is_read: row.match_is_read ?? 1,
         matched_result_time: state.resultsV2.get(row.matched_result_id)?.slot ?? null,
         deleted_at: row.deleted_at ?? null,
       }));
@@ -1169,6 +1178,7 @@ function applyImplementations() {
       COLLECTION_COLUMNS.forEach((column, index) => {
         row[column] = params[index] ?? null;
       });
+      row.match_is_read ??= 1;
       const existing = [...state.collectionRows.values()].find(
         (item) => item.combination === row.combination
       );
@@ -1201,6 +1211,7 @@ function applyImplementations() {
                 matched_game_code: null,
                 matched_at: null,
                 matched_result_numbers: null,
+                match_is_read: 1,
               }
             : {}),
         });
@@ -1282,7 +1293,7 @@ function applyImplementations() {
 
       const isMatchUpdate = /SET matched_result_id = \?/i.test(sql);
       if (isMatchUpdate) {
-        const [resultId, drawDate, gameCode, at, resultNumbers, id] = params;
+        const [resultId, drawDate, gameCode, at, resultNumbers, matchIsRead, id] = params;
         const existing = state.collectionRows.get(id);
         if (!existing) return { changes: 0 };
         state.collectionRows.set(id, {
@@ -1292,7 +1303,30 @@ function applyImplementations() {
           matched_game_code: gameCode ?? null,
           matched_at: at ?? null,
           matched_result_numbers: resultNumbers ?? null,
+          match_is_read: matchIsRead == null ? (existing.match_is_read ?? 1) : matchIsRead,
         });
+        return { changes: 1 };
+      }
+
+      const isMarkCollectionMatchesRead =
+        /SET match_is_read = 1\s+WHERE deleted_at IS NULL AND matched_result_id IS NOT NULL AND match_is_read = 0/i.test(sql);
+      if (isMarkCollectionMatchesRead) {
+        let changes = 0;
+        for (const [id, row] of state.collectionRows) {
+          if (row.deleted_at || !row.matched_result_id || Number(row.match_is_read ?? 1) !== 0) continue;
+          state.collectionRows.set(id, { ...row, match_is_read: 1 });
+          changes += 1;
+        }
+        return { changes };
+      }
+
+      const isSetCollectionMatchReadStatus =
+        /SET match_is_read = \? WHERE id = \?/i.test(sql);
+      if (isSetCollectionMatchReadStatus) {
+        const [matchIsRead, id] = params;
+        const existing = state.collectionRows.get(id);
+        if (!existing) return { changes: 0 };
+        state.collectionRows.set(id, { ...existing, match_is_read: matchIsRead });
         return { changes: 1 };
       }
 

@@ -74,6 +74,20 @@ export function buildCollectionResultsIndex(entries) {
   };
 }
 
+export function countUnreadCollectionMatches(entries) {
+  const unreadDigits = new Set();
+  for (const entry of Array.isArray(entries) ? entries : []) {
+    if (
+      !entry?.deletedAt &&
+      entry?.isMatchUnread === true &&
+      typeof entry?.digits === 'string'
+    ) {
+      unreadDigits.add(entry.digits);
+    }
+  }
+  return unreadDigits.size;
+}
+
 export function formatCollectionMatchDate(value) {
   const dateParts = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value ?? '');
   if (!dateParts) return value || 'Date unavailable';

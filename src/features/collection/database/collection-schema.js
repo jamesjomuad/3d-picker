@@ -31,11 +31,16 @@ export const COLLECTION_MATCH_SNAPSHOT_COLUMNS = Object.freeze([
   'matched_result_numbers',
 ]);
 
+export const COLLECTION_MATCH_READ_STATUS_COLUMNS = Object.freeze([
+  'match_is_read',
+]);
+
 /** Column order for full-row backup export and restore. Keep in schema order. */
 export const COLLECTION_TABLE_COLUMNS = Object.freeze([
   ...COLLECTION_BASE_TABLE_COLUMNS,
   ...COLLECTION_MATCH_COLUMNS,
   ...COLLECTION_MATCH_SNAPSHOT_COLUMNS,
+  ...COLLECTION_MATCH_READ_STATUS_COLUMNS,
 ]);
 
 export const COLLECTION_METADATA_TABLE_COLUMNS = Object.freeze([
@@ -105,6 +110,10 @@ export const COLLECTION_MATCH_SNAPSHOT_MIGRATION_STATEMENTS = Object.freeze([
          WHERE matchedResult.id = collection_items.matched_result_id
       )
     WHERE matched_result_id IS NOT NULL;`,
+]);
+
+export const COLLECTION_MATCH_READ_STATUS_MIGRATION_STATEMENTS = Object.freeze([
+  'ALTER TABLE collection_items ADD COLUMN match_is_read INTEGER NOT NULL DEFAULT 1;',
 ]);
 
 /**

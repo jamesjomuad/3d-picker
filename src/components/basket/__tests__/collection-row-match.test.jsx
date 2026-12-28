@@ -23,7 +23,11 @@ jest.mock('@/components/ui/app-icon', () => ({
 }));
 
 jest.mock('@/components/ui/swipe-action-row', () => ({
-  SwipeActionRow: ({ children }) => children,
+  SwipeActionRow: ({ children, contentStyle }) => {
+    const React = require('react');
+    const { View } = require('react-native');
+    return React.createElement(View, { testID: 'swipe-row', style: contentStyle }, children);
+  },
   closeAllSwipeActions: jest.fn(),
 }));
 
@@ -70,11 +74,16 @@ const matchedEntry = {
   },
 };
 
-function renderRow(entry) {
+function renderRow(entry, matchSummary = null) {
   let tree;
   act(() => {
     tree = TestRenderer.create(
-      <CollectionRow entry={entry} width={320} onSelect={jest.fn()} />
+      <CollectionRow
+        entry={entry}
+        matchSummary={matchSummary}
+        width={320}
+        onSelect={jest.fn()}
+      />
     );
   });
   return tree;
@@ -127,6 +136,34 @@ describe('Collection match highlight', () => {
     expect(renderedText(tree)).toContain('Last matched: Nov 27, 2026');
 
     act(() => tree.unmount());
+  });
+
+  it('highlights unread matches but retains their match details after reading', () => {
+    const matchSummary = {
+      isMatched: true,
+      primaryType: 'exact',
+      exactCount: 1,
+      rambolCount: 0,
+      matchCount: 1,
+      latestMatch: { record: { drawDate: '2026-11-27' } },
+    };
+    const unreadTree = renderRow({ ...matchedEntry, isMatchUnread: true }, matchSummary);
+    expect(unreadTree.root.findByProps({ testID: 'swipe-row' }).props.style[0].backgroundColor)
+      .toBe('#E8F5E9');
+    expect(renderedText(unreadTree)).toContain('Exact · 1 match');
+    expect(renderedText(unreadTree)).toContain('Last matched: Nov 27, 2026');
+    expect(unreadTree.root.findAll((node) =>
+      typeof node.props.accessibilityLabel === 'string'
+      && node.props.accessibilityLabel.includes('Mark as Read')
+    )).toHaveLength(0);
+    act(() => unreadTree.unmount());
+
+    const readTree = renderRow({ ...matchedEntry, isMatchUnread: false }, matchSummary);
+    expect(readTree.root.findByProps({ testID: 'swipe-row' }).props.style[0].backgroundColor)
+      .toBe('#f0f0f3');
+    expect(renderedText(readTree)).toContain('Exact · 1 match');
+    expect(renderedText(readTree)).toContain('Last matched: Nov 27, 2026');
+    act(() => readTree.unmount());
   });
 
   it('shows Rambol when the winning digits are in a different order', () => {

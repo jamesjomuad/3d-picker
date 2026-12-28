@@ -482,7 +482,7 @@ describe('backup service', () => {
     expect(parsed.data.database.tables.collection_items.columns).toEqual(COLLECTION_TABLE_COLUMNS);
     expect(parsed.data.database.tables.collection_items.rows[0].slice(
       COLLECTION_BASE_TABLE_COLUMNS.length
-    )).toEqual([null, null, null, null, null]);
+    )).toEqual([null, null, null, null, null, 1]);
 
     await restoreBackup(parsed);
     const { entries } = await getCollectionSnapshot();

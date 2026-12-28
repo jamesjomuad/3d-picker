@@ -2,8 +2,11 @@ import { loadBasket } from '@/services/basket-storage';
 
 import {
   clearCollection,
+  deleteCollectionEntryPermanently,
   getCollectionSnapshot,
+  markAllCollectionMatchesAsRead,
   removeCollectionEntry,
+  restoreCollectionEntry,
   resetCollectionMigrationForTests,
   saveCollectionEntry,
   updateCollectionEntry,
@@ -20,7 +23,8 @@ import {
   resetCollectionMatchStoreForTests,
   useCollectionMatchStore,
 } from '@/store/collectionMatchStore';
-import { __dbState, __resetSqliteMock } from '../../../../../test/expo-sqlite-mock';
+import { __database, __dbState, __resetSqliteMock } from '../../../../../test/expo-sqlite-mock';
+import { countUnreadCollectionMatches } from '@/utils/collection-results';
 
 const path = [{ row: 4, column: 3 }];
 let mockLegacyEntries = [];
@@ -119,6 +123,11 @@ describe('collection match detection', () => {
       gameCode: '3d_lotto_2pm',
       numbers: '037',
     });
+    expect(entries[0]).toMatchObject({
+      matchIsRead: false,
+      isMatchUnread: true,
+    });
+    expect(__dbState.collectionRows.get('item-a').match_is_read).toBe(0);
     expect(__dbState.collectionRows.get('item-a').matched_result_numbers).toBe('037');
     expect(entries[0].match.at).toEqual(expect.any(String));
 
@@ -311,6 +320,82 @@ describe('collection match detection', () => {
     await upsertRecords([older]);
     expect(pendingCount()).toBe(0);
     expect(flushMatchNotification()).toBeNull();
+  });
+
+  it('marks a newly inserted matching draw unread even when the displayed match is newer', async () => {
+    await seedEntry();
+    const newest = makeRecord();
+    const older = makeRecord({
+      id: 'v2-source-1002',
+      sourceId: '1002',
+      drawDate: '2026-11-20',
+      result: ['7', '3', '0'],
+    });
+
+    await upsertRecords([newest]);
+    flushMatchNotification();
+    const marked = await markAllCollectionMatchesAsRead();
+    expect(marked.markedCount).toBe(1);
+    expect(marked.entries[0]).toMatchObject({
+      match: { resultId: 'v2-source-1001' },
+      matchIsRead: true,
+      isMatchUnread: false,
+    });
+
+    resetResultsDatabaseForTests();
+    const hydrated = await getCollectionSnapshot();
+    expect(hydrated.entries[0].isMatchUnread).toBe(false);
+
+    const stats = await upsertRecords([older]);
+    expect(stats.inserted).toBe(1);
+    expect(pendingCount()).toBe(0);
+    const { entries } = await getCollectionSnapshot();
+    expect(entries[0]).toMatchObject({
+      match: { resultId: 'v2-source-1001' },
+      matchIsRead: false,
+      isMatchUnread: true,
+    });
+  });
+
+  it('marks only active unread matches as read in one transaction without changing match history', async () => {
+    await seedEntry({ id: 'active-item', digits: '037' });
+    await seedEntry({ id: 'trash-item', digits: '730', addedAt: '2026-01-01T00:00:00.000Z' });
+    await upsertRecords([makeRecord()]);
+    flushMatchNotification();
+    await removeCollectionEntry('trash-item');
+    __database.withExclusiveTransactionAsync.mockClear();
+
+    const result = await markAllCollectionMatchesAsRead();
+
+    expect(result.markedCount).toBe(1);
+    expect(__database.withExclusiveTransactionAsync).toHaveBeenCalledTimes(1);
+    expect(result.entries[0]).toMatchObject({
+      id: 'active-item',
+      match: { resultId: 'v2-source-1001', drawDate: '2026-11-27', numbers: '037' },
+      matchIsRead: true,
+      isMatchUnread: false,
+    });
+    expect(__dbState.collectionRows.get('active-item')).toMatchObject({
+      matched_result_id: 'v2-source-1001',
+      matched_draw_date: '2026-11-27',
+      matched_result_numbers: '037',
+      match_is_read: 1,
+    });
+    expect(__dbState.collectionRows.get('trash-item')).toMatchObject({
+      matched_result_id: 'v2-source-1001',
+      match_is_read: 0,
+    });
+
+    await restoreCollectionEntry('trash-item');
+    let active = await getCollectionSnapshot();
+    expect(active.entries.find((entry) => entry.id === 'trash-item').isMatchUnread).toBe(true);
+    expect(countUnreadCollectionMatches(active.entries)).toBe(1);
+
+    await removeCollectionEntry('trash-item');
+    await deleteCollectionEntryPermanently('trash-item');
+    active = await getCollectionSnapshot();
+    expect(active.entries).toHaveLength(1);
+    expect(countUnreadCollectionMatches(active.entries)).toBe(0);
   });
 
   it('preserves match data when a collection item moves to Trash', async () => {

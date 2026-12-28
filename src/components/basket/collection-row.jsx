@@ -84,6 +84,7 @@ export const CollectionRow = memo(function CollectionRow({
   const entryId = entry.id ?? digits;
   const isFavorite = entry.isFavorite === true;
   const isMatched = matchSummary?.isMatched === true;
+  const isMatchUnread = entry.isMatchUnread === true && !trashed;
   const matchType = matchSummary?.primaryType ?? null;
   const rowRef = useRef(null);
   const checked = useCollectionSelectionStore((state) => state.selectedIds.has(entryId));
@@ -184,14 +185,14 @@ export const CollectionRow = memo(function CollectionRow({
       {
         backgroundColor: highlighted
           ? theme.backgroundSelected
-          : isMatched
+          : isMatchUnread
             ? theme.successSurface
             : theme.backgroundElement,
       },
     ],
     [
       highlighted,
-      isMatched,
+      isMatchUnread,
       theme.backgroundElement,
       theme.backgroundSelected,
       theme.successSurface,

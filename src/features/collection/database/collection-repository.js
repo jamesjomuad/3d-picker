@@ -45,6 +45,7 @@ const SELECT_COLUMNS = `id, combination, coordinates, added_at, is_favorite, sou
        ON matchedCorrection.drawId = matchedResult.id
     WHERE matchedResult.id = ${COLLECTION_TABLE_NAME}.matched_result_id
   )) AS matched_result_numbers,
+  match_is_read,
   (SELECT matchedResult.slot
      FROM results_v2 AS matchedResult
     WHERE matchedResult.id = ${COLLECTION_TABLE_NAME}.matched_result_id
@@ -199,6 +200,7 @@ export function buildCollectionRow(entry, now = new Date().toISOString()) {
     matched_game_code: normalized.match?.gameCode ?? null,
     matched_at: normalized.match?.at ?? null,
     matched_result_numbers: normalized.match?.numbers ?? null,
+    match_is_read: normalized.matchIsRead ? 1 : 0,
   };
 }
 
@@ -238,6 +240,7 @@ export function normalizeCollectionEntry(entry) {
     path,
     addedAt,
     isFavorite: entry.isFavorite === true || entry.isFavorite === 1,
+    matchIsRead: entry.matchIsRead !== false,
     ...(source ? { source } : {}),
     ...(match ? { match } : {}),
   };
@@ -271,6 +274,7 @@ function rowToEntry(row) {
     typeof row.deleted_at === 'string' && row.deleted_at.length > 0
       ? row.deleted_at
       : undefined;
+  const matchIsRead = row.match_is_read == null || Number(row.match_is_read) !== 0;
 
   return {
     id: row.id,
@@ -280,6 +284,8 @@ function rowToEntry(row) {
       ? row.added_at
       : undefined,
     isFavorite: Number(row.is_favorite) === 1,
+    matchIsRead,
+    isMatchUnread: Boolean(match && !matchIsRead),
     ...(source ? { source } : {}),
     ...(match ? { match } : {}),
     ...(deletedAt ? { deletedAt } : {}),
@@ -321,8 +327,8 @@ async function insertEntryTracked(db, entry, now = new Date().toISOString(), onl
   const result = await db.runAsync(
     `INSERT INTO ${COLLECTION_TABLE_NAME}
       (id, combination, coordinates, search_text, added_at, is_favorite, created_at, updated_at, source_json,
-       matched_result_id, matched_draw_date, matched_game_code, matched_at, matched_result_numbers)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+       matched_result_id, matched_draw_date, matched_game_code, matched_at, matched_result_numbers, match_is_read)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
      ON CONFLICT(combination) DO NOTHING`,
     [
       entry.id,
@@ -339,6 +345,7 @@ async function insertEntryTracked(db, entry, now = new Date().toISOString(), onl
       entry.match?.gameCode ?? null,
       entry.match?.at ?? null,
       entry.match?.numbers ?? null,
+      entry.matchIsRead ? 1 : 0,
     ]
   );
 
@@ -675,7 +682,7 @@ export async function updateCollectionEntry(id, candidate) {
     existingEntry?.match?.numbers &&
     !combinationsMatch(candidate.digits, existingEntry.match.numbers);
   const clearMatchColumns = clearMatch
-    ? ', matched_result_id = NULL, matched_draw_date = NULL, matched_game_code = NULL, matched_at = NULL, matched_result_numbers = NULL'
+    ? ', matched_result_id = NULL, matched_draw_date = NULL, matched_game_code = NULL, matched_at = NULL, matched_result_numbers = NULL, match_is_read = 1'
     : '';
   // Spatie-style diff: only fields that really changed are logged.
   const oldValues = {};
@@ -1130,18 +1137,26 @@ export async function replaceCollectionEntries(entries) {
 
 const MATCH_UPDATE_SQL = `UPDATE ${COLLECTION_TABLE_NAME}
    SET matched_result_id = ?, matched_draw_date = ?, matched_game_code = ?, matched_at = ?,
-       matched_result_numbers = ?
+       matched_result_numbers = ?, match_is_read = COALESCE(?, match_is_read)
    WHERE id = ?`;
 
-async function writeMatch(db, entryId, match) {
+async function writeMatch(db, entryId, match, matchIsRead = null) {
   await db.runAsync(MATCH_UPDATE_SQL, [
     match?.resultId ?? null,
     match?.drawDate ?? null,
     match?.gameCode ?? null,
     match?.at ?? null,
     match?.numbers ?? null,
+    matchIsRead,
     entryId,
   ]);
+}
+
+async function setMatchReadStatus(db, entryId, isRead) {
+  await db.runAsync(
+    `UPDATE ${COLLECTION_TABLE_NAME} SET match_is_read = ? WHERE id = ?`,
+    [isRead ? 1 : 0, entryId]
+  );
 }
 
 function normalizeResultRecords(records) {
@@ -1166,8 +1181,6 @@ export async function evaluateInsertedResults(insertedRecords) {
   if (records.length === 0) return { matchedCount: 0 };
 
   const db = await readyDatabase();
-  const entries = await queryEntries(db);
-  if (entries.length === 0) return { matchedCount: 0 };
 
   const recordsByKey = new Map();
   for (const record of records) {
@@ -1180,29 +1193,45 @@ export async function evaluateInsertedResults(insertedRecords) {
 
   let matchedCount = 0;
   const updatedEntries = [];
-  for (const entry of entries) {
-    const candidates = recordsByKey.get(canonicalCombinationKey(entry.digits)) ?? [];
-    const best = pickLatestMatch(candidates);
-    if (!best) continue;
+  await db.withExclusiveTransactionAsync(async (txn) => {
+    const entries = await queryEntries(txn);
+    for (const entry of entries) {
+      const candidates = recordsByKey.get(canonicalCombinationKey(entry.digits)) ?? [];
+      const best = pickLatestMatch(candidates);
+      if (!best) continue;
 
-    const current = entry.match
-      ? { id: entry.match.resultId, drawDate: entry.match.drawDate }
-      : null;
-    const candidate = { id: best.id, drawDate: best.drawDate ?? '' };
-    if (current && !isAtLeastAsNew(current, candidate)) continue;
-    if (current && current.id === candidate.id) continue;
-
-    const match = {
-      resultId: best.id,
-      drawDate: best.drawDate ?? '',
-      gameCode: best.gameCode ?? null,
-      at: new Date().toISOString(),
-      numbers: best.numbers,
-    };
-    await writeMatch(db, entry.id, match);
-    matchedCount += 1;
-    updatedEntries.push({ ...entry, match });
-  }
+      const current = entry.match
+        ? { id: entry.match.resultId, drawDate: entry.match.drawDate }
+        : null;
+      const candidate = { id: best.id, drawDate: best.drawDate ?? '' };
+      const shouldReplaceMatch = !current
+        || (current.id !== candidate.id && isAtLeastAsNew(current, candidate));
+      if (shouldReplaceMatch) {
+        const match = {
+          resultId: best.id,
+          drawDate: best.drawDate ?? '',
+          gameCode: best.gameCode ?? null,
+          at: new Date().toISOString(),
+          numbers: best.numbers,
+        };
+        await writeMatch(txn, entry.id, match, 0);
+        matchedCount += 1;
+        updatedEntries.push({
+          ...entry,
+          match,
+          matchIsRead: false,
+          isMatchUnread: true,
+        });
+      } else if (entry.matchIsRead !== false) {
+        await setMatchReadStatus(txn, entry.id, false);
+        updatedEntries.push({
+          ...entry,
+          matchIsRead: false,
+          isMatchUnread: true,
+        });
+      }
+    }
+  });
 
   publishCollectionEntryUpdates(updatedEntries);
   return { matchedCount };
@@ -1249,7 +1278,7 @@ export async function reconcileMatchesForUpdatedResults(updatedRecords) {
       continue;
     }
 
-    await writeMatch(db, entry.id, null);
+    await writeMatch(db, entry.id, null, 1);
     cleared += 1;
     const updatedEntry = { ...entry };
     delete updatedEntry.match;
@@ -1258,4 +1287,31 @@ export async function reconcileMatchesForUpdatedResults(updatedRecords) {
 
   publishCollectionEntryUpdates(updatedEntries);
   return { cleared };
+}
+
+/** Mark every unread active Collection match as read in one transaction. */
+export async function markAllCollectionMatchesAsRead() {
+  const db = await readyDatabase();
+  let updatedEntries = [];
+  await withSQLiteBusyRetry(async () => {
+    await db.withExclusiveTransactionAsync(async (txn) => {
+      const unreadRows = await txn.getAllAsync(
+        `SELECT ${SELECT_COLUMNS} FROM ${COLLECTION_TABLE_NAME}
+         WHERE deleted_at IS NULL AND matched_result_id IS NOT NULL AND match_is_read = 0`
+      );
+      if (unreadRows.length === 0) return;
+
+      await txn.runAsync(
+        `UPDATE ${COLLECTION_TABLE_NAME} SET match_is_read = 1
+         WHERE deleted_at IS NULL AND matched_result_id IS NOT NULL AND match_is_read = 0`
+      );
+      updatedEntries = unreadRows.map((row) => ({
+        ...rowToEntry(row),
+        matchIsRead: true,
+        isMatchUnread: false,
+      }));
+    });
+  });
+
+  return { markedCount: updatedEntries.length, entries: updatedEntries };
 }

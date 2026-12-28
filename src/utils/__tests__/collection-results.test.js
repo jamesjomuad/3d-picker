@@ -1,5 +1,6 @@
 import {
   buildCollectionResultsIndex,
+  countUnreadCollectionMatches,
   formatCollectionMatchDate,
 } from '@/utils/collection-results';
 
@@ -126,6 +127,18 @@ describe('formatCollectionMatchDate', () => {
   it('formats valid draw dates and preserves unavailable values', () => {
     expect(formatCollectionMatchDate('2026-12-22')).toBe('Dec 22, 2026');
     expect(formatCollectionMatchDate(null)).toBe('Date unavailable');
+  });
+
+  describe('countUnreadCollectionMatches', () => {
+    it('counts unique unread active combinations only', () => {
+      expect(countUnreadCollectionMatches([
+        { digits: '037', isMatchUnread: true },
+        { digits: '037', isMatchUnread: true },
+        { digits: '247', isMatchUnread: false },
+        { digits: '730', isMatchUnread: true, deletedAt: '2026-12-01T00:00:00.000Z' },
+        { digits: '742', isMatchUnread: true },
+      ])).toBe(2);
+    });
   });
 
 });

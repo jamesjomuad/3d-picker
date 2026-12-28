@@ -12,6 +12,7 @@ import {
   emptyCollectionTrash,
   getCollectionSnapshot,
   importCollectionCombinations,
+  markAllCollectionMatchesAsRead,
   moveCollectionEntriesToToday,
   removeCollectionEntries,
   removeCollectionEntry,
@@ -41,6 +42,7 @@ jest.mock('@/features/collection/database/collection-repository', () => ({
     mockStored.find((entry) => entry.digits === digits) ?? null
   ),
   importCollectionCombinations: jest.fn(async () => []),
+  markAllCollectionMatchesAsRead: jest.fn(async () => ({ markedCount: 0, entries: [] })),
   moveCollectionEntriesToToday: jest.fn(async () => []),
   getCollectionSnapshot: jest.fn(async ({
     favoritesOnly = false,
@@ -129,6 +131,36 @@ describe('basketStore', () => {
     useBasketStore.getState().setCollectionTab('all');
     expect(useBasketStore.getState().entries).toEqual([entry]);
     expect(getCollectionSnapshot).toHaveBeenCalledTimes(1);
+  });
+
+  it('updates loaded Collection views immediately after bulk marking matches read', async () => {
+    const activeUnread = {
+      id: 'active', digits: '037', path: [], addedAt: '2026-01-02T00:00:00.000Z',
+      match: { resultId: 'result-1' }, matchIsRead: false, isMatchUnread: true,
+    };
+    const trashUnread = {
+      id: 'trash', digits: '247', path: [], addedAt: '2026-01-01T00:00:00.000Z',
+      match: { resultId: 'result-2' }, matchIsRead: false, isMatchUnread: true,
+      deletedAt: '2026-01-03T00:00:00.000Z',
+    };
+    const activeRead = { ...activeUnread, matchIsRead: true, isMatchUnread: false };
+    useBasketStore.setState({
+      entries: [activeUnread],
+      activeEntries: [activeUnread],
+      favoriteEntries: [],
+      trashedEntries: [trashUnread],
+      isLoaded: true,
+      collectionTab: 'all',
+    });
+    markAllCollectionMatchesAsRead.mockResolvedValueOnce({
+      markedCount: 1,
+      entries: [activeRead],
+    });
+
+    await expect(useBasketStore.getState().markAllMatchesAsRead()).resolves.toBe(1);
+    expect(useBasketStore.getState().activeEntries).toEqual([activeRead]);
+    expect(useBasketStore.getState().entries).toEqual([activeRead]);
+    expect(useBasketStore.getState().trashedEntries).toEqual([trashUnread]);
   });
 
   it('updates loaded filtered views after replacement without reloading or changing counts', async () => {

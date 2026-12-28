@@ -8,6 +8,7 @@ import {
   getCollectionEntryByDigits,
   getCollectionSnapshot,
   importCollectionCombinations,
+  markAllCollectionMatchesAsRead,
   moveCollectionEntriesToToday,
   removeCollectionEntries,
   removeCollectionEntry,
@@ -631,6 +632,18 @@ export const useBasketStore = create((set, get) => {
 
     /** Apply an entry patch published after an external Collection database write. */
     applyEntryUpdates,
+
+    /** Mark all unread active Collection matches as read. */
+    markAllMatchesAsRead: async () => {
+      try {
+        const result = await markAllCollectionMatchesAsRead();
+        if (result.markedCount > 0) applyEntryUpdates(result.entries);
+        return result.markedCount;
+      } catch (error) {
+        console.error('Failed to mark Collection matches as read:', error);
+        return null;
+      }
+    },
 
     /**
      * Resets the visible Collection view after the shared database was wiped.

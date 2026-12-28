@@ -29,6 +29,8 @@ export function CollectionToolbar({
   summary,
   matchedOnly = false,
   onMatchedOnlyChange,
+  unreadMatchCount = 0,
+  onMarkAllAsRead,
 }) {
   const theme = useTheme();
   const insets = useSafeAreaInsets();
@@ -195,6 +197,13 @@ export function CollectionToolbar({
             onStartShouldSetResponder={() => true}>
             <ThemedText style={styles.menuTitle}>Collection actions</ThemedText>
             <ScrollView keyboardShouldPersistTaps="handled">
+              {unreadMatchCount > 0 ? (
+                <MenuAction
+                  label="Mark All as Read"
+                  icon="checkmark.circle"
+                  onPress={() => chooseAction(onMarkAllAsRead)}
+                />
+              ) : null}
               <MenuAction label="Import combinations" icon="doc.text" onPress={() => chooseAction(onOpenImport)} />
               <MenuAction label="Manage Tags" icon="tag" onPress={() => chooseAction(onManageTags)} />
               {totalCount > 0 && <MenuAction label="Share Collection" icon="square.and.arrow.up" onPress={() => chooseAction(onShare)} />}
