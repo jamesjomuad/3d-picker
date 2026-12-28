@@ -2,6 +2,18 @@ import { InfoLink, InfoScreen } from '@/components/info/info-screen';
 
 const SECTIONS = [
   {
+    title: 'Version 2.18.0 — December 28, 2026',
+    items: [
+      'Mark all unread Collection matches as read and see unread counts on the Collection tab',
+      'Set numeric amounts on Collection tags',
+      'Add combinations from Results search using the Collection Add Combination screen',
+      'Simplify Collection sorting and improve its tab and header controls',
+      'Use clearer tag selection and access Create Tag at the bottom of the tag picker',
+      'Use more compact Results filter controls',
+      'Retry Collection snapshots when SQLite is temporarily locked',
+    ],
+  },
+  {
     title: 'Version 2.17.0 — December 27, 2026',
     items: [
       'Search Results using Exact, Rambol, or Contains matching, with positional wildcards and comma-separated OR terms',

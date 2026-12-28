@@ -2,7 +2,7 @@
   "expo": {
     "name": "3d-picker",
     "slug": "3d-picker",
-    "version": "2.17.0",
+    "version": "2.18.0",
     "jsEngine": "hermes",
     "orientation": "portrait",
     "icon": "./assets/images/icon.png",
@@ -13,7 +13,7 @@
     },
     "android": {
       "package": "com.jamesjomuad.picker3d",
-      "versionCode": 27,
+      "versionCode": 28,
       "adaptiveIcon": {
         "backgroundColor": "#E6F4FE",
         "foregroundImage": "./assets/images/android-icon-foreground.png",

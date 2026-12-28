@@ -3,6 +3,21 @@
 All notable changes to 3D Picker are documented in this file.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project adheres to [semantic versioning](https://semver.org/).
 
+## [2.18.0] - 2026-12-28
+
+### Added
+- Mark all unread Collection matches as read, with read status persisted locally and unread counts shown on the Collection tab.
+- Set numeric amounts on Collection tags.
+
+### Improved
+- Reuse the Add Combination screen when adding combinations from Results search.
+- Simplify Collection by removing sorting controls and improving tab readability and header actions.
+- Make Collection tag selection clearer and keep Create Tag accessible at the bottom of the tag picker.
+- Compact Results filter controls.
+
+### Fixed
+- Retry Collection snapshots when SQLite is temporarily locked.
+
 ## [2.17.0] - 2026-12-27
 
 ### Added
