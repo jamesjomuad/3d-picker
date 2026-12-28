@@ -1,10 +1,12 @@
 import { act } from 'react';
 import TestRenderer from 'react-test-renderer';
+import { StyleSheet } from 'react-native';
 
 import { CollectionToolbar } from '@/components/basket/collection-toolbar';
 import { CollectionSearchField } from '@/components/basket/collection-search-field';
 import { Button } from '@/components/ui/button';
 import { IconButton } from '@/components/ui/icon-button';
+import { BorderRadius } from '@/constants/theme';
 
 jest.mock('react-native-safe-area-context', () => ({
   useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }),
@@ -40,6 +42,28 @@ function props(overrides = {}) {
 }
 
 describe('CollectionToolbar action hierarchy', () => {
+  it('renders top header actions as bordered squares', () => {
+    let tree;
+    act(() => { tree = TestRenderer.create(<CollectionToolbar {...props()} />); });
+
+    for (const label of [
+      'Search Collection',
+      'Select combinations',
+      'Add combination',
+      'More Collection actions',
+    ]) {
+      const button = tree.root.findAllByProps({ accessibilityLabel: label })
+        .find((node) => node.props.style != null);
+      const style = typeof button.props.style === 'function'
+        ? StyleSheet.flatten(button.props.style({ pressed: false }))
+        : StyleSheet.flatten(button.props.style);
+      expect(style.borderRadius).toBe(BorderRadius.md);
+      expect(style.borderColor).toBe('#ccc');
+    }
+
+    act(() => tree.unmount());
+  });
+
   it('opens search and the filter sheet and delegates More actions', () => {
     const handlers = props();
     let tree;

@@ -5,7 +5,7 @@ import { create } from 'react-test-renderer';
 import { ResultsPermutationDialog } from '@/components/results/results-permutation-dialog';
 import { Button } from '@/components/ui/button';
 import { IconButton } from '@/components/ui/icon-button';
-import { Colors, Interaction } from '@/constants/theme';
+import { BorderRadius, Colors, Interaction } from '@/constants/theme';
 
 let mockScheme = 'light';
 
@@ -83,6 +83,22 @@ it('keeps disabled outlined buttons visually disabled even when pressed', () => 
   const style = buttonStyle(tree, 'Disabled', true);
   expect(style.borderColor).toBe(Colors.dark.primary);
   expect(style.opacity).toBe(Interaction.disabledOpacity);
+});
+
+it('renders bordered square icon buttons with the theme surface and border', () => {
+  const tree = render(
+    <IconButton
+      symbol="plus"
+      shape="square"
+      bordered
+      accessibilityLabel="Square icon"
+    />
+  );
+  const style = buttonStyle(tree, 'Square icon');
+
+  expect(style.borderRadius).toBe(BorderRadius.md);
+  expect(style.borderColor).toBe(Colors.light.border);
+  expect(style.backgroundColor).toBe(Colors.light.backgroundElement);
 });
 
 it('retains permutation selection and disabled feedback in dark mode', () => {

@@ -87,21 +87,33 @@ export function CollectionToolbar({
             <View style={styles.headerActions}>
               <IconButton
                 symbol={showSearch ? 'xmark' : 'magnifyingglass'}
+                shape="square"
+                bordered
                 accessibilityLabel={showSearch ? 'Close search and clear query' : 'Search Collection'}
                 onPress={toggleSearch}
               />
               <IconButton
                 symbol="checkmark.circle"
+                shape="square"
+                bordered
                 accessibilityLabel="Select combinations"
                 disabled={visibleCount === 0}
                 onPress={onStartSelection}
               />
               <IconButton
                 symbol="plus"
+                shape="square"
+                bordered
                 accessibilityLabel="Add combination"
                 onPress={onOpenManual}
               />
-              <IconButton symbol="ellipsis" accessibilityLabel="More Collection actions" onPress={() => setMoreOpen(true)} />
+              <IconButton
+                symbol="ellipsis"
+                shape="square"
+                bordered
+                accessibilityLabel="More Collection actions"
+                onPress={() => setMoreOpen(true)}
+              />
             </View>
           )}
         </View>
@@ -413,10 +425,10 @@ const styles = StyleSheet.create({
   headerTitleText: { fontSize: Typography.size.title, lineHeight: Typography.lineHeight.title, fontWeight: Typography.weight.semibold },
   headerActions: { flexDirection: 'row', alignItems: 'center', gap: Spacing.one },
   collectionTabs: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: Spacing.one, borderBottomWidth: StyleSheet.hairlineWidth, marginTop: Spacing.one },
-  collectionTabList: { flexDirection: 'row', flexShrink: 1, minWidth: 0 },
+  collectionTabList: { flexDirection: 'row', flexShrink: 1, minWidth: 0, gap: Spacing.two },
   collectionTab: { minHeight: TouchTarget, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: Spacing.half, paddingHorizontal: Spacing.one, borderBottomWidth: 2 },
-  collectionTabText: { fontSize: Typography.size.caption, fontWeight: Typography.weight.semibold },
-  collectionTabCount: { fontSize: Typography.size.caption, fontVariant: ['tabular-nums'] },
+  collectionTabText: { fontSize: Typography.size.body, fontWeight: Typography.weight.semibold },
+  collectionTabCount: { fontSize: Typography.size.body, fontVariant: ['tabular-nums'] },
   filterActions: { flexDirection: 'row', alignItems: 'center', gap: Spacing.half, minHeight: TouchTarget },
   filtersButton: { minHeight: TouchTarget - Spacing.three, flexDirection: 'row', alignItems: 'center', gap: Spacing.half, borderWidth: 1, borderRadius: BorderRadius.md, paddingHorizontal: Spacing.one },
   filtersButtonText: { fontSize: Typography.size.caption, fontWeight: Typography.weight.semibold },

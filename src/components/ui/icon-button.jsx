@@ -6,7 +6,7 @@ import { useTheme } from '@/hooks/use-theme';
 import { AppIcon } from './app-icon';
 
 /**
- * Icon-only circular button
+ * Icon-only button with circular and square variants.
  * Uses expo-symbols for cross-platform icon rendering
  *
  * @param {Object} props
@@ -15,6 +15,8 @@ import { AppIcon } from './app-icon';
  * @param {boolean} [props.disabled] - Disabled state
  * @param {'filled' | 'outline'} [props.variant='filled'] - Visual variant
  * @param {'sm' | 'md' | 'lg'} [props.size='md'] - Size variant
+ * @param {'circle' | 'square'} [props.shape='circle'] - Button shape
+ * @param {boolean} [props.bordered=false] - Show a border around filled buttons
  * @param {string} [props.accessibilityLabel] - Required for accessibility
  */
 export function IconButton({
@@ -23,6 +25,8 @@ export function IconButton({
   disabled = false,
   variant = 'filled',
   size = 'md',
+  shape = 'circle',
+  bordered = false,
   accessibilityLabel,
 }) {
   const theme = useTheme();
@@ -30,7 +34,9 @@ export function IconButton({
 
   const isOutline = variant === 'outline';
   const backgroundColor = isOutline ? 'transparent' : theme.backgroundElement;
-  const borderColor = isOutline ? (theme.buttonBorder ?? theme.border) : 'transparent';
+  const borderColor = isOutline || bordered
+    ? (theme.buttonBorder ?? theme.border)
+    : 'transparent';
 
   return (
     <Pressable
@@ -45,6 +51,7 @@ export function IconButton({
           height: sizeValue,
           backgroundColor,
           borderColor,
+          borderRadius: shape === 'square' ? BorderRadius.md : BorderRadius.full,
         },
         disabled && styles.disabled,
         pressed && styles.pressed,
